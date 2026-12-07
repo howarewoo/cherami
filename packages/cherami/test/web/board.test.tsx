@@ -104,6 +104,38 @@ describe("board list", () => {
   });
 });
 
+describe("show more", () => {
+  it("drops a late Show more page after the sort changes", async () => {
+    let releaseMore: (response: Response) => void = () => {};
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string, init?: RequestInit) => {
+        const { searchParams } = new URL(url, location.origin);
+        if (searchParams.get("cursor")) {
+          // The second page of Top answers only after the visitor has switched to New.
+          return new Promise<Response>((resolve, reject) => {
+            releaseMore = resolve;
+            init?.signal?.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+          });
+        }
+        const page = respond(url);
+        if (searchParams.get("sort") === "new") return Promise.resolve(page);
+        return (page.json() as Promise<PostPage>).then((body) => Response.json({ ...body, nextCursor: "page-2" }));
+      }),
+    );
+    renderApp();
+    await userEvent.click(await screen.findByRole("button", { name: "Show more" }));
+    await userEvent.click(screen.getByRole("button", { name: "New" }));
+    await vi.waitFor(() => expect(titles()).toEqual(["Widget for today", "Export as CSV", "Sync with Health"]));
+
+    const late = { posts: [post(9, "Old second page", "open", 1, "2026-01-01T00:00:00Z")], nextCursor: null };
+    await act(async () => releaseMore(Response.json(late)));
+
+    expect(titles()).toEqual(["Widget for today", "Export as CSV", "Sync with Health"]);
+    expect(screen.getByRole("list").getAttribute("aria-busy")).toBeNull();
+  });
+});
+
 describe("post page", () => {
   it("shows the post's details and a way back to the board", async () => {
     history.replaceState(null, "", "/posts/1");

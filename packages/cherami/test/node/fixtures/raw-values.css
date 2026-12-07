@@ -7,3 +7,19 @@
 .bad-font {
   font-family: Georgia, serif;
 }
+.bad-font-shorthand {
+  font:
+    italic 1.2rem Georgia,
+    serif;
+}
+.bad-font-shorthand-family {
+  font:
+    italic Georgia,
+    serif;
+}
+.bad-viewport-height {
+  height: 30vh;
+}
+.bad-dynamic-viewport {
+  width: 40dvw;
+}

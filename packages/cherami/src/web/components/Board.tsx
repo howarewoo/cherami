@@ -34,11 +34,14 @@ export function Board({ sort, status, navigate, announce }: BoardProps) {
   const [result, setResult] = useState<{ request: string; state: State }>({ request: "", state: { kind: "loading" } });
   const [loadingMore, setLoadingMore] = useState(false);
   const userChange = useRef(false);
+  // The in-flight Show more request; a new sort, filter or retry cancels it.
+  const moreRequest = useRef<AbortController | null>(null);
   // While a new sort or filter loads, the previous list stays on screen, marked busy.
   const state = result.state;
   const busy = result.request !== request;
 
   useEffect(() => {
+    moreRequest.current?.abort();
     const controller = new AbortController();
     fetchPosts({ sort, status }, controller.signal)
       .then((page) => {
@@ -68,13 +71,19 @@ export function Board({ sort, status, navigate, announce }: BoardProps) {
 
   const showMore = async () => {
     if (state.kind !== "ready" || !state.nextCursor) return;
+    moreRequest.current?.abort();
+    const controller = new AbortController();
+    moreRequest.current = controller;
     setLoadingMore(true);
     try {
-      const page = await fetchPosts({ sort, status, cursor: state.nextCursor });
+      const page = await fetchPosts({ sort, status, cursor: state.nextCursor }, controller.signal);
+      // A sort, filter or retry since the click makes this page out of date: drop it.
+      if (controller.signal.aborted) return;
       setResult({ request, state: { ...state, posts: [...state.posts, ...page.posts], nextCursor: page.nextCursor } });
     } catch {
-      announce(labels.loadErrorTitle);
+      if (!controller.signal.aborted) announce(labels.loadErrorTitle);
     } finally {
+      if (moreRequest.current === controller) moreRequest.current = null;
       setLoadingMore(false);
     }
   };

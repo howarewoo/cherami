@@ -22,10 +22,17 @@ const tokenOnly = {
   ],
   // Lengths and durations come from tokens; em is allowed only in media queries.
   "unit-disallowed-list": [
-    ["px", "rem", "em", "ex", "ch", "pt", "pc", "cm", "mm", "in", "q", "vw", "vmin", "vmax", "ms", "s"],
+    [
+      ...["px", "rem", "em", "ex", "ch", "pt", "pc", "cm", "mm", "in", "q", "ms", "s"],
+      // Viewport and container units.
+      ...["vw", "vh", "vi", "vb", "vmin", "vmax"],
+      ...["svw", "svh", "svi", "svb", "svmin", "svmax", "lvw", "lvh", "lvi", "lvb", "lvmin", "lvmax"],
+      ...["dvw", "dvh", "dvi", "dvb", "dvmin", "dvmax", "cqw", "cqh", "cqi", "cqb", "cqmin", "cqmax"],
+    ],
     {
       ignoreMediaFeatureNames: { em: ["min-width", "max-width", "width"] },
-      ignoreProperties: { ch: ["max-width"], vh: ["min-height"] },
+      // The page fills the viewport (min-height: 100vh); prose keeps a readable measure in ch.
+      ignoreProperties: { ch: ["max-width"], vh: ["min-height"], svh: ["min-height"], dvh: ["min-height"] },
     },
   ],
   "scale-unlimited/declaration-strict-value": [
@@ -37,6 +44,7 @@ const tokenOnly = {
       "fill",
       "stroke",
       "caret-color",
+      "font",
       "font-family",
       "font-size",
       "font-weight",
