@@ -1,0 +1,267 @@
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { env } from "cloudflare:test";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import example from "../../../../examples/demo-host/cherami.config";
+import { SORTS, STATUSES } from "../../src/config/types";
+import { resolveConfig } from "../../src/config/resolve";
+import { createApp } from "../../src/worker/app";
+import type { AuthAdapter } from "../../src/worker/auth";
+import type { PostPage } from "../../src/worker/posts";
+import { LIMITS } from "../../src/worker/rate-limit";
+
+// The MCP server against D1, through the real Worker routes and the SDK's own client. The board
+// has sign-in with an admin, so the tests can show the MCP ignores an admin's session.
+const ORIGIN = example.origin ?? "";
+const auth: AuthAdapter = {
+  verifyHandoff: async (credential, now) => ({
+    user: { hostUserId: credential, displayName: "Rae T." },
+    tokenId: crypto.randomUUID(),
+    expiresAt: now + 60_000,
+    state: "s",
+  }),
+  isAdmin: (user) => user.hostUserId === "admin",
+};
+const app = createApp({ auth: () => auth });
+const T0 = Date.UTC(2026, 10, 1);
+
+const fetchApp = (input: string | URL | Request, init?: RequestInit) => app.fetch(new Request(input, init), env);
+
+const clients: Client[] = [];
+async function connect(headers: Record<string, string> = {}, ip = "203.0.113.1") {
+  const client = new Client({ name: "test-agent", version: "1.0.0" });
+  const transport = new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {
+    fetch: async (input, init) => {
+      const request = new Request(input, init);
+      request.headers.set("cf-connecting-ip", ip);
+      for (const [name, value] of Object.entries(headers)) request.headers.set(name, value);
+      return app.fetch(request, env);
+    },
+  });
+  await client.connect(transport);
+  clients.push(client);
+  return client;
+}
+
+type Listed = { posts: { id: number; title: string; status: string; url: string }[]; nextCursor: string | null };
+const call = async <T>(client: Client, name: string, args: Record<string, unknown> = {}) => {
+  const result = (await client.callTool({ name, arguments: args })) as CallToolResult;
+  return { result, value: result.structuredContent as T };
+};
+
+/** Every page of list_posts, following the cursor. */
+async function listAll(client: Client, args: Record<string, unknown>) {
+  const posts: Listed["posts"] = [];
+  let cursor: string | null = null;
+  let pages = 0;
+  do {
+    const { value }: { value: Listed } = await call<Listed>(client, "list_posts", {
+      ...args,
+      ...(cursor ? { cursor } : {}),
+    });
+    posts.push(...value.posts);
+    cursor = value.nextCursor;
+    pages++;
+  } while (cursor);
+  return { posts, pages };
+}
+
+/** Every page of GET /api/posts, as an anonymous visitor. */
+async function apiAll(sort: string, status: string) {
+  const ids: number[] = [];
+  let cursor: string | null = null;
+  do {
+    const query = new URLSearchParams({ sort, status, ...(cursor ? { cursor } : {}) });
+    const page = (await (await fetchApp(`${ORIGIN}/api/posts?${query}`)).json()) as PostPage;
+    ids.push(...page.posts.map((p) => p.id));
+    cursor = page.nextCursor;
+  } while (cursor);
+  return ids;
+}
+
+let adminCookie: string;
+
+beforeEach(async () => {
+  await env.DB.batch(
+    ["moderation_events", "votes", "posts", "sessions", "handoff_tokens", "rate_limits", "users"].map((t) =>
+      env.DB.prepare(`DELETE FROM ${t}`),
+    ),
+  );
+  await env.DB.prepare(
+    "INSERT INTO users (id, host_user_id, display_name) VALUES (1, 'a', 'Maya R.'), (2, 'b', 'Jonas P.'), (3, 'c', 'Voter')",
+  ).run();
+  // 70 posts over every status, every sixth one hidden, with tied and untied vote counts.
+  await env.DB.batch(
+    Array.from({ length: 70 }, (_, i) =>
+      env.DB.prepare(
+        "INSERT INTO posts (id, title, details, status, hidden, author_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, 1, ?, ?)",
+      ).bind(
+        i + 1,
+        i % 7 === 0 ? `Dark mode ${i + 1}` : `Idea ${i + 1}`,
+        i % 6 === 0 ? "Secret hidden details." : `Details of idea ${i + 1}.`,
+        STATUSES[i % STATUSES.length],
+        i % 6 === 0 ? 1 : 0,
+        T0 + ((i * 37) % 70) * 1000,
+        T0,
+      ),
+    ),
+  );
+  await env.DB.batch(
+    Array.from({ length: 70 }, (_, i) =>
+      env.DB.prepare("INSERT INTO votes (post_id, user_id) SELECT ?, id FROM users WHERE id <= ?").bind(i + 1, i % 4),
+    ),
+  );
+  const signIn = await fetchApp(`${ORIGIN}/api/session`, {
+    method: "POST",
+    headers: { origin: ORIGIN, "content-type": "application/json" },
+    body: JSON.stringify({ token: "admin", state: "s" }),
+  });
+  if (!((await signIn.json()) as { viewer?: { admin?: boolean } }).viewer?.admin) throw new Error("no admin session");
+  adminCookie = (signIn.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+});
+
+afterEach(async () => {
+  for (const client of clients.splice(0)) await client.close();
+});
+
+describe("/mcp", () => {
+  it("lists exactly the three read-only tools to a client with no credentials", async () => {
+    const client = await connect();
+    const { tools } = await client.listTools();
+    expect(tools.map((tool) => tool.name).sort()).toEqual(["board_info", "get_post", "list_posts"]);
+    for (const tool of tools) expect(tool.annotations?.readOnlyHint).toBe(true);
+    expect(client.getServerVersion()?.name).toBe("cherami");
+  });
+
+  it("lists the same posts in the same order as GET /api/posts, for every sort and status, without hidden posts", async () => {
+    const client = await connect();
+    for (const sort of SORTS) {
+      for (const status of ["all", ...STATUSES]) {
+        const { posts } = await listAll(client, { sort, status });
+        const ids = posts.map((p) => p.id);
+        expect(ids, `${sort} ${status}`).toEqual(await apiAll(sort, status));
+        expect(ids.some((id) => (id - 1) % 6 === 0)).toBe(false);
+      }
+    }
+  });
+
+  it("pages through the whole list with the cursor, without repeats", async () => {
+    const { posts, pages } = await listAll(await connect(), { sort: "new" });
+    expect(pages).toBe(2);
+    expect(posts).toHaveLength(58);
+    expect(new Set(posts.map((p) => p.id)).size).toBe(58);
+  });
+
+  it("gives each post its fields and its board URL from the board's origin", async () => {
+    const client = await connect();
+    const { value } = await call<Listed>(client, "list_posts", { sort: "top", status: "done" });
+    expect(value.posts[0]).toEqual({
+      id: 64,
+      title: "Dark mode 64",
+      excerpt: "Details of idea 64.",
+      status: "done",
+      statusLabel: "Shipped",
+      voteCount: 3,
+      createdAt: new Date(T0 + 21_000).toISOString(),
+      url: `${ORIGIN}/posts/64`,
+    });
+  });
+
+  it("narrows the list to posts matching every word of a query", async () => {
+    const client = await connect();
+    const { posts } = await listAll(client, { sort: "new", query: "  DARK mode " });
+    const ids = posts.map((p) => p.id).sort((a, b) => a - b);
+    // Posts 1, 8, ..., 64 are named "Dark mode"; of those 1 and 43 are hidden.
+    expect(ids).toEqual([8, 15, 22, 29, 36, 50, 57, 64]);
+    expect((await listAll(client, { query: "dark nowhere" })).posts).toEqual([]);
+    expect((await listAll(client, { query: "secret" })).posts).toEqual([]);
+    expect((await listAll(client, { query: "" })).posts).toHaveLength(58);
+    const tooLong = await call(client, "list_posts", { query: "x".repeat(201) });
+    expect(tooLong.result.isError).toBe(true);
+  });
+
+  it("returns a post with its details, and not-found for hidden and missing posts", async () => {
+    const client = await connect();
+    const { value } = await call<{ post: { details: string; url: string } }>(client, "get_post", { id: 2 });
+    expect(value.post).toMatchObject({ details: "Details of idea 2.", url: `${ORIGIN}/posts/2` });
+    for (const id of [1, 7, 9999]) {
+      const { result } = await call(client, "get_post", { id });
+      expect(result.isError).toBe(true);
+      expect(result.content).toEqual([{ type: "text", text: `Post ${id} not found.` }]);
+    }
+  });
+
+  it("answers as the anonymous visitor even with an admin's session or a bearer token", async () => {
+    const client = await connect({ cookie: adminCookie, authorization: "Bearer anything" });
+    expect((await call(client, "get_post", { id: 1 })).result.isError).toBe(true);
+    const { posts } = await listAll(client, { sort: "top" });
+    expect(posts.map((p) => p.id)).toEqual(await apiAll("top", "all"));
+    expect(JSON.stringify(posts)).not.toMatch(/hidden|moderation|voted|Maya/);
+    const { value } = await call<{ postCount: number }>(client, "board_info");
+    expect(value.postCount).toBe(58);
+  });
+
+  it("describes the board: name, origin, statuses with their names and visible counts", async () => {
+    const { value } = await call(await connect(), "board_info");
+    expect(value).toEqual({
+      name: "Lantern",
+      origin: ORIGIN,
+      statuses: [
+        { id: "open", label: "Open", postCount: 11 },
+        { id: "planned", label: "Planned", postCount: 11 },
+        { id: "in_progress", label: "In progress", postCount: 12 },
+        { id: "done", label: "Shipped", postCount: 12 },
+        { id: "declined", label: "Not planned", postCount: 12 },
+      ],
+      postCount: 58,
+    });
+  });
+
+  it("answers 404 when the board turns it off", async () => {
+    const off = createApp({ auth: () => auth }, resolveConfig({ ...example, mcp: false }));
+    const response = await off.fetch(
+      new Request(`${ORIGIN}/mcp`, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      }),
+      env,
+    );
+    expect(response.status).toBe(404);
+  });
+
+  it("answers 429 with retry-after over the per-IP limit, and other IPs carry on", async () => {
+    const max = LIMITS.mcp[0].max;
+    const post = (ip: string) =>
+      fetchApp(`${ORIGIN}/mcp`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+          "cf-connecting-ip": ip,
+        },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+    for (let i = 0; i < max; i++) expect((await post("198.51.100.7")).status).toBe(200);
+    const limited = await post("198.51.100.7");
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get("retry-after"))).toBeGreaterThan(0);
+    expect((await post("198.51.100.8")).status).toBe(200);
+  });
+
+  it("refuses other sites' pages, other methods and batches", async () => {
+    const headers = { "content-type": "application/json", accept: "application/json, text/event-stream" };
+    const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+    const foreign = await fetchApp(`${ORIGIN}/mcp`, {
+      method: "POST",
+      headers: { ...headers, origin: "https://evil.example" },
+      body,
+    });
+    expect(foreign.status).toBe(403);
+    const get = await fetchApp(`${ORIGIN}/mcp`, { headers: { accept: "text/event-stream" } });
+    expect(get.status).toBe(405);
+    const batch = await fetchApp(`${ORIGIN}/mcp`, { method: "POST", headers, body: `[${body},${body}]` });
+    expect(batch.status).toBe(400);
+  });
+});

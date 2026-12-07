@@ -1,0 +1,157 @@
+import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
+import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import { z } from "zod";
+import { SORTS, STATUSES } from "../config/types";
+import type { Board } from "./board";
+import { InvalidCursor } from "./database";
+import { can, type Viewer } from "./identity";
+import { PAGE_SIZE, QUERY_MAX, type PostDetail, type PostSummary } from "./posts";
+
+/** The largest request body /mcp reads. A tool call is a few hundred bytes. */
+const MAX_BODY = 64 * 1024;
+
+/** Who every MCP request is, whatever cookie or token it carries. */
+const VIEWER: Viewer = { kind: "anonymous" };
+
+const annotations = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+
+const result = (value: object): CallToolResult => ({
+  content: [{ type: "text", text: JSON.stringify(value) }],
+  structuredContent: value as Record<string, unknown>,
+});
+const failure = (message: string): CallToolResult => ({ content: [{ type: "text", text: message }], isError: true });
+
+/**
+ * The board's read-only MCP server, for one request. Every tool answers as the anonymous viewer,
+ * whatever cookie or token the request carries: an agent sees exactly what a signed-out visitor
+ * sees, and the same `can` checks decide it.
+ */
+export function boardMcpServer(board: Board, origin: string): McpServer {
+  const { config, db } = board;
+  const read = { viewerId: null, moderation: can(VIEWER, "admin") };
+  const url = (id: number) => `${origin}/posts/${id}`;
+  const statusLabels = config.labels.statuses;
+  const shape = (post: PostSummary | PostDetail) => ({
+    id: post.id,
+    title: post.title,
+    ...("details" in post ? { details: post.details } : { excerpt: post.excerpt }),
+    status: post.status,
+    statusLabel: statusLabels[post.status],
+    voteCount: post.voteCount,
+    createdAt: post.createdAt,
+    url: url(post.id),
+  });
+
+  const server = new McpServer(
+    { name: "cherami", version: "1" },
+    {
+      instructions: `${config.name}'s feedback board: requests and ideas, their votes and where each one stands. Read-only: it shows what any visitor to ${origin} sees.`,
+    },
+  );
+
+  server.registerTool(
+    "list_posts",
+    {
+      title: "List posts",
+      description:
+        "One page of the board's posts, most votes first (top) or newest first (new), optionally one status or matching words. Each post has an excerpt of its details; get_post returns them in full. Pass nextCursor back as cursor for the next page.",
+      inputSchema: {
+        sort: z.enum(SORTS).default("top").describe("top: most votes first. new: newest first."),
+        status: z
+          .enum(["all", ...STATUSES])
+          .default("all")
+          .describe("One status, or all."),
+        query: z
+          .string()
+          .trim()
+          .max(QUERY_MAX)
+          .optional()
+          .describe("Words to find in the title or details. A post matches when it has every word, in any case."),
+        cursor: z.string().min(1).max(512).optional().describe("The previous page's nextCursor."),
+      },
+      annotations,
+    },
+    async ({ sort, status, query, cursor }) => {
+      try {
+        const page = await db.listPosts({
+          ...read,
+          sort,
+          status: status === "all" ? null : status,
+          query: query ?? null,
+          cursor: cursor ?? null,
+          limit: PAGE_SIZE,
+        });
+        return result({ posts: page.posts.map(shape), nextCursor: page.nextCursor });
+      } catch (error) {
+        if (error instanceof InvalidCursor)
+          return failure("That cursor isn't from this board. Start again without one.");
+        throw error;
+      }
+    },
+  );
+
+  server.registerTool(
+    "get_post",
+    {
+      title: "Get a post",
+      description: "One post by its id, with its full details.",
+      inputSchema: { id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).describe("The post's id.") },
+      annotations,
+    },
+    async ({ id }) => {
+      const post = await db.getPost(id, read.viewerId, { includeHidden: read.moderation });
+      return post ? result({ post: shape(post) }) : failure(`Post ${id} not found.`);
+    },
+  );
+
+  server.registerTool(
+    "board_info",
+    {
+      title: "About this board",
+      description: "The board's name and address, its statuses with their names here, and how many posts each has.",
+      inputSchema: {},
+      annotations,
+    },
+    async () => {
+      const { counts } = await db.listPosts({ ...read, sort: "top", status: null, cursor: null, limit: 1 });
+      return result({
+        name: config.name,
+        origin,
+        statuses: STATUSES.map((id) => ({ id, label: statusLabels[id], postCount: counts[id] })),
+        postCount: counts.all,
+      });
+    },
+  );
+
+  return server;
+}
+
+const rpcError = (status: number, code: number, message: string, headers: HeadersInit = {}) =>
+  Response.json({ jsonrpc: "2.0", error: { code, message }, id: null }, { status, headers });
+
+/** Answers one request to /mcp: stateless Streamable HTTP with JSON responses, one message per request. */
+export async function handleMcp(request: Request, board: Board, origin: string): Promise<Response> {
+  if (!can(VIEWER, "read")) return rpcError(403, -32000, "This board can't be read.");
+  // No server-sent streams and no sessions: each POST carries one message and gets its answer.
+  if (request.method !== "POST") return rpcError(405, -32000, "Method not allowed.", { allow: "POST" });
+  const text = await request.text();
+  if (text.length > MAX_BODY) return rpcError(413, -32000, "Request too large.");
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return rpcError(400, -32700, "Parse error: invalid JSON.");
+  }
+  if (Array.isArray(body)) return rpcError(400, -32600, "Send one message per request; batches aren't supported.");
+
+  // Without a session ID generator the transport is stateless.
+  const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
+  const server = boardMcpServer(board, origin);
+  try {
+    await server.connect(transport);
+    return await transport.handleRequest(request, { parsedBody: body });
+  } finally {
+    await server.close();
+  }
+}

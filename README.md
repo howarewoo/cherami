@@ -151,9 +151,13 @@ Any other claim, such as an email, is ignored and never stored. An expired, reus
 
 The session cookie is `__Host-cherami_session`: HttpOnly, Secure, SameSite=Lax, 30 days, renewed while in use. D1 stores only its SHA-256. Every write must carry the board's own `Origin`. Browsers accept Secure cookies on `http://localhost` (Chrome and Firefox; Safari may not), so local sign-in works there.
 
-Limits: titles 1 to 120 characters, details up to 5,000. Each user can post 5 times in 10 minutes and 20 times a day, and change votes 60 times a minute; each address can exchange 20 tokens a minute. A refused request gets 429 with `Retry-After` and doesn't count against the longer windows. Expired counters, sessions and token IDs are pruned after every write.
+Limits: titles 1 to 120 characters, details up to 5,000. Each user can post 5 times in 10 minutes and 20 times a day, and change votes 60 times a minute; each address can exchange 20 tokens a minute and make 60 MCP requests a minute. A refused request gets 429 with `Retry-After` and doesn't count against the longer windows. Expired counters, sessions and token IDs are pruned after every write.
 
 API: `GET`, `POST` and `DELETE /api/session`; `POST /api/posts` (a new post goes live at once with its author's vote); `PUT` and `DELETE /api/posts/:id/vote` (idempotent). Lists and the post page include `voted` for a signed-in viewer.
+
+## MCP for agents
+
+Every board serves a read-only MCP server at `/mcp` (stateless Streamable HTTP, JSON responses), so an agent can read it with no keys: `list_posts` (sort, status, a word search and the cursor, in the same order as `GET /api/posts`), `get_post` and `board_info`. It always answers as the anonymous viewer, whatever cookie or token comes with the request, so hidden posts, voters and admin data never reach it. `mcp: false` in the config turns it off (404). How to connect is in the docs' [Connect an agent](apps/landing/content/docs/guides/mcp.mdx); the server is `src/worker/mcp.ts`.
 
 ## Moderation
 

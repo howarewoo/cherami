@@ -49,6 +49,7 @@ export function resolveConfig(config: CheramiConfig, assetUrl: (path: string) =>
       config.host && origin ? { appName: config.host.name ?? config.name, url: config.host.signInUrl, origin } : null,
     theme: config.theme ? assetUrl(config.theme) : null,
     customCss: config.customCss ? assetUrl(config.customCss) : null,
+    mcp: config.mcp ?? true,
     name: config.name,
     label: config.label ?? null,
     logo: config.logo
@@ -89,6 +90,6 @@ function resolveHost(host: HostConfig, origin: string | null): ResolvedHost {
 
 /** The subset of the board config sent to the browser. */
 export function publicConfig(board: BoardConfig): PublicConfig {
-  const { origin: _origin, host: _host, theme: _theme, customCss: _customCss, ...rest } = board;
+  const { origin: _origin, host: _host, theme: _theme, customCss: _customCss, mcp: _mcp, ...rest } = board;
   return rest;
 }

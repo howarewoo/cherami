@@ -72,6 +72,12 @@ export interface PostQuery {
   hidden?: boolean;
   /** The admin view: each post carries `hidden` and `moderation`, and counts carry `hidden`. */
   moderation?: boolean;
+  /**
+   * Words to search for. A post matches when each word appears in its title or details, ignoring
+   * case; `%` and `_` are plain characters. Trimmed, and empty or absent means no filter. Callers
+   * pass at most `QUERY_MAX` (200) characters. Counts are never narrowed by it.
+   */
+  query?: string | null;
 }
 
 export interface SessionRecord {

@@ -115,6 +115,33 @@ export function databaseContract(name: string, setup: () => Promise<ContractSubj
         expect(new Set(seen).size).toBe(5);
         await expect(list({ cursor: "not-a-cursor" })).rejects.toBeInstanceOf(InvalidCursor);
       });
+
+      it("searches title and details for every word, ignoring case, with % and _ as plain text", async () => {
+        const a = await user("a");
+        const dark = await post(a, "Dark mode", T0, "Easier on the eyes at night.");
+        const night = await post(a, "Night shift", T0 + 1, "A DARK theme for late work.");
+        const percent = await post(a, "Show 100% width", T0 + 2, "snake_case names");
+        const hidden = await post(a, "Dark hidden", T0 + 3);
+        await hidePost(hidden.id);
+        const ids = async (query: string | null, more: Partial<Parameters<Database["listPosts"]>[0]> = {}) =>
+          (await list({ sort: "new", query, ...more })).posts.map((p) => p.id);
+        expect(await ids("dark")).toEqual([night.id, dark.id]);
+        expect(await ids("  NIGHT   dark ")).toEqual([night.id, dark.id]);
+        expect(await ids("dark theme")).toEqual([night.id]);
+        expect(await ids("dark nothing")).toEqual([]);
+        expect(await ids("100%")).toEqual([percent.id]);
+        expect(await ids("%")).toEqual([percent.id]);
+        expect(await ids("e_c")).toEqual([percent.id]);
+        expect(await ids("_")).toEqual([percent.id]);
+        expect(await ids("\\")).toEqual([]);
+        expect(await ids("   ")).toHaveLength(3);
+        expect(await ids(null)).toHaveLength(3);
+        expect(await ids("dark", { status: "planned" })).toEqual([]);
+        const page = await list({ query: "dark", limit: 1 });
+        expect(page.posts).toHaveLength(1);
+        expect(page.counts.all).toBe(3);
+        expect((await list({ query: "dark", cursor: page.nextCursor })).posts).toHaveLength(1);
+      });
     });
 
     describe("moderation", () => {

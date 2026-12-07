@@ -17,13 +17,16 @@ export default defineConfig({
   fixedExtension: false,
   dts: true,
   clean: true,
-  // Hosts install no dependencies: Hono and jose are bundled. Vitest stays the host's own.
+  // Hosts install no dependencies: Hono, jose and the MCP SDK (with zod) are bundled. Vitest stays the host's own.
   deps: {
-    alwaysBundle: [/^hono(\/|$)/, /^jose(\/|$)/],
+    alwaysBundle: [/^hono(\/|$)/, /^jose(\/|$)/, /^@modelcontextprotocol\/sdk(\/|$)/, /^zod(\/|$)/],
     neverBundle: [/^node:/, "vitest"],
     onlyBundle: false,
     dts: { alwaysBundle: [/^jose(\/|$)/] },
   },
+  // The MCP SDK's JSON Schema validator (ajv) is CommonJS with only a "main" field, which the
+  // neutral platform ignores unless asked.
+  inputOptions: { resolve: { mainFields: ["module", "main"] } },
   copy: [
     { from: "src/theme/contract.css", to: "../../dist/theme" },
     { from: "src/worker/d1/migrations/*.sql", to: "../../dist/migrations", flatten: true },
