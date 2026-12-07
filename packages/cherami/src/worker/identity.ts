@@ -1,16 +1,65 @@
+import type { Board } from "./board";
+import { readSessionToken, resumeSession, sessionCookie } from "./session";
+
 /**
- * The one place for request identity and permission checks. In this release every visitor is an
- * anonymous reader. The sign-in handoff (#2) resolves a signed-in host user here, and admin actions
- * (#3) go through `can`, so routes never inspect tokens or roles themselves.
+ * The one place for request identity and permission checks. A visitor is anonymous unless their
+ * session cookie names a live session, which the board starts only for a user its auth adapter
+ * verified. Whether they are an admin is the auth adapter's answer. Routes never inspect
+ * cookies, tokens or roles themselves: they ask `can`, and admin actions (#3) do the same.
  */
-export type Viewer = { kind: "anonymous" };
+export type Viewer =
+  | { kind: "anonymous" }
+  | {
+      kind: "user";
+      userId: number;
+      hostUserId: string;
+      displayName: string;
+      admin: boolean;
+      /** The session's stored hash, for sign-out. */
+      sessionHash: string;
+    };
 
-export type Action = "read";
+export type Action = "read" | "post" | "vote" | "admin";
 
-export function getViewer(_request: Request): Viewer {
-  return { kind: "anonymous" };
+export interface Identity {
+  viewer: Viewer;
+  /** A Set-Cookie value when the session was renewed on this request. */
+  renewedCookie: string | null;
 }
 
-export function can(_viewer: Viewer, action: Action): boolean {
-  return action === "read";
+const ANONYMOUS: Identity = { viewer: { kind: "anonymous" }, renewedCookie: null };
+
+export async function getViewer(request: Request, board: Board, now = Date.now()): Promise<Identity> {
+  const token = readSessionToken(request);
+  // Without an auth adapter nobody can sign in, so no session counts.
+  if (!token || !board.auth) return ANONYMOUS;
+  const session = await resumeSession(board.db, token, now);
+  if (!session) return ANONYMOUS;
+  const user = { hostUserId: session.hostUserId, displayName: session.displayName };
+  return {
+    viewer: {
+      kind: "user",
+      userId: session.userId,
+      ...user,
+      admin: board.auth.isAdmin(user),
+      sessionHash: session.idHash,
+    },
+    renewedCookie: session.renewedUntil ? sessionCookie(token, session.renewedUntil, now) : null,
+  };
 }
+
+export function can(viewer: Viewer, action: Action): boolean {
+  switch (action) {
+    case "read":
+      return true;
+    case "post":
+    case "vote":
+      return viewer.kind === "user";
+    case "admin":
+      return viewer.kind === "user" && viewer.admin;
+  }
+}
+
+/** What the browser may know about the viewer. */
+export const publicViewer = (viewer: Viewer) =>
+  viewer.kind === "user" ? { displayName: viewer.displayName, admin: viewer.admin } : null;

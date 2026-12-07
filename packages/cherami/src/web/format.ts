@@ -19,3 +19,21 @@ export function durationMs(value: string) {
   if (!Number.isFinite(number)) return 0;
   return text.endsWith("ms") ? number : text.endsWith("s") ? number * 1000 : number;
 }
+
+/** Fills {placeholders} in a label. */
+export const fill = (template: string, values: Record<string, string | number>) =>
+  template.replace(/\{(\w+)\}/g, (match, key: string) => (key in values ? String(values[key]) : match));
+
+/** "40 seconds", "1 minute", "9 minutes" in the page's language: how long until a limit lifts. */
+export function waitText(seconds: number) {
+  const unit = seconds < 60 ? "second" : seconds < 3600 ? "minute" : "hour";
+  const value = unit === "second" ? seconds : Math.ceil(seconds / (unit === "minute" ? 60 : 3600));
+  return new Intl.NumberFormat(document.documentElement.lang || undefined, {
+    style: "unit",
+    unit,
+    unitDisplay: "long",
+  }).format(value);
+}
+
+/** Length in characters as the server counts them (code points). */
+export const charCount = (text: string) => [...text].length;

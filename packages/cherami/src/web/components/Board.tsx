@@ -3,16 +3,20 @@ import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
 import { useEffect, useRef, useState } from "react";
 import { STATUSES, type Sort, type Status } from "../../config/types";
-import { fetchPosts, type PostPage, type PostSummary } from "../api";
+import { fetchPosts, type PostDetail, type PostPage, type PostSummary } from "../api";
+import { useAuth } from "../auth";
 import { useConfig } from "../config-context";
 import { formatDate } from "../format";
 import { boardHref } from "../router";
 import { useFlip } from "../use-flip";
-import { Check, ChevronDown } from "./icons";
+import { Check, ChevronDown, Plus } from "./icons";
 import { Link } from "./Link";
-import { StatusBadge, VoteCount } from "./parts";
+import { StatusBadge } from "./parts";
+import { PostSheet } from "./PostSheet";
+import { VoteButton } from "./Vote";
 
 type Filter = Status | "all";
+const emptyCounts = (): PostPage["counts"] => ({ all: 0, open: 0, planned: 0, in_progress: 0, done: 0, declined: 0 });
 const FILTERS: Filter[] = ["all", ...STATUSES];
 
 interface BoardProps {
@@ -29,8 +33,12 @@ type State =
 
 export function Board({ sort, status, navigate, announce }: BoardProps) {
   const { labels } = useConfig();
+  const auth = useAuth();
   const [attempt, setAttempt] = useState(0);
-  const request = `${sort} ${status} ${attempt}`;
+  // Signing in or out reloads the list, with the viewer's votes.
+  const request = `${sort} ${status} ${attempt} ${auth.generation}`;
+  const [composing, setComposing] = useState(false);
+  const [fresh, setFresh] = useState<number | null>(null);
   const [result, setResult] = useState<{ request: string; state: State }>({ request: "", state: { kind: "loading" } });
   const [loadingMore, setLoadingMore] = useState(false);
   const userChange = useRef(false);
@@ -88,12 +96,69 @@ export function Board({ sort, status, navigate, announce }: BoardProps) {
     }
   };
 
+  const newPostButton = useRef<HTMLButtonElement>(null);
+  const justPosted = useRef(false);
+  const openComposer = () => {
+    justPosted.current = false;
+    if (auth.viewer) setComposing(true);
+    else auth.promptSignIn("post");
+  };
+
+  // A new post shows at the top of the list (until the next load), with a brief wash.
+  const posted = (post: PostDetail) => {
+    justPosted.current = true;
+    setComposing(false);
+    setFresh(post.id);
+    const { details: _details, updatedAt: _updatedAt, ...rest } = post;
+    const row: PostSummary = { ...rest, excerpt: post.details.split(/\n\s*\n/)[0]?.trim() ?? "" };
+    setResult((current) => {
+      const base =
+        current.state.kind === "ready" ? current.state : { posts: [], nextCursor: null, counts: emptyCounts() };
+      const counts = { ...base.counts, all: base.counts.all + 1, [post.status]: base.counts[post.status] + 1 };
+      return {
+        request,
+        state: { kind: "ready", ...base, counts, posts: [row, ...base.posts.filter((p) => p.id !== post.id)] },
+      };
+    });
+    auth.toast(labels.posted);
+  };
+  useEffect(() => {
+    if (fresh === null) return;
+    const title = listRef.current?.querySelector<HTMLAnchorElement>(
+      `[data-post-id="${fresh}"] [data-ca="post-title"] a`,
+    );
+    title?.scrollIntoView({ block: "nearest" });
+    title?.focus({ preventScroll: true });
+  }, [fresh]);
+
   const head = (
     <div className="ca-board-head">
-      <h1 data-ca="board-title" tabIndex={-1}>
-        {labels.boardTitle}
-      </h1>
+      <div className="ca-board-head-row">
+        <h1 data-ca="board-title" tabIndex={-1}>
+          {labels.boardTitle}
+        </h1>
+        {auth.available ? (
+          <button
+            type="button"
+            className="ca-button"
+            data-kind="primary"
+            data-ca="new-post-button"
+            ref={newPostButton}
+            onClick={openComposer}
+          >
+            <Plus />
+            {labels.newPost}
+          </button>
+        ) : null}
+      </div>
       <p data-ca="board-intro">{labels.boardIntro}</p>
+      <PostSheet
+        open={composing}
+        onClose={() => setComposing(false)}
+        onPosted={posted}
+        // After a post, focus moves to it in the list instead of back to New post.
+        returnFocus={() => (justPosted.current ? false : newPostButton.current)}
+      />
     </div>
   );
 
@@ -179,8 +244,14 @@ export function Board({ sort, status, navigate, announce }: BoardProps) {
       ) : (
         <ol data-ca="post-list" ref={listRef} aria-busy={busy || undefined}>
           {posts.map((post) => (
-            <li key={post.id} data-ca="post-item" data-post-id={post.id} data-status={post.status}>
-              <article className="ca-row">
+            <li
+              key={post.id}
+              data-ca="post-item"
+              data-post-id={post.id}
+              data-status={post.status}
+              data-fresh={post.id === fresh || undefined}
+            >
+              <article className="ca-row" data-vote="trail">
                 <div className="ca-row-body">
                   <h2 data-ca="post-title">
                     <Link href={`/posts/${post.id}`} navigate={navigate}>
@@ -194,7 +265,7 @@ export function Board({ sort, status, navigate, announce }: BoardProps) {
                     <time dateTime={post.createdAt}>{formatDate(post.createdAt)}</time>
                   </div>
                 </div>
-                <VoteCount count={post.voteCount} />
+                <VoteButton post={post} />
               </article>
             </li>
           ))}

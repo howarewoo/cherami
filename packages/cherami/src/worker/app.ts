@@ -1,65 +1,251 @@
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { SORTS, STATUSES, type Sort, type Status } from "../config/types";
-import { loadBoard, type Board, type Env } from "./board";
+import { InvalidHandoff, SignInUnavailable } from "./auth";
+import { loadBoard, type Adapters, type Board, type Env } from "./board";
+import { InvalidCursor } from "./database";
 import { renderShell } from "./html";
-import { can, getViewer, type Viewer } from "./identity";
-import { decodeCursor, getPost, listPosts } from "./posts";
+import { can, getViewer, publicViewer, type Action, type Viewer } from "./identity";
+import { PAGE_SIZE, parsePostInput } from "./posts";
+import { consume, type LimitName } from "./rate-limit";
+import { clearedSessionCookie, readSessionToken, sessionCookie, sha256, startSession } from "./session";
 
 const isSort = (value: string): value is Sort => (SORTS as readonly string[]).includes(value);
 const isStatus = (value: string): value is Status => (STATUSES as readonly string[]).includes(value);
 
-export const app = new Hono<{ Bindings: Env; Variables: { board: Board; viewer: Viewer } }>();
+type AppEnv = { Bindings: Env; Variables: { board: Board; viewer: Viewer } };
 
-app.use(async (c, next) => {
-  c.set("board", loadBoard(c.env, c.req.raw));
-  c.set("viewer", getViewer(c.req.raw));
-  await next();
-});
+/** The Worker's routes. A host can pass its own database or auth adapter (see `loadBoard`). */
+export function createApp(adapters: Adapters = {}) {
+  const app = new Hono<AppEnv>();
 
-app.use("/api/*", async (c, next) => {
-  if (!can(c.get("viewer"), "read")) return c.json({ error: "forbidden" }, 403);
-  await next();
-});
+  const noStore = { "cache-control": "no-store" };
+  const viewerId = (viewer: Viewer) => (viewer.kind === "user" ? viewer.userId : null);
 
-app.get("/api/posts", async (c) => {
-  const sort = c.req.query("sort") ?? "top";
-  const status = c.req.query("status") ?? "all";
-  const cursorParam = c.req.query("cursor");
-  if (!isSort(sort)) return c.json({ error: "sort must be top or new" }, 400);
-  if (status !== "all" && !isStatus(status)) return c.json({ error: "unknown status" }, 400);
-  const cursor = cursorParam ? decodeCursor(cursorParam) : null;
-  if (cursorParam && !cursor) return c.json({ error: "invalid cursor" }, 400);
-  const page = await listPosts(c.get("board").db, {
-    sort,
-    status: status === "all" ? null : status,
-    cursor,
+  app.use(async (c, next) => {
+    const board = loadBoard(c.env, c.req.raw, adapters);
+    c.set("board", board);
+    // Pages and assets don't need to know who is asking; only the API does.
+    if (!c.req.path.startsWith("/api/")) {
+      c.set("viewer", { kind: "anonymous" });
+      return next();
+    }
+    const { viewer, renewedCookie } = await getViewer(c.req.raw, board);
+    c.set("viewer", viewer);
+    await next();
+    if (renewedCookie && !c.res.headers.has("set-cookie")) c.res.headers.append("set-cookie", renewedCookie);
   });
-  return c.json(page, 200, { "cache-control": "no-store" });
-});
 
-app.get("/api/posts/:id", async (c) => {
-  const id = Number(c.req.param("id"));
-  if (!Number.isSafeInteger(id) || id < 1) return c.json({ error: "not found" }, 404);
-  const post = await getPost(c.get("board").db, id);
-  if (!post) return c.json({ error: "not found" }, 404);
-  return c.json({ post }, 200, { "cache-control": "no-store" });
-});
+  app.use("/api/*", async (c, next) => {
+    if (!can(c.get("viewer"), "read")) return c.json({ error: "forbidden" }, 403);
+    // Every change must come from the board's own pages (CSRF); bodies are JSON.
+    if (c.req.method !== "GET" && c.req.method !== "HEAD") {
+      const origin = c.get("board").config.origin ?? new URL(c.req.url).origin;
+      if (c.req.header("origin") !== origin) return c.json({ error: "forbidden" }, 403);
+      const type = c.req.header("content-type") ?? "";
+      if (c.req.method === "POST" && !type.startsWith("application/json")) {
+        return c.json({ error: "send JSON" }, 415);
+      }
+    }
+    await next();
+  });
 
-app.all("/api/*", (c) => c.json({ error: "not found" }, 404));
-
-// Everything else is the prebuilt web app. Pages get the board's brand written into the shell.
-app.all("*", async (c) => {
-  const { assets, config } = c.get("board");
-  let request = c.req.raw;
-  if (c.req.header("accept")?.includes("text/html")) {
-    // The shell's file never changes when the config does, so never answer a page with 304:
-    // the browser would keep a copy carrying the old config.
-    const headers = new Headers(request.headers);
-    headers.delete("if-none-match");
-    headers.delete("if-modified-since");
-    request = new Request(request, { headers });
+  /** Answers 401 or 403 when the viewer may not, or null when they may. */
+  function denied(c: Context<AppEnv>, action: Action) {
+    const viewer = c.get("viewer");
+    if (can(viewer, action)) return null;
+    return viewer.kind === "user"
+      ? c.json({ error: "forbidden" }, 403, noStore)
+      : c.json({ error: "sign_in_required" }, 401, noStore);
   }
-  const response = await assets.fetch(request);
-  if (!response.headers.get("content-type")?.includes("text/html")) return response;
-  return renderShell(response, config);
-});
+
+  async function limited(c: Context<AppEnv>, name: LimitName, subject: string) {
+    const retryAfter = await consume(c.get("board").db, name, subject);
+    if (retryAfter === null) return null;
+    return c.json({ error: "rate_limited", retryAfter }, 429, { ...noStore, "retry-after": String(retryAfter) });
+  }
+
+  /**
+   * Deletes a bounded batch of expired rows after a write, without delaying the response. Every
+   * write adds at most a couple of rows, so pruning on each one keeps the tables bounded.
+   */
+  function pruneAfterWrite(c: Context<AppEnv>) {
+    const pruning = c
+      .get("board")
+      .db.pruneExpired(Date.now())
+      .catch((error: unknown) => {
+        console.error("cherami: pruning expired rows failed", error);
+      });
+    try {
+      c.executionCtx.waitUntil(pruning);
+    } catch {
+      // No execution context (some test and embedding setups): it still runs, just unawaited.
+    }
+  }
+
+  async function readJson(c: Context<AppEnv>): Promise<unknown> {
+    try {
+      return await c.req.json();
+    } catch {
+      return undefined;
+    }
+  }
+
+  // Session: who is signed in, the token exchange, and sign-out.
+
+  app.get("/api/session", (c) => c.json({ viewer: publicViewer(c.get("viewer")) }, 200, noStore));
+
+  app.post("/api/session", async (c) => {
+    const { db, auth } = c.get("board");
+    if (!auth) return c.json({ error: "sign_in_not_configured" }, 404, noStore);
+    // The token, and the state of the sign-in this tab started (from the return URL).
+    const body = (await readJson(c)) as { token?: unknown; state?: unknown } | undefined;
+    const token = body?.token;
+    const state = body?.state;
+    if (typeof token !== "string" || token.length === 0 || token.length > 8192) {
+      return c.json({ error: "token required" }, 400, noStore);
+    }
+    if (typeof state !== "string" || state.length === 0 || state.length > 255) {
+      return c.json({ error: "state required" }, 400, noStore);
+    }
+    const ip = c.req.header("cf-connecting-ip") ?? "unknown";
+    const tooMany = await limited(c, "exchange", await sha256(`cherami ${ip}`));
+    if (tooMany) return tooMany;
+
+    const now = Date.now();
+    let handoff;
+    try {
+      handoff = await auth.verifyHandoff(token, now);
+    } catch (error) {
+      if (error instanceof SignInUnavailable) {
+        console.error("cherami: sign-in unavailable", error.cause);
+        return c.json({ error: "sign_in_unavailable" }, 503, noStore);
+      }
+      if (error instanceof InvalidHandoff) {
+        console.warn("cherami: rejected handoff token:", error.message);
+        return c.json({ error: "sign_in_again" }, 401, noStore);
+      }
+      throw error;
+    }
+
+    // A token answers one sign-in: the one this tab started, and nobody else's (login CSRF).
+    if (handoff.state !== state) {
+      console.warn("cherami: rejected handoff token: it answers a different sign-in");
+      return c.json({ error: "sign_in_again" }, 401, noStore);
+    }
+
+    // Each token works once: its ID is kept until the token would have expired anyway.
+    if (!(await db.useHandoff(handoff.tokenId, handoff.expiresAt))) {
+      console.warn("cherami: rejected handoff token: already used");
+      return c.json({ error: "sign_in_again" }, 401, noStore);
+    }
+
+    // Only the host user ID and display name are stored; the name is refreshed on every handoff.
+    const userId = await db.upsertUser(handoff.user, now);
+    const previous = readSessionToken(c.req.raw);
+    if (previous) await db.deleteSession(await sha256(previous));
+    const session = await startSession(db, userId, now);
+    pruneAfterWrite(c);
+
+    return c.json({ viewer: { displayName: handoff.user.displayName, admin: auth.isAdmin(handoff.user) } }, 200, {
+      ...noStore,
+      "set-cookie": sessionCookie(session.token, session.expiresAt, now),
+    });
+  });
+
+  app.delete("/api/session", async (c) => {
+    const viewer = c.get("viewer");
+    if (viewer.kind === "user") await c.get("board").db.deleteSession(viewer.sessionHash);
+    return c.json({ viewer: null }, 200, { ...noStore, "set-cookie": clearedSessionCookie() });
+  });
+
+  // Posts
+
+  app.get("/api/posts", async (c) => {
+    const sort = c.req.query("sort") ?? "top";
+    const status = c.req.query("status") ?? "all";
+    const cursorParam = c.req.query("cursor");
+    if (!isSort(sort)) return c.json({ error: "sort must be top or new" }, 400);
+    if (status !== "all" && !isStatus(status)) return c.json({ error: "unknown status" }, 400);
+    try {
+      const page = await c.get("board").db.listPosts({
+        sort,
+        status: status === "all" ? null : status,
+        cursor: cursorParam ?? null,
+        limit: PAGE_SIZE,
+        viewerId: viewerId(c.get("viewer")),
+      });
+      return c.json(page, 200, noStore);
+    } catch (error) {
+      if (error instanceof InvalidCursor) return c.json({ error: "invalid cursor" }, 400);
+      throw error;
+    }
+  });
+
+  app.post("/api/posts", async (c) => {
+    const refused = denied(c, "post");
+    if (refused) return refused;
+    const viewer = c.get("viewer");
+    if (viewer.kind !== "user") return c.json({ error: "sign_in_required" }, 401, noStore);
+    const input = parsePostInput(await readJson(c));
+    if (!input.ok) return c.json({ error: "invalid", fields: input.errors }, 400, noStore);
+    const tooMany = await limited(c, "post", String(viewer.userId));
+    if (tooMany) return tooMany;
+    const post = await c.get("board").db.createPost(viewer.userId, input.value, Date.now());
+    pruneAfterWrite(c);
+    return c.json({ post }, 201, noStore);
+  });
+
+  const postId = (value: string) => {
+    const id = Number(value);
+    return Number.isSafeInteger(id) && id > 0 ? id : null;
+  };
+
+  app.get("/api/posts/:id", async (c) => {
+    const id = postId(c.req.param("id"));
+    if (!id) return c.json({ error: "not found" }, 404);
+    const post = await c.get("board").db.getPost(id, viewerId(c.get("viewer")));
+    if (!post) return c.json({ error: "not found" }, 404);
+    return c.json({ post }, 200, noStore);
+  });
+
+  // Votes: PUT adds the viewer's vote, DELETE removes it. Both are idempotent.
+  for (const method of ["put", "delete"] as const) {
+    app[method]("/api/posts/:id/vote", async (c) => {
+      const refused = denied(c, "vote");
+      if (refused) return refused;
+      const viewer = c.get("viewer");
+      if (viewer.kind !== "user") return c.json({ error: "sign_in_required" }, 401, noStore);
+      const id = postId(c.req.param("id"));
+      if (!id) return c.json({ error: "not found" }, 404, noStore);
+      const tooMany = await limited(c, "vote", String(viewer.userId));
+      if (tooMany) return tooMany;
+      const result = await c.get("board").db.setVote(id, viewer.userId, method === "put", Date.now());
+      if (!result) return c.json({ error: "not found" }, 404, noStore);
+      pruneAfterWrite(c);
+      return c.json(result, 200, noStore);
+    });
+  }
+
+  app.all("/api/*", (c) => c.json({ error: "not found" }, 404));
+
+  // Everything else is the prebuilt web app. Pages get the board's brand written into the shell.
+  app.all("*", async (c) => {
+    const { assets, config } = c.get("board");
+    let request = c.req.raw;
+    if (c.req.header("accept")?.includes("text/html")) {
+      // The shell's file never changes when the config does, so never answer a page with 304:
+      // the browser would keep a copy carrying the old config.
+      const headers = new Headers(request.headers);
+      headers.delete("if-none-match");
+      headers.delete("if-modified-since");
+      request = new Request(request, { headers });
+    }
+    const response = await assets.fetch(request);
+    if (!response.headers.get("content-type")?.includes("text/html")) return response;
+    return renderShell(response, config);
+  });
+
+  return app;
+}
+
+export const app = createApp();

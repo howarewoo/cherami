@@ -34,24 +34,24 @@ Set font stacks through `--ca-font-body`, `--ca-font-heading`, `--ca-font-title`
 
 ### Colour roles
 
-| Property                     | Default                        | Use                                                                    |
-| ---------------------------- | ------------------------------ | ---------------------------------------------------------------------- |
-| `--ca-color-canvas`          | `light-dark(#f7f7f5, #141516)` | Page background                                                        |
-| `--ca-color-surface`         | `light-dark(#ffffff, #1b1c1e)` | Header, post list and other raised surfaces                            |
-| `--ca-color-surface-muted`   | `light-dark(#f0f0ed, #222326)` | Subtle fills: pressed sort option, default status badges               |
-| `--ca-color-surface-hover`   | `light-dark(#f4f4f1, #26272a)` | Row hover                                                              |
-| `--ca-color-text`            | `light-dark(#1d1e20, #e8e8e6)` | Primary text                                                           |
-| `--ca-color-text-muted`      | `light-dark(#5f6166, #a3a5aa)` | Secondary text: intro, excerpts, meta, counts                          |
-| `--ca-color-border`          | `light-dark(#e3e3df, #2c2d31)` | Decorative separators and the post list edge                           |
-| `--ca-color-border-strong`   | `light-dark(#c9c9c4, #44464b)` | Stronger boundary: empty-state outline                                 |
-| `--ca-color-accent`          | `light-dark(#3f5d78, #9dbad3)` | The one accent: current filter text, In progress, focus ring           |
-| `--ca-color-accent-contrast` | `light-dark(#ffffff, #141516)` | Text on a filled accent (reserved for the vote and post buttons in #2) |
-| `--ca-color-accent-soft`     | `light-dark(#e9eef3, #232c35)` | Selected fills: current filter, highlighted menu option                |
-| `--ca-color-link`            | `var(--ca-color-text)`         | Link text                                                              |
-| `--ca-link-underline-offset` | `0.2em`                        | Underline offset for links                                             |
-| `--ca-color-selection`       | `light-dark(#d6e1ea, #33475a)` | Text selection background                                              |
-| `--ca-color-selection-text`  | `inherit`                      | Text selection colour                                                  |
-| `--ca-color-floating`        | `var(--ca-color-surface)`      | Menus and popovers (the phone status menu)                             |
+| Property                     | Default                        | Use                                                          |
+| ---------------------------- | ------------------------------ | ------------------------------------------------------------ |
+| `--ca-color-canvas`          | `light-dark(#f7f7f5, #141516)` | Page background                                              |
+| `--ca-color-surface`         | `light-dark(#ffffff, #1b1c1e)` | Header, post list and other raised surfaces                  |
+| `--ca-color-surface-muted`   | `light-dark(#f0f0ed, #222326)` | Subtle fills: pressed sort option, default status badges     |
+| `--ca-color-surface-hover`   | `light-dark(#f4f4f1, #26272a)` | Row hover                                                    |
+| `--ca-color-text`            | `light-dark(#1d1e20, #e8e8e6)` | Primary text                                                 |
+| `--ca-color-text-muted`      | `light-dark(#5f6166, #a3a5aa)` | Secondary text: intro, excerpts, meta, counts                |
+| `--ca-color-border`          | `light-dark(#e3e3df, #2c2d31)` | Decorative separators and the post list edge                 |
+| `--ca-color-border-strong`   | `light-dark(#c9c9c4, #44464b)` | Stronger boundary: empty-state outline                       |
+| `--ca-color-accent`          | `light-dark(#3f5d78, #9dbad3)` | The one accent: current filter text, In progress, focus ring |
+| `--ca-color-accent-contrast` | `light-dark(#ffffff, #141516)` | Text on a filled accent (primary buttons)                    |
+| `--ca-color-accent-soft`     | `light-dark(#e9eef3, #232c35)` | Selected fills: current filter, highlighted menu option      |
+| `--ca-color-link`            | `var(--ca-color-text)`         | Link text                                                    |
+| `--ca-link-underline-offset` | `0.2em`                        | Underline offset for links                                   |
+| `--ca-color-selection`       | `light-dark(#d6e1ea, #33475a)` | Text selection background                                    |
+| `--ca-color-selection-text`  | `inherit`                      | Text selection colour                                        |
+| `--ca-color-floating`        | `var(--ca-color-surface)`      | Menus and popovers (the phone status menu)                   |
 
 ### Status colours
 
@@ -158,57 +158,89 @@ Set font stacks through `--ca-font-body`, `--ca-font-heading`, `--ca-font-title`
 | `--ca-badge-padding`            | `0 var(--ca-space-2)`          | Status badge padding                                                                         |
 | `--ca-control-border`           | `var(--ca-color-border)`       | Functional edge of the sort control, menu button and menu                                    |
 
+### Sign-in, posting and voting
+
+| Property                      | Default                                             | Use                                                     |
+| ----------------------------- | --------------------------------------------------- | ------------------------------------------------------- |
+| `--ca-color-error`            | `light-dark(#a3342b, #f2a49a)`                      | Field errors and an over-limit counter                  |
+| `--ca-color-backdrop`         | `light-dark(rgb(20 20 22 / 28%), rgb(0 0 0 / 56%))` | Behind the New post and sign-in sheets                  |
+| `--ca-vote-current-surface`   | `var(--ca-color-accent-soft)`                       | Vote button fill once the viewer has voted              |
+| `--ca-vote-current-text`      | `var(--ca-color-accent)`                            | Vote button text and arrow once voted                   |
+| `--ca-vote-current-border`    | `var(--ca-color-accent)`                            | Vote button edge once voted                             |
+| `--ca-button-primary-surface` | `var(--ca-color-accent)`                            | New post, Post and "Sign in with <app>" buttons         |
+| `--ca-button-primary-text`    | `var(--ca-color-accent-contrast)`                   | Text on those buttons                                   |
+| `--ca-field-surface`          | `var(--ca-color-surface)`                           | Title and details fields                                |
+| `--ca-field-border`           | `var(--ca-control-border)`                          | Field edges                                             |
+| `--ca-size-avatar`            | `24px`                                              | The signed-in indicator's initials                      |
+| `--ca-avatar-surface`         | `var(--ca-color-surface-muted)`                     | Initials fill                                           |
+| `--ca-avatar-text`            | `var(--ca-color-text)`                              | Initials text                                           |
+| `--ca-dialog-width`           | `560px`                                             | Sheet width on wide screens (phones use the full width) |
+
 ### Elevation, focus and motion
 
-| Property                 | Default                                                       | Use                                                                                    |
-| ------------------------ | ------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `--ca-shadow-sm`         | `0 1px 2px light-dark(rgb(20 20 22 / 6%), rgb(0 0 0 / 30%))`  | Post list shadow                                                                       |
-| `--ca-shadow-md`         | `0 6px 20px light-dark(rgb(20 20 22 / 8%), rgb(0 0 0 / 40%))` | Menu shadow                                                                            |
-| `--ca-focus-ring-color`  | `var(--ca-color-accent)`                                      | Keyboard focus ring colour                                                             |
-| `--ca-focus-ring-width`  | `2px`                                                         | Focus ring width                                                                       |
-| `--ca-focus-ring-offset` | `2px`                                                         | Focus ring offset                                                                      |
-| `--ca-motion-duration`   | `200ms`                                                       | How long rows take to move after a sort or filter change. Instant under reduced motion |
-| `--ca-motion-ease`       | `cubic-bezier(0.2, 0.8, 0.2, 1)`                              | Easing for that movement                                                               |
+| Property                 | Default                                                       | Use                                                                                                                           |
+| ------------------------ | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `--ca-shadow-sm`         | `0 1px 2px light-dark(rgb(20 20 22 / 6%), rgb(0 0 0 / 30%))`  | Post list shadow                                                                                                              |
+| `--ca-shadow-md`         | `0 6px 20px light-dark(rgb(20 20 22 / 8%), rgb(0 0 0 / 40%))` | Menu shadow                                                                                                                   |
+| `--ca-focus-ring-color`  | `var(--ca-color-accent)`                                      | Keyboard focus ring colour                                                                                                    |
+| `--ca-focus-ring-width`  | `2px`                                                         | Focus ring width                                                                                                              |
+| `--ca-focus-ring-offset` | `2px`                                                         | Focus ring offset                                                                                                             |
+| `--ca-motion-duration`   | `200ms`                                                       | How long data changes take: rows after a sort or filter change, vote counts, a new post, sheets. Instant under reduced motion |
+| `--ca-motion-ease`       | `cubic-bezier(0.2, 0.8, 0.2, 1)`                              | Easing for that movement                                                                                                      |
 
 ## Stable data attributes
 
 Each main part of the page carries a `data-ca` attribute that custom CSS can target. These names are a public interface; renaming one is a breaking change.
 
-| Attribute                      | Part                                                            |
-| ------------------------------ | --------------------------------------------------------------- |
-| `data-ca="skip-link"`          | Skip link                                                       |
-| `data-ca="header"`             | Page header                                                     |
-| `data-ca="brand"`              | Logo, product name and label (links to the board)               |
-| `data-ca="logo"`               | Logo image                                                      |
-| `data-ca="brand-name"`         | Product name                                                    |
-| `data-ca="brand-label"`        | Label beside the name                                           |
-| `data-ca="back-link"`          | "Back to <app>" link                                            |
-| `data-ca="main"`               | Main content                                                    |
-| `data-ca="board"`              | Board page                                                      |
-| `data-ca="board-title"`        | Board heading                                                   |
-| `data-ca="board-intro"`        | Board introduction                                              |
-| `data-ca="board-controls"`     | Filter and sort row                                             |
-| `data-ca="status-filter"`      | Status tabs (wider screens)                                     |
-| `data-ca="status-menu"`        | Status menu (phones)                                            |
-| `data-ca="status-menu-button"` | Status menu button                                              |
-| `data-ca="status-menu-list"`   | Status menu list                                                |
-| `data-ca="status-menu-option"` | One status option                                               |
-| `data-ca="sort"`               | Top and New                                                     |
-| `data-ca="post-list"`          | Post list                                                       |
-| `data-ca="post-item"`          | One post in the list; also has `data-status` and `data-post-id` |
-| `data-ca="post-title"`         | Post title                                                      |
-| `data-ca="post-excerpt"`       | Post excerpt                                                    |
-| `data-ca="post-meta"`          | Status, author and date                                         |
-| `data-ca="vote-count"`         | Vote count; `data-size="inline"` on the compact form            |
-| `data-ca="status-badge"`       | Status badge; also has `data-status`                            |
-| `data-ca="show-more"`          | Show more button row                                            |
-| `data-ca="loading"`            | Loading message                                                 |
-| `data-ca="empty"`              | Empty board, or a filter with no posts                          |
-| `data-ca="load-error"`         | Load error with Try again                                       |
-| `data-ca="post"`               | Post page; also has `data-status`                               |
-| `data-ca="post-back"`          | Link back to the board                                          |
-| `data-ca="post-details"`       | Post details                                                    |
-| `data-ca="not-found"`          | Missing or hidden post                                          |
-| `data-ca="footer"`             | Footer credit                                                   |
+| Attribute                      | Part                                                                            |
+| ------------------------------ | ------------------------------------------------------------------------------- |
+| `data-ca="skip-link"`          | Skip link                                                                       |
+| `data-ca="header"`             | Page header                                                                     |
+| `data-ca="brand"`              | Logo, product name and label (links to the board)                               |
+| `data-ca="logo"`               | Logo image                                                                      |
+| `data-ca="brand-name"`         | Product name                                                                    |
+| `data-ca="brand-label"`        | Label beside the name                                                           |
+| `data-ca="back-link"`          | "Back to <app>" link                                                            |
+| `data-ca="main"`               | Main content                                                                    |
+| `data-ca="board"`              | Board page                                                                      |
+| `data-ca="board-title"`        | Board heading                                                                   |
+| `data-ca="board-intro"`        | Board introduction                                                              |
+| `data-ca="board-controls"`     | Filter and sort row                                                             |
+| `data-ca="status-filter"`      | Status tabs (wider screens)                                                     |
+| `data-ca="status-menu"`        | Status menu (phones)                                                            |
+| `data-ca="status-menu-button"` | Status menu button                                                              |
+| `data-ca="status-menu-list"`   | Status menu list                                                                |
+| `data-ca="status-menu-option"` | One status option                                                               |
+| `data-ca="sort"`               | Top and New                                                                     |
+| `data-ca="post-list"`          | Post list                                                                       |
+| `data-ca="post-item"`          | One post in the list; also has `data-status` and `data-post-id`                 |
+| `data-ca="post-title"`         | Post title                                                                      |
+| `data-ca="post-excerpt"`       | Post excerpt                                                                    |
+| `data-ca="post-meta"`          | Status, author and date                                                         |
+| `data-ca="vote-count"`         | Vote count; `data-size="inline"` on the compact form                            |
+| `data-ca="status-badge"`       | Status badge; also has `data-status`                                            |
+| `data-ca="show-more"`          | Show more button row                                                            |
+| `data-ca="loading"`            | Loading message                                                                 |
+| `data-ca="empty"`              | Empty board, or a filter with no posts                                          |
+| `data-ca="load-error"`         | Load error with Try again                                                       |
+| `data-ca="post"`               | Post page; also has `data-status`                                               |
+| `data-ca="post-back"`          | Link back to the board                                                          |
+| `data-ca="post-details"`       | Post details                                                                    |
+| `data-ca="not-found"`          | Missing or hidden post                                                          |
+| `data-ca="footer"`             | Footer credit                                                                   |
+| `data-ca="sign-in-link"`       | "Sign in" in the header, for visitors                                           |
+| `data-ca="account"`            | Signed-in indicator                                                             |
+| `data-ca="account-button"`     | Its button (initials and display name)                                          |
+| `data-ca="account-menu"`       | Its menu, with Sign out                                                         |
+| `data-ca="sign-out"`           | Sign out                                                                        |
+| `data-ca="notice"`             | Page-top sign-in message; `data-tone="progress"` while signing in               |
+| `data-ca="toast"`              | Short confirmations and refusals near the bottom of the page                    |
+| `data-ca="vote"`               | Vote button; `aria-pressed` once voted, `data-size="pill"` on phones' post page |
+| `data-ca="new-post-button"`    | New post                                                                        |
+| `data-ca="sheet"`              | The New post and sign-in sheets (a dialog on wide screens)                      |
+| `data-ca="sheet-backdrop"`     | Behind a sheet                                                                  |
+| `data-ca="sign-in-prompt"`     | "Sign in to vote" or "Sign in to post" content                                  |
+| `data-ca="sign-in-button"`     | "Sign in with <app>"                                                            |
+| `data-ca="post-form"`          | New post form                                                                   |
 
 `data-status` values are `open`, `planned`, `in_progress`, `done` and `declined`.

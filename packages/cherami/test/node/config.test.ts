@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import { publicConfig, resolveConfig } from "../../src/config/resolve";
+import type { CheramiConfig } from "../../src/config/types";
+
+const host = {
+  jwksUrl: "https://app.example.com/.well-known/jwks.json",
+  signInUrl: "https://app.example.com/sign-in?next={returnTo}",
+  adminUserIds: ["u1"],
+};
+const base: CheramiConfig = { name: "Acme", origin: "https://feedback.example.com/", host };
+
+describe("host sign-in config", () => {
+  it("resolves the verification settings and sends only the sign-in link to the browser", () => {
+    const board = resolveConfig(base);
+    expect(board.host).toEqual({
+      jwksUrl: host.jwksUrl,
+      issuer: null,
+      algorithms: ["RS256", "ES256"],
+      adminUserIds: ["u1"],
+    });
+    expect(board.signIn).toEqual({ appName: "Acme", url: host.signInUrl, origin: "https://feedback.example.com" });
+    const sent = publicConfig(board) as unknown as Record<string, unknown>;
+    expect(sent).not.toHaveProperty("host");
+    expect(JSON.stringify(sent)).not.toContain("jwks");
+    expect(JSON.stringify(sent)).not.toContain("u1");
+  });
+
+  it("uses the host's own name when given", () => {
+    expect(resolveConfig({ ...base, host: { ...host, name: "Acme App" } }).signIn?.appName).toBe("Acme App");
+  });
+
+  it("is read-only without a host", () => {
+    const { host: _host, ...readOnly } = base;
+    expect(resolveConfig(readOnly)).toMatchObject({ host: null, signIn: null });
+  });
+
+  it("rejects configs that can't sign anyone in safely", () => {
+    const { origin: _origin, ...noOrigin } = base;
+    expect(() => resolveConfig(noOrigin)).toThrow(/origin/);
+    expect(() => resolveConfig({ ...base, host: { ...host, signInUrl: "https://app.example.com/sign-in" } })).toThrow(
+      /returnTo/,
+    );
+    expect(() => resolveConfig({ ...base, host: { ...host, jwksUrl: "not a url" } })).toThrow(/jwksUrl/);
+    expect(() => resolveConfig({ ...base, host: { ...host, algorithms: ["HS256"] } })).toThrow(/public-key/);
+    expect(() => resolveConfig({ ...base, host: { ...host, algorithms: ["none"] } })).toThrow(/public-key/);
+  });
+});

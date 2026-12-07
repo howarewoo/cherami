@@ -4,6 +4,7 @@
   "type": "module",
   "scripts": {
     "dev": "pnpm --filter cherami dev",
+    "dev:host": "pnpm --filter cherami-demo-host dev:host",
     "lint": "oxlint && pnpm -r lint:css",
     "format": "oxfmt",
     "format:check": "oxfmt --check",

@@ -34,6 +34,54 @@ export interface Labels {
   statusPrefix: string;
   poweredBy: string;
   statuses: Record<Status, string>;
+  // Sign-in, posting and voting. {app} is the host app's name; other {placeholders} are noted.
+  signIn: string;
+  signInWith: string;
+  signInToVote: string;
+  signInToPost: string;
+  signInPromptBody: string;
+  notNow: string;
+  account: string;
+  /** The account menu's caption above the display name. */
+  signedInWith: string;
+  signOut: string;
+  /** {name} is the display name. */
+  signedIn: string;
+  signedOut: string;
+  signingIn: string;
+  signInAgainTitle: string;
+  signInAgainBody: string;
+  signInUnavailableTitle: string;
+  signInUnavailableBody: string;
+  dismiss: string;
+  newPost: string;
+  newPostTitle: string;
+  titleLabel: string;
+  titlePlaceholder: string;
+  detailsLabel: string;
+  detailsPlaceholder: string;
+  optional: string;
+  /** {name} is the display name. */
+  postingAs: string;
+  post: string;
+  posting: string;
+  cancel: string;
+  posted: string;
+  titleRequired: string;
+  /** {max} is the limit and {n} the current length. */
+  titleTooLong: string;
+  /** {max} is the limit and {n} the current length. */
+  detailsTooLong: string;
+  /** {wait} is a duration such as "9 minutes". */
+  postRateLimited: string;
+  voteRateLimited: string;
+  voteFailed: string;
+  postFailed: string;
+  voteFor: string;
+  /** {n} is the new count. */
+  voted: string;
+  /** {n} is the new count. */
+  unvoted: string;
 }
 
 export interface BrandAsset {
@@ -41,6 +89,29 @@ export interface BrandAsset {
   src: string;
   /** Optional variant for dark mode. */
   srcDark?: string;
+}
+
+/**
+ * Sign-in through the host app. The host's server mints a short-lived signed token (JWT) for a
+ * signed-in user and sends them back to the board with it; the board verifies it against the
+ * host's published keys. The board has no accounts of its own.
+ */
+export interface HostConfig {
+  /** The app's name in "Sign in with <app>". Defaults to the board's `name`. */
+  name?: string;
+  /** URL of the host's JSON Web Key Set, for example "https://app.example.com/.well-known/jwks.json". */
+  jwksUrl: string;
+  /** Expected `iss` claim. Recommended; when unset, any issuer is accepted. */
+  issuer?: string;
+  /** Accepted signing algorithms. Defaults to ["RS256", "ES256"]. Shared-secret (HS*) and "none" are never accepted. */
+  algorithms?: string[];
+  /**
+   * The host's sign-in URL. `{returnTo}` is replaced with the encoded board URL to come back to,
+   * for example "https://app.example.com/sign-in?next={returnTo}".
+   */
+  signInUrl: string;
+  /** Host user IDs (the token's `sub`) that may use admin actions. */
+  adminUserIds?: string[];
 }
 
 /** What a host writes in `cherami.config.ts`. */
@@ -64,6 +135,8 @@ export interface CheramiConfig {
   customCss?: string;
   /** "system" (default) follows the visitor's setting. */
   colorScheme?: "system" | "light" | "dark";
+  /** Sign-in through the host app. Without it the board is read-only. Requires `origin`. */
+  host?: HostConfig;
   /** Show the "Feedback board by Cher Ami" footer credit. Defaults to true. */
   poweredBy?: boolean;
   labels?: Partial<Omit<Labels, "statuses" | "votes">> & {
@@ -81,12 +154,23 @@ export interface PublicConfig {
   backLink: { label: string; href: string } | null;
   colorScheme: "system" | "light" | "dark";
   poweredBy: boolean;
+  /** How to sign in through the host app, or null when the board is read-only. */
+  signIn: { appName: string; url: string; origin: string } | null;
   labels: Labels;
+}
+
+/** The verification side of `HostConfig`, never sent to the browser. */
+export interface ResolvedHost {
+  jwksUrl: string;
+  issuer: string | null;
+  algorithms: string[];
+  adminUserIds: string[];
 }
 
 /** Everything the Worker knows about one board: the public config plus its stylesheets. */
 export interface BoardConfig extends PublicConfig {
   origin: string | null;
+  host: ResolvedHost | null;
   theme: string | null;
   customCss: string | null;
 }

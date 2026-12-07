@@ -13,7 +13,7 @@ export default defineConfig({
           cheramiConfig({ configPath: exampleConfig }),
           cloudflareTest(async () => ({
             wrangler: { configPath: "./wrangler.jsonc" },
-            miniflare: { bindings: { TEST_MIGRATIONS: await readD1Migrations("./migrations") } },
+            miniflare: { bindings: { TEST_MIGRATIONS: await readD1Migrations("./src/worker/d1/migrations") } },
           })),
         ],
         test: { name: "worker", include: ["test/worker/**/*.test.ts"], setupFiles: ["test/worker/setup.ts"] },

@@ -1,0 +1,67 @@
+import type { Sort, Status } from "../config/types";
+import type { PostDetail, PostInput, PostPage } from "./posts";
+
+/**
+ * The database adapter: all of a board's storage behind one small interface. Routes and the web
+ * app never talk to a database directly. D1 is the built-in adapter (`src/worker/d1/`, which also
+ * owns the SQL migrations); a host can pass its own through `loadBoard`. Every adapter must pass
+ * the shared contract suite in `test/worker/database-contract.ts`.
+ *
+ * Times are Unix epoch milliseconds. Admin and moderation operations (#3) join this interface.
+ */
+export interface Database {
+  // Reading the board. Hidden posts never appear.
+  /** One page of posts. Throws `InvalidCursor` for a cursor this adapter didn't issue. */
+  listPosts(query: PostQuery): Promise<PostPage>;
+  /** A visible post, or null when it doesn't exist or is hidden. */
+  getPost(id: number, viewerId: number | null): Promise<PostDetail | null>;
+
+  // Users from the host app: only their host user ID and display name.
+  /** Creates the user, or refreshes their display name. Returns the board's user ID. */
+  upsertUser(user: { hostUserId: string; displayName: string }, now: number): Promise<number>;
+
+  // Posting and voting.
+  /** A new post, live at once, with its author's vote. Atomic: both are written or neither is. */
+  createPost(authorId: number, input: PostInput, now: number): Promise<PostDetail>;
+  /** Sets one user's vote on a visible post; repeating it changes nothing. Null for a hidden or missing post. */
+  setVote(
+    postId: number,
+    userId: number,
+    voted: boolean,
+    now: number,
+  ): Promise<{ voted: boolean; voteCount: number } | null>;
+
+  // Sign-in.
+  /** Remembers a handoff token's ID until it expires. False when it was already used. */
+  useHandoff(tokenId: string, expiresAt: number): Promise<boolean>;
+  createSession(session: { idHash: string; userId: number; expiresAt: number }, now: number): Promise<void>;
+  /** A live session and its user, by the hash of the cookie value. */
+  findSession(idHash: string, now: number): Promise<SessionRecord | null>;
+  extendSession(idHash: string, expiresAt: number): Promise<void>;
+  deleteSession(idHash: string): Promise<void>;
+
+  // Rate limits.
+  /** Adds one to a fixed-window counter and returns the new count. */
+  countRequest(key: string, windowStart: number, expiresAt: number): Promise<number>;
+
+  /** Deletes expired handoff IDs, sessions and counters, a bounded number at a time. Runs after every write. */
+  pruneExpired(now: number): Promise<void>;
+}
+
+export interface PostQuery {
+  sort: Sort;
+  status: Status | null;
+  cursor: string | null;
+  limit: number;
+  /** The signed-in viewer, to mark the posts they voted for. */
+  viewerId: number | null;
+}
+
+export interface SessionRecord {
+  userId: number;
+  hostUserId: string;
+  displayName: string;
+  expiresAt: number;
+}
+
+export class InvalidCursor extends Error {}

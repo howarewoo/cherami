@@ -1,0 +1,34 @@
+import type { Database } from "./database";
+
+const MINUTE = 60_000;
+const DAY = 86_400_000;
+
+/**
+ * Per-subject limits. Each name lists fixed windows, shortest first; a request passes only if it is
+ * within every window. Posts and votes are limited per user; token exchanges per (hashed) IP address.
+ */
+export const LIMITS = {
+  post: [
+    { window: 10 * MINUTE, max: 5 },
+    { window: DAY, max: 20 },
+  ],
+  vote: [{ window: MINUTE, max: 60 }],
+  exchange: [{ window: MINUTE, max: 20 }],
+} as const satisfies Record<string, readonly { window: number; max: number }[]>;
+
+export type LimitName = keyof typeof LIMITS;
+
+/**
+ * Counts one request against a limit's windows, shortest first, and stops at the first window
+ * that is full. A refused request is never counted in the longer windows, so retrying after a
+ * 429 can't use up the daily allowance. Returns null when the request is allowed, or the seconds
+ * until the full window resets (for Retry-After).
+ */
+export async function consume(db: Database, name: LimitName, subject: string, now = Date.now()) {
+  for (const { window, max } of LIMITS[name]) {
+    const start = Math.floor(now / window) * window;
+    const count = await db.countRequest(`${name}:${window}:${subject}`, start, start + window);
+    if (count > max) return Math.max(1, Math.ceil((start + window - now) / 1000));
+  }
+  return null;
+}
