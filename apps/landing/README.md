@@ -1,6 +1,6 @@
 # Cher Ami site
 
-Cher Ami's landing page (`/`) and docs (`/docs/`): one Astro site, prerendered to static files and served by one Worker, `cherami-site` (its name from before this app moved to `apps/landing`), following woostack's single-Worker topology. The docs use [Fumadocs with Astro](https://www.fumadocs.dev/docs/manual-installation/astro), with a static search index at `/docs/search-index.json`.
+Cher Ami's landing page (`/`) and docs (`/docs/`): one Astro site, prerendered to static files and served by one Worker, `cherami`, following woostack's single-Worker topology. The docs use [Fumadocs with Astro](https://www.fumadocs.dev/docs/manual-installation/astro), with a static search index at `/docs/search-index.json`.
 
 ## Develop
 
@@ -67,19 +67,19 @@ Workers Builds builds and deploys the one Worker on every push to `main`. It run
 One-time setup in the Cloudflare dashboard:
 
 1. Give the Cloudflare GitHub app access to `howarewoo/cherami`.
-2. Go to **Workers & Pages** > **Create** > **Import a repository**, pick `howarewoo/cherami`, and use these settings. For an existing `cherami-site` Worker, use **Settings** > **Build** > **Connect** instead.
+2. Go to **Workers & Pages** > **Create** > **Import a repository**, pick `howarewoo/cherami`, and use these settings.
 
-| Setting                      | Value                                                                                                                          |
-| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| Worker name                  | `cherami-site` (the `name` that `scripts/assemble.ts` writes)                                                                  |
-| Production branch            | `main`                                                                                                                         |
-| Root directory               | `/` (the repository root)                                                                                                      |
-| Build command                | `pnpm --filter cherami-landing build` (Astro, then the assembly)                                                               |
-| Deploy command               | `pnpm --filter cherami-landing exec wrangler deploy --config dist/worker/wrangler.jsonc`                                       |
-| Non-production branch builds | Off for now (see below)                                                                                                        |
-| Build variable               | `SITE_ORIGIN` = the root host's origin, for example `https://cherami-site.<account-subdomain>.workers.dev` (no trailing slash) |
-| Build variable (later)       | `APP_ORIGIN`, only once an app host exists                                                                                     |
-| Build watch paths (optional) | include `apps/landing/*`, `packages/cherami/*`, `pnpm-lock.yaml`                                                               |
+| Setting                      | Value                                                                                                        |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Worker name                  | `cherami` (the `name` that `scripts/assemble.ts` writes)                                                     |
+| Production branch            | `main`                                                                                                       |
+| Root directory               | `/` (the repository root)                                                                                    |
+| Build command                | `pnpm --filter cherami-landing build` (Astro, then the assembly)                                             |
+| Deploy command               | `pnpm --filter cherami-landing exec wrangler deploy --config dist/worker/wrangler.jsonc`                     |
+| Non-production branch builds | Off for now (see below)                                                                                      |
+| Build variable               | `SITE_ORIGIN` = `https://cherami.adam-nathaniel-woo.workers.dev` (the root host's origin, no trailing slash) |
+| Build variable (later)       | `APP_ORIGIN`, only once an app host exists                                                                   |
+| Build watch paths (optional) | include `apps/landing/*`, `packages/cherami/*`, `pnpm-lock.yaml`                                             |
 
 The build output is `apps/landing/dist`: `dist/assets/` (site files) and `dist/worker/wrangler.jsonc` (the deploy config). No output setting is needed. The Worker has no bindings besides its assets: no D1 until there's an app host. pnpm's version comes from `packageManager` in the root `package.json`, and Node from the build image default (24). `SITE_ORIGIN` must match the hostname the Worker is reached on, or every request gets a 404.
 
@@ -89,7 +89,7 @@ Before connecting, check locally with `pnpm --filter cherami-landing preview` an
 
 ### Production hostnames (open)
 
-`workers.dev` gives the Worker one hostname, which serves as the root host now. The app host needs a second hostname, so it waits for a decision:
+The root host is `cherami.adam-nathaniel-woo.workers.dev` for now. A custom domain and the app host are still open. `workers.dev` gives the Worker only one hostname, and the app host needs a second, so it waits for a decision:
 
 - **A custom domain with two hostnames on this Worker** (for example `cherami.dev` and `demo.cherami.dev`). This is the guide's topology: set `SITE_ORIGIN` and `APP_ORIGIN`, then attach both as Custom Domains.
 - **A custom domain for the root host only**, keeping the app host unset until a live demo is wanted.
