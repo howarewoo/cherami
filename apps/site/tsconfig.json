@@ -6,6 +6,6 @@
     "allowImportingTsExtensions": true,
     "types": ["node"]
   },
-  "include": [".astro/types.d.ts", "src", "build", "test", "astro.config.ts"],
-  "exclude": ["dist"]
+  "include": [".astro/types.d.ts", "src", "build", "test", "worker", "scripts", "origins.ts", "astro.config.ts"],
+  "exclude": ["dist", "out"]
 }

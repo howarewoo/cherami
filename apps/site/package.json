@@ -5,8 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "astro dev",
-    "build": "astro build",
-    "preview": "astro build && wrangler dev",
+    "build": "astro build && node scripts/assemble.ts",
+    "preview": "pnpm build && wrangler dev --config dist/worker/wrangler.jsonc",
     "lint:css": "stylelint \"src/**/*.css\"",
     "typecheck": "astro sync && tsc -p tsconfig.json",
     "test": "node --test test/*.test.ts"
