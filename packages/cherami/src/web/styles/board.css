@@ -105,9 +105,13 @@
     margin-inline: auto;
     padding: 0 var(--ca-space-4);
   }
+  /* A one-row grid: name and label share a baseline, the logo centres on the row, and the row
+     centres in the target height. Auto tracks let the name shrink to its ellipsis. */
   [data-ca="brand"] {
-    display: inline-flex;
-    align-items: center;
+    display: inline-grid;
+    grid-auto-flow: column;
+    align-content: center;
+    align-items: baseline;
     gap: var(--ca-space-2);
     min-width: 0;
     min-height: var(--ca-size-target);
@@ -118,10 +122,12 @@
     display: block;
     width: var(--ca-size-logo);
     height: var(--ca-size-logo);
-    flex: none;
+    align-self: center;
   }
+  /* At least the logo's height, so the logo, centred on the row, stays centred on the name. */
   [data-ca="brand-name"] {
     overflow: hidden;
+    line-height: max(calc(var(--ca-line-height-body) * var(--ca-font-size-brand)), var(--ca-size-logo));
     font-family: var(--ca-font-brand);
     font-size: var(--ca-font-size-brand);
     font-weight: var(--ca-font-weight-brand);

@@ -4,6 +4,10 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Fixed
+
+- The header's brand label (such as "Feedback") now sits on the same text baseline as the product name, with any brand font or size. The logo stays centred against the name, and the header's height and position are unchanged.
+
 ### Contributors
 
 These change only how the repository is developed. What hosts install is unchanged.
