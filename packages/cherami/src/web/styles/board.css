@@ -124,8 +124,10 @@
     height: var(--ca-size-logo);
     align-self: center;
   }
+  /* At least the logo's height, so the logo, centred on the row, stays centred on the name. */
   [data-ca="brand-name"] {
     overflow: hidden;
+    line-height: max(calc(var(--ca-line-height-body) * var(--ca-font-size-brand)), var(--ca-size-logo));
     font-family: var(--ca-font-brand);
     font-size: var(--ca-font-size-brand);
     font-weight: var(--ca-font-weight-brand);
