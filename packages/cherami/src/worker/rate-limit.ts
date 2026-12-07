@@ -5,7 +5,8 @@ const DAY = 86_400_000;
 
 /**
  * Per-subject limits. Each name lists fixed windows, shortest first; a request passes only if it is
- * within every window. Posts and votes are limited per user; token exchanges per (hashed) IP address.
+ * within every window. Posts and votes are limited per user; token exchanges and MCP requests per
+ * (hashed) IP address. An agent's MCP session is a few requests to start, then one per tool call.
  */
 export const LIMITS = {
   post: [
@@ -14,6 +15,7 @@ export const LIMITS = {
   ],
   vote: [{ window: MINUTE, max: 60 }],
   exchange: [{ window: MINUTE, max: 20 }],
+  mcp: [{ window: MINUTE, max: 60 }],
 } as const satisfies Record<string, readonly { window: number; max: number }[]>;
 
 export type LimitName = keyof typeof LIMITS;

@@ -1,6 +1,6 @@
 import { STATUSES, type Sort, type Status } from "../../config/types";
 import { InvalidCursor, type Database, type PostQuery, type SessionRecord } from "../database";
-import { excerpt, type ModerationEvent, type PostDetail, type PostPage, type PostSummary } from "../posts";
+import { excerpt, queryWords, type ModerationEvent, type PostDetail, type PostPage, type PostSummary } from "../posts";
 
 /**
  * The built-in database adapter: Cloudflare D1. Its schema lives in ./migrations (applied with
@@ -280,6 +280,15 @@ async function listPosts(db: D1Database, query: PostQuery): Promise<PostPage> {
   if (query.status) {
     where.push("p.status = ?");
     params.push(query.status);
+  }
+  const words = queryWords(query.query);
+  if (words.length) {
+    // One parameter for every word (D1 limits a statement's parameters): a JSON list of LIKE
+    // patterns with backslash, % and _ escaped. LIKE ignores case for A to Z.
+    where.push(
+      `NOT EXISTS (SELECT 1 FROM json_each(?) w WHERE NOT (p.title LIKE w.value ESCAPE '\\' OR p.details LIKE w.value ESCAPE '\\'))`,
+    );
+    params.push(JSON.stringify(words.map((word) => `%${word.replace(/[\\%_]/g, "\\$&")}%`)));
   }
   if (cursor) {
     where.push(`(${key} < ? OR (${key} = ? AND p.id < ?))`);

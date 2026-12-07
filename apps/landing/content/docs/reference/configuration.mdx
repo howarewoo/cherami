@@ -22,6 +22,7 @@ export default defineConfig({
   files: ["./fonts/lantern-sans.woff2"],
   colorScheme: "system",
   poweredBy: true,
+  mcp: true,
   labels: { statuses: { done: "Shipped" } },
   host: {
     name: "Lantern",
@@ -49,6 +50,7 @@ Local paths are relative to `cherami.config.ts`. Each local file is served from 
 | `poweredBy`   | `boolean`                         | `true`     | Shows the "Feedback board by Cher Ami" credit in the footer.                                                                                                                                             |
 | `backLink`    | `{ label, href }`                 | none       | A link back to your app in the header.                                                                                                                                                                   |
 | `labels`      | object                            | `{}`       | Changes any text on the board. See [Labels](#labels).                                                                                                                                                    |
+| `mcp`         | `boolean`                         | `true`     | Serves the read-only MCP server at `/mcp`, so agents can read the board. `false` answers 404 there. See [Connect an agent](/docs/guides/mcp/).                                                           |
 
 `backLink` has two fields:
 

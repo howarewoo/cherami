@@ -4,6 +4,7 @@ import { InvalidHandoff, SignInUnavailable } from "./auth";
 import { loadBoard, type Adapters, type Board, type Env } from "./board";
 import { InvalidCursor } from "./database";
 import { renderShell } from "./html";
+import { handleMcp } from "./mcp";
 import { can, getViewer, publicViewer, type Action, type Viewer } from "./identity";
 import { PAGE_SIZE, parseModerationInput, parsePostInput } from "./posts";
 import { consume, type LimitName } from "./rate-limit";
@@ -258,6 +259,23 @@ export function createApp(adapters: Adapters = {}, boardConfig?: BoardConfig) {
   }
 
   app.all("/api/*", (c) => c.json({ error: "not found" }, 404));
+
+  // The read-only MCP server, for agents. It always answers as the anonymous viewer (see ./mcp.ts).
+  app.all("/mcp", async (c) => {
+    const board = c.get("board");
+    if (!board.config.mcp) return c.json({ error: "not found" }, 404);
+    const origin = board.config.origin ?? new URL(c.req.url).origin;
+    // Browsers on other sites may not use it (DNS rebinding); agents send no Origin.
+    const from = c.req.header("origin");
+    if (from && from !== origin) return c.json({ error: "forbidden" }, 403);
+    const ip = c.req.header("cf-connecting-ip") ?? "unknown";
+    const tooMany = await limited(c, "mcp", await sha256(`cherami ${ip}`));
+    if (tooMany) return tooMany;
+    pruneAfterWrite(c);
+    const response = await handleMcp(c.req.raw, board, origin);
+    response.headers.set("cache-control", "no-store");
+    return response;
+  });
 
   // Everything else is the prebuilt web app. Pages get the board's brand written into the shell.
   app.all("*", async (c) => {

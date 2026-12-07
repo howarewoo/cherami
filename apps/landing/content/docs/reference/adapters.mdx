@@ -47,15 +47,16 @@ All of a board's storage. Routes and the web app never talk to a database direct
 
 `PostQuery`, the argument to `listPosts`:
 
-| Field        | Type                | Meaning                                                                                     |
-| ------------ | ------------------- | ------------------------------------------------------------------------------------------- |
-| `sort`       | `"top"` or `"new"`  | Most votes first, or newest first.                                                          |
-| `status`     | `Status \| null`    | One status, or null for every status.                                                       |
-| `cursor`     | `string \| null`    | The `nextCursor` from the previous page, or null.                                           |
-| `limit`      | `number`            | The page size.                                                                              |
-| `viewerId`   | `number \| null`    | The signed-in viewer, to mark the posts they voted for.                                     |
-| `hidden`     | `boolean`, optional | True lists only hidden posts (the admin's Hidden filter). By default, only visible posts.   |
-| `moderation` | `boolean`, optional | The admin view: each post carries `hidden` and `moderation`, and the counts carry `hidden`. |
+| Field        | Type                       | Meaning                                                                                                                                                                                                                                                                 |
+| ------------ | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sort`       | `"top"` or `"new"`         | Most votes first, or newest first.                                                                                                                                                                                                                                      |
+| `status`     | `Status \| null`           | One status, or null for every status.                                                                                                                                                                                                                                   |
+| `cursor`     | `string \| null`           | The `nextCursor` from the previous page, or null.                                                                                                                                                                                                                       |
+| `limit`      | `number`                   | The page size.                                                                                                                                                                                                                                                          |
+| `viewerId`   | `number \| null`           | The signed-in viewer, to mark the posts they voted for.                                                                                                                                                                                                                 |
+| `hidden`     | `boolean`, optional        | True lists only hidden posts (the admin's Hidden filter). By default, only visible posts.                                                                                                                                                                               |
+| `moderation` | `boolean`, optional        | The admin view: each post carries `hidden` and `moderation`, and the counts carry `hidden`.                                                                                                                                                                             |
+| `query`      | `string \| null`, optional | Words to search for. A post matches when every word appears in its title or details, ignoring case (A to Z). `%`, `_` and `\` are plain characters. Trimmed; empty or absent means no filter. Callers pass at most 200 characters. The counts are never narrowed by it. |
 
 `SessionRecord` has `userId`, `hostUserId`, `displayName` and `expiresAt`. `PostPage`, `PostSummary`, `PostDetail`, `PostInput`, `ModerationChange` and `ModerationEvent` are exported as types too.
 

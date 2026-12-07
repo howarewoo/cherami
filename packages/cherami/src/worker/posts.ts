@@ -6,6 +6,13 @@ const EXCERPT_LENGTH = 240;
 /** Length limits (characters, not bytes). Database adapters enforce the same limits. */
 export const TITLE_MAX = 120;
 export const DETAILS_MAX = 5000;
+/** The longest search query `listPosts` is asked for, in characters. */
+export const QUERY_MAX = 200;
+
+/** A search query's words: split on whitespace, without repeats. Empty means no filter. */
+export const queryWords = (query: string | null | undefined) => [
+  ...new Set((query ?? "").trim().split(/\s+/).filter(Boolean)),
+];
 
 export interface PostSummary {
   id: number;

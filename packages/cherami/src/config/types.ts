@@ -183,6 +183,8 @@ export interface CheramiConfig {
   host?: HostConfig;
   /** Show the "Feedback board by Cher Ami" footer credit. Defaults to true. */
   poweredBy?: boolean;
+  /** Serve the read-only MCP server at /mcp, so agents can read the board. Defaults to true. */
+  mcp?: boolean;
   labels?: Partial<Omit<Labels, "statuses" | "votes">> & {
     statuses?: Partial<Record<Status, string>>;
     votes?: Partial<Labels["votes"]>;
@@ -217,4 +219,6 @@ export interface BoardConfig extends PublicConfig {
   host: ResolvedHost | null;
   theme: string | null;
   customCss: string | null;
+  /** Whether /mcp serves the read-only MCP server. */
+  mcp: boolean;
 }

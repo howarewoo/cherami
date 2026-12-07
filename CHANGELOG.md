@@ -4,6 +4,12 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Added
+
+- A read-only MCP server at `/mcp` on every board, so agents (Claude, Codex and other MCP clients) can read it with no keys or sign-in: `list_posts` (Top or New, a status, a word search and paging), `get_post` and `board_info`. It shows only what a signed-out visitor sees: never hidden posts, voters or admin data. Each IP address can make 60 requests a minute. See the docs' "Connect an agent".
+- `mcp` in `cherami.config.ts`: `false` turns `/mcp` off (it answers 404). On by default.
+- `query` in the database adapter's `listPosts`: a case-insensitive word search over titles and details, at most 200 characters. The contract suite in `cherami/testing` checks it, so a custom database adapter needs to support it.
+
 ### Changed
 
 - The repository layout: the landing page and docs moved from `apps/site` to `apps/landing` (package `cherami-landing`), and the board's dev server, local D1 database, seed and preview moved from `packages/cherami` to `apps/app` (package `cherami-app`). `packages/cherami` is now the library only. Releases and what hosts install are unchanged.
