@@ -4,10 +4,19 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+A Trending sort sits between Top and New: the posts with the most votes in the last 7 days. Top stays the default.
+
+To upgrade, apply the new migration (`0004_trending.sql`, an index on votes) before you deploy. A custom database adapter must handle `sort: "trending"` and the new `now` field in `listPosts` (below).
+
 ### Added
 
 - `cherami init` writes a new board's files into the current folder: `src/worker.ts`, `wrangler.jsonc`, `.gitignore`, `cherami.config.ts`, a starter `theme.css` and `logo.svg`, and `dev` and `deploy` scripts in `package.json` that apply the D1 migrations (`--local`, then `--remote`) before `wrangler dev` and `wrangler deploy`. It asks for the board's address, your app's name and address and whether people sign in through it, or takes every answer as a flag (`--origin`, `--name`, `--app-url`, `--sign-in`/`--no-sign-in`, `--jwks-url`, `--issuer`, `--sign-in-url`, `--admin` and `--yes`), so a script or agent can run it. It never overwrites an existing file without `--force`, doesn't change your app (with sign-in, it prints the `cherami/host` code your app's server needs) and ends with the next steps. The docs' Quick start now uses it, and the new "The cherami command" reference shows what it writes.
 - `cherami upgrade` moves a board to the newest release tag, or `--to vX.Y.Z`. It finds the tags with `git ls-remote` (no token), installs with the folder's package manager (pnpm, npm, Yarn or Bun, from the lockfile) and prints the changelog sections in between, with breaking changes and new migrations called out. `--check` only reports, with exit code 0 when current and 2 when a newer release exists, for a scheduled CI job. It never applies migrations or deploys.
+- Trending, between Top and New: posts ranked by the votes they received in the last 7 days, then by total votes, then the newer post. `?sort=trending` opens it, and it survives a reload and Back; `/` still opens on Top. On phones the sort is now a compact menu beside the status menu, and each option says what it means. Desktop keeps the segmented control, now Top / Trending / New.
+- Labels `sortTrending` ("Trending") and the phone menu's `sortTopHint` ("Most votes"), `sortTrendingHint` ("Most votes this week") and `sortNewHint` ("Newest first"), which brands can override like the others. Page parts `data-ca="sort-menu"`, `sort-menu-button`, `sort-menu-list`, `sort-menu-option` and `sort-menu-hint`.
+- `GET /api/posts?sort=trending`, with status filters, the admin's Hidden view and cursors, and `sort: "trending"` in the MCP's `list_posts`. An unknown sort's 400 now says `sort must be top, trending or new`.
+- Migration `0004_trending.sql`: an index on `votes (post_id, created_at)` that keeps the count of a post's recent votes cheap.
+- **Custom database adapters must handle `trending`.** `PostQuery.sort` can be `"trending"`, and `PostQuery.now` (required) is the time the 7-day window (`TRENDING_WINDOW`, exported from `cherami`) counts back from. A trending cursor must pin that window, so later pages count the same votes whatever `now` they get. The contract suite in `cherami/testing` checks all of it, including paging while the clock moves on.
 
 ### Fixed
 

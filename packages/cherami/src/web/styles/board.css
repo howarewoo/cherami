@@ -193,7 +193,7 @@
     color: var(--ca-color-text-muted);
   }
 
-  /* Controls: status tabs (desktop) or status menu (phone), and Top/New */
+  /* Controls: status tabs (desktop) or status menu (phone), and the sort: Top/Trending/New segments (desktop) or sort menu (phone) */
   [data-ca="board-controls"] {
     display: flex;
     flex-wrap: wrap;
@@ -237,13 +237,15 @@
     outline-offset: calc(var(--ca-focus-ring-width) * -1);
   }
 
-  [data-ca="status-menu"] {
+  [data-ca="status-menu"],
+  [data-ca="sort-menu"] {
     display: none;
   }
   .ca-menu-positioner {
     z-index: 3;
   }
-  [data-ca="status-menu-button"] {
+  [data-ca="status-menu-button"],
+  [data-ca="sort-menu-button"] {
     display: inline-flex;
     align-items: center;
     gap: var(--ca-space-2);
@@ -258,7 +260,8 @@
     font-weight: var(--ca-font-weight-medium);
     cursor: pointer;
   }
-  [data-ca="status-menu-button"] .ca-icon {
+  [data-ca="status-menu-button"] .ca-icon,
+  [data-ca="sort-menu-button"] .ca-icon {
     color: var(--ca-color-text-muted);
   }
   .ca-count {
@@ -266,7 +269,8 @@
     font-family: var(--ca-font-numeric);
     font-variant-numeric: tabular-nums;
   }
-  [data-ca="status-menu-list"] {
+  [data-ca="status-menu-list"],
+  [data-ca="sort-menu-list"] {
     z-index: 3;
     min-width: calc(var(--ca-size-target) * 5);
     padding: var(--ca-space-1);
@@ -276,7 +280,8 @@
     box-shadow: var(--ca-shadow-md);
     outline: none;
   }
-  [data-ca="status-menu-option"] {
+  [data-ca="status-menu-option"],
+  [data-ca="sort-menu-option"] {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto var(--ca-size-icon);
     align-items: center;
@@ -288,12 +293,29 @@
     cursor: pointer;
     outline: none;
   }
-  [data-ca="status-menu-option"][data-highlighted] {
+  [data-ca="status-menu-option"][data-highlighted],
+  [data-ca="sort-menu-option"][data-highlighted] {
     background: var(--ca-color-accent-soft);
     color: var(--ca-color-accent);
   }
-  [data-ca="status-menu-option"][data-selected] {
+  [data-ca="status-menu-option"][data-selected],
+  [data-ca="sort-menu-option"][data-selected] {
     font-weight: var(--ca-font-weight-strong);
+  }
+
+  /* Each sort option has its name and a muted line saying what it means. */
+  [data-ca="sort-menu-option"] {
+    grid-template-columns: minmax(0, 1fr) var(--ca-size-icon);
+    padding-block: var(--ca-space-2);
+  }
+  .ca-option-text {
+    display: grid;
+  }
+  [data-ca="sort-menu-hint"] {
+    color: var(--ca-color-text-muted);
+    font-size: var(--ca-font-size-xs);
+    font-weight: var(--ca-font-weight-regular);
+    line-height: var(--ca-line-height-tight);
   }
 
   [data-ca="sort"] {
@@ -594,7 +616,7 @@
     color: inherit;
   }
 
-  /* Phones: the status menu replaces the tabs, beside Top/New. */
+  /* Phones: the status menu replaces the tabs, and the sort menu the Top/Trending/New segments. */
   @media (max-width: 39.99em) {
     .ca-page {
       padding-block-start: var(--ca-space-6);
@@ -608,6 +630,13 @@
     [data-ca="status-menu"] {
       display: block;
       min-width: 0;
+    }
+    [data-ca="board-controls"] [data-ca="sort"] {
+      display: none;
+    }
+    [data-ca="sort-menu"] {
+      display: block;
+      flex: none;
     }
     .ca-row {
       gap: var(--ca-space-3);

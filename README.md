@@ -2,7 +2,7 @@
 
 A self-hosted feedback board. Each project deploys its own board, usually at `feedback.<domain>`, as one Cloudflare Worker with one D1 database. Anyone can read the board. People already signed in to the host app arrive signed in, with no second login, and can post suggestions and vote; the board has no accounts of its own. Admins named in the config moderate it from the board itself.
 
-It has the public board (Top or New, filtered by status, which doubles as the roadmap), the post page, posting and voting through a sign-in handoff from the host app, and a theme contract that lets a host restyle everything from its own design system. The docs for host projects are in `apps/landing/content/docs/`, served at `/docs/` on the project site.
+It has the public board (Top, Trending or New, filtered by status, which doubles as the roadmap), the post page, posting and voting through a sign-in handoff from the host app, and a theme contract that lets a host restyle everything from its own design system. The docs for host projects are in `apps/landing/content/docs/`, served at `/docs/` on the project site.
 
 ## Quick start
 

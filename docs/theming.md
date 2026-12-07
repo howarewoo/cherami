@@ -210,23 +210,23 @@ pnpm exec cherami theme tokens.json --map theme.map.json --out theme.css
 
 ### Component recipes
 
-| Property                        | Default                        | Use                                                                                                 |
-| ------------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------- |
-| `--ca-filter-gap`               | `var(--ca-space-1)`            | Gap between status filter tabs                                                                      |
-| `--ca-filter-padding`           | `var(--ca-space-3)`            | Inline padding of each tab                                                                          |
-| `--ca-filter-radius`            | `var(--ca-radius-pill)`        | Tab corners                                                                                         |
-| `--ca-filter-rule`              | `transparent`                  | Line under the tab row (transparent for none)                                                       |
-| `--ca-filter-current-surface`   | `var(--ca-color-accent-soft)`  | Current tab fill                                                                                    |
-| `--ca-filter-current-text`      | `var(--ca-color-accent)`       | Current tab text                                                                                    |
-| `--ca-filter-current-indicator` | `none`                         | Current tab indicator as a box-shadow, for example an underline: inset 0 -2px 0 currentColor        |
-| `--ca-filter-current-weight`    | `var(--ca-font-weight-medium)` | Current tab weight                                                                                  |
-| `--ca-badge-radius`             | `var(--ca-radius-pill)`        | Status badge corners                                                                                |
-| `--ca-badge-padding`            | `0 var(--ca-space-2)`          | Status badge padding                                                                                |
-| `--ca-control-border`           | `var(--ca-color-border)`       | Functional edge of the sort control, menu button and menu                                           |
-| `--ca-segmented-radius`         | `var(--ca-radius-md)`          | Corners of the Top and New sort control. Set it and the option radius to the pill radius for a pill |
-| `--ca-segmented-padding`        | `var(--ca-space-1)`            | Space between the sort control's edge and its options                                               |
-| `--ca-segmented-option-radius`  | `var(--ca-radius-sm)`          | Corners of each sort option, including the pressed one                                              |
-| `--ca-segmented-option-padding` | `var(--ca-space-3)`            | Inline padding of each sort option                                                                  |
+| Property                        | Default                        | Use                                                                                                           |
+| ------------------------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------- |
+| `--ca-filter-gap`               | `var(--ca-space-1)`            | Gap between status filter tabs                                                                                |
+| `--ca-filter-padding`           | `var(--ca-space-3)`            | Inline padding of each tab                                                                                    |
+| `--ca-filter-radius`            | `var(--ca-radius-pill)`        | Tab corners                                                                                                   |
+| `--ca-filter-rule`              | `transparent`                  | Line under the tab row (transparent for none)                                                                 |
+| `--ca-filter-current-surface`   | `var(--ca-color-accent-soft)`  | Current tab fill                                                                                              |
+| `--ca-filter-current-text`      | `var(--ca-color-accent)`       | Current tab text                                                                                              |
+| `--ca-filter-current-indicator` | `none`                         | Current tab indicator as a box-shadow, for example an underline: inset 0 -2px 0 currentColor                  |
+| `--ca-filter-current-weight`    | `var(--ca-font-weight-medium)` | Current tab weight                                                                                            |
+| `--ca-badge-radius`             | `var(--ca-radius-pill)`        | Status badge corners                                                                                          |
+| `--ca-badge-padding`            | `0 var(--ca-space-2)`          | Status badge padding                                                                                          |
+| `--ca-control-border`           | `var(--ca-color-border)`       | Functional edge of the sort control, menu button and menu                                                     |
+| `--ca-segmented-radius`         | `var(--ca-radius-md)`          | Corners of the Top, Trending and New sort control. Set it and the option radius to the pill radius for a pill |
+| `--ca-segmented-padding`        | `var(--ca-space-1)`            | Space between the sort control's edge and its options                                                         |
+| `--ca-segmented-option-radius`  | `var(--ca-radius-sm)`          | Corners of each sort option, including the pressed one                                                        |
+| `--ca-segmented-option-padding` | `var(--ca-space-3)`            | Inline padding of each sort option                                                                            |
 
 ### Sign-in, posting and voting
 
@@ -299,7 +299,12 @@ Each main part of the page carries a `data-ca` attribute that custom CSS can tar
 | `data-ca="status-menu-button"` | Status menu button                                                                     |
 | `data-ca="status-menu-list"`   | Status menu list                                                                       |
 | `data-ca="status-menu-option"` | One status option                                                                      |
-| `data-ca="sort"`               | Top and New                                                                            |
+| `data-ca="sort-menu"`          | Sort menu (phones)                                                                     |
+| `data-ca="sort-menu-button"`   | Sort menu button                                                                       |
+| `data-ca="sort-menu-list"`     | Sort menu list                                                                         |
+| `data-ca="sort-menu-option"`   | One sort option                                                                        |
+| `data-ca="sort-menu-hint"`     | The line under a sort option saying what it means                                      |
+| `data-ca="sort"`               | Top, Trending and New (wider screens)                                                  |
 | `data-ca="post-list"`          | Post list                                                                              |
 | `data-ca="post-item"`          | One post in the list; also has `data-status` and `data-post-id`                        |
 | `data-ca="post-title"`         | Post title                                                                             |

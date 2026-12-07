@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { resolveConfig, publicConfig } from "../../src/config/resolve";
@@ -23,6 +23,9 @@ const POSTS = [
   post(3, "Widget for today", "open", 39, "2026-12-01T00:00:00Z"),
 ];
 
+// Votes in the last 7 days, for the stand-in server's Trending order.
+const RECENT: Record<number, number> = { 1: 4, 2: 0, 3: 9 };
+
 let board = POSTS;
 const requests: string[] = [];
 
@@ -41,7 +44,13 @@ function respond(url: string): Response {
   const status = searchParams.get("status");
   const posts = board
     .filter((p) => status === "all" || p.status === status)
-    .sort((a, b) => (sort === "new" ? b.createdAt.localeCompare(a.createdAt) : b.voteCount - a.voteCount));
+    .sort((a, b) =>
+      sort === "new"
+        ? b.createdAt.localeCompare(a.createdAt)
+        : sort === "trending"
+          ? (RECENT[b.id] ?? 0) - (RECENT[a.id] ?? 0) || b.voteCount - a.voteCount
+          : b.voteCount - a.voteCount,
+    );
   const counts = { all: board.length, open: 0, planned: 0, in_progress: 0, done: 0, declined: 0 };
   for (const p of board) counts[p.status] += 1;
   return Response.json({ posts, nextCursor: null, counts } satisfies PostPage);
@@ -49,6 +58,8 @@ function respond(url: string): Response {
 
 const renderApp = (config: CheramiConfig = { name: "Acme", label: "Feedback" }) =>
   render(<App config={publicConfig(resolveConfig(config))} />);
+
+const lastList = () => requests.filter((url) => url.startsWith("/api/posts?")).at(-1);
 
 const titles = () =>
   within(screen.getByRole("list"))
@@ -74,6 +85,78 @@ describe("board list", () => {
     await vi.waitFor(() => expect(titles()).toEqual(["Widget for today", "Export as CSV", "Sync with Health"]));
     expect(location.search).toBe("?sort=new");
     expect(screen.getByRole("button", { name: "New" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("offers Top, Trending and New, and Trending asks for this week's order", async () => {
+    renderApp();
+    await screen.findByText("Sync with Health");
+    const group = screen.getByRole("group", { name: "Sort posts" });
+    expect(
+      within(group)
+        .getAllByRole("button")
+        .map((b) => b.textContent),
+    ).toEqual(["Top", "Trending", "New"]);
+    expect(screen.getByRole("button", { name: "Top" }).getAttribute("aria-pressed")).toBe("true");
+    expect(location.search).toBe("");
+
+    await userEvent.click(screen.getByRole("button", { name: "Trending" }));
+    await vi.waitFor(() => expect(titles()).toEqual(["Widget for today", "Export as CSV", "Sync with Health"]));
+    expect(location.search).toBe("?sort=trending");
+    expect(lastList()).toContain("sort=trending");
+    expect(screen.getByRole("button", { name: "Trending" }).getAttribute("aria-pressed")).toBe("true");
+    expect(screen.getByRole("button", { name: "Top" }).getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("opens ?sort=trending on Trending, keeps it through a reload and Back, and / on Top", async () => {
+    history.replaceState(null, "", "/?sort=trending&status=planned");
+    const first = renderApp();
+    await vi.waitFor(() => expect(titles()).toEqual(["Export as CSV"]));
+    expect(screen.getByRole("button", { name: "Trending" }).getAttribute("aria-pressed")).toBe("true");
+    expect(lastList()).toMatch(/sort=trending.*status=planned/);
+
+    // A reload is a fresh app on the same address.
+    first.unmount();
+    const second = renderApp();
+    await vi.waitFor(() => expect(titles()).toEqual(["Export as CSV"]));
+    expect(screen.getByRole("button", { name: "Trending" }).getAttribute("aria-pressed")).toBe("true");
+
+    // Back from a post returns to the Trending list.
+    await userEvent.click(screen.getByRole("link", { name: "Export as CSV" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Export as CSV" })).toBeTruthy();
+    await act(async () => {
+      history.back();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    await vi.waitFor(() => expect(location.search).toBe("?sort=trending&status=planned"));
+    expect((await screen.findByRole("button", { name: "Trending" })).getAttribute("aria-pressed")).toBe("true");
+
+    second.unmount();
+    cleanup();
+    history.replaceState(null, "", "/");
+    renderApp();
+    await screen.findByText("Sync with Health");
+    expect(screen.getByRole("button", { name: "Top" }).getAttribute("aria-pressed")).toBe("true");
+    expect(lastList()).toContain("sort=top");
+  });
+
+  it("sorts from the phone menu, whose options say what each sort means", async () => {
+    renderApp();
+    await screen.findByText("Sync with Health");
+    const menu = screen.getByRole("combobox", { name: "Sort posts" });
+    expect(menu.textContent).toBe("Top");
+    await userEvent.click(menu);
+    const options = await screen.findAllByRole("option");
+    const sortOptions = options.filter((o) => o.getAttribute("data-ca") === "sort-menu-option");
+    expect(sortOptions.map((o) => o.textContent)).toEqual([
+      "TopMost votes",
+      "TrendingMost votes this week",
+      "NewNewest first",
+    ]);
+    await userEvent.click(sortOptions[1]!);
+    await vi.waitFor(() => expect(location.search).toBe("?sort=trending"));
+    await vi.waitFor(() => expect(titles()).toEqual(["Widget for today", "Export as CSV", "Sync with Health"]));
+    expect(screen.getByRole("combobox", { name: "Sort posts" }).textContent).toBe("Trending");
+    expect(screen.getByRole("button", { name: "Trending" }).getAttribute("aria-pressed")).toBe("true");
   });
 
   it("filters by status from the URL-backed tabs", async () => {
@@ -163,9 +246,19 @@ describe("post page", () => {
 describe("brand config", () => {
   it("changes the name, logo, back link, labels and footer", async () => {
     const back = example.backLink ?? { label: "missing", href: "missing" };
-    renderApp({ ...example, poweredBy: false, labels: { ...example.labels, sortTop: "Most wanted" } });
+    renderApp({
+      ...example,
+      poweredBy: false,
+      labels: { ...example.labels, sortTop: "Most wanted", sortTrending: "Hot", sortTrendingHint: "Rising this week" },
+    });
     expect(await screen.findByRole("heading", { level: 1, name: "Feedback" })).toBeTruthy();
     expect(await screen.findByRole("button", { name: "Most wanted" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Hot" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("combobox", { name: "Sort posts" }));
+    expect((await screen.findByText("Rising this week")).closest('[data-ca="sort-menu-option"]')?.textContent).toBe(
+      "HotRising this week",
+    );
+    await userEvent.keyboard("{Escape}");
     expect(
       screen
         .getByRole("link", { name: /^Lantern/ })

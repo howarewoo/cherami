@@ -16,6 +16,10 @@ export interface Labels {
   sortTop: string;
   sortTrending: string;
   sortNew: string;
+  /** The phone sort menu's line under each sort, saying what it means. */
+  sortTopHint: string;
+  sortTrendingHint: string;
+  sortNewHint: string;
   sortLabel: string;
   votes: { one: string; other: string };
   backToBoard: string;
