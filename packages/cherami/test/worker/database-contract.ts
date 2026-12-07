@@ -3,12 +3,10 @@ import { InvalidCursor, type Database } from "../../src/worker/database";
 
 /**
  * The database adapter contract: every adapter must pass it. An adapter's test file calls
- * `databaseContract` with a factory that returns a fresh, empty database, plus `hidePost`
- * (moderation arrives with #3, so tests reach past the interface for it).
+ * `databaseContract` with a factory that returns a fresh, empty database.
  */
 export interface ContractSubject {
   db: Database;
-  hidePost: (id: number) => Promise<void>;
 }
 
 const T0 = Date.UTC(2026, 10, 1);
@@ -17,9 +15,8 @@ const MINUTE = 60_000;
 export function databaseContract(name: string, setup: () => Promise<ContractSubject>) {
   describe(`database adapter contract: ${name}`, () => {
     let db: Database;
-    let hidePost: ContractSubject["hidePost"];
     beforeEach(async () => {
-      ({ db, hidePost } = await setup());
+      ({ db } = await setup());
     });
 
     const user = (id: string, displayName = id) => db.upsertUser({ hostUserId: id, displayName }, T0);
@@ -27,6 +24,9 @@ export function databaseContract(name: string, setup: () => Promise<ContractSubj
       db.createPost(authorId, { title, details }, at);
     const list = (query: Partial<Parameters<Database["listPosts"]>[0]> = {}) =>
       db.listPosts({ sort: "top", status: null, cursor: null, limit: 50, viewerId: null, ...query });
+    const hidePost = async (id: number) => {
+      await db.moderatePost(id, await user("moderator"), { hidden: true }, T0);
+    };
 
     describe("users", () => {
       it("keeps one user per host user ID and refreshes the display name", async () => {
@@ -114,6 +114,141 @@ export function databaseContract(name: string, setup: () => Promise<ContractSubj
         expect(seen).toHaveLength(5);
         expect(new Set(seen).size).toBe(5);
         await expect(list({ cursor: "not-a-cursor" })).rejects.toBeInstanceOf(InvalidCursor);
+      });
+    });
+
+    describe("moderation", () => {
+      it("lists hidden posts only when asked, and counts them only in the admin view", async () => {
+        const a = await user("a");
+        const visible = await post(a, "Visible", T0);
+        const hidden = await post(a, "Hidden", T0 + 1);
+        await hidePost(hidden.id);
+        const publicPage = await list();
+        expect(publicPage.counts).toEqual({ all: 1, open: 1, planned: 0, in_progress: 0, done: 0, declined: 0 });
+        expect(publicPage.posts[0]).not.toHaveProperty("hidden");
+        const adminPage = await list({ moderation: true });
+        expect(adminPage.posts.map((p) => [p.id, p.hidden])).toEqual([[visible.id, false]]);
+        expect(adminPage.counts).toMatchObject({ all: 1, open: 1, hidden: 1 });
+        const hiddenPage = await list({ hidden: true, moderation: true });
+        expect(hiddenPage.posts.map((p) => [p.id, p.hidden])).toEqual([[hidden.id, true]]);
+        expect(hiddenPage.counts).toMatchObject({ all: 1, hidden: 1 });
+      });
+
+      it("shows hidden posts only to the admin view of a post, with their history", async () => {
+        const [a, admin] = [await user("a"), await user("admin", "Rae T.")];
+        const p = await post(a, "Idea", T0);
+        await db.moderatePost(p.id, admin, { hidden: true }, T0 + MINUTE);
+        expect(await db.getPost(p.id, null)).toBeNull();
+        const seen = await db.getPost(p.id, null, { includeHidden: true });
+        expect(seen).toMatchObject({ id: p.id, hidden: true });
+        expect(seen?.history).toEqual([
+          { kind: "hidden", status: null, by: { displayName: "Rae T." }, at: new Date(T0 + MINUTE).toISOString() },
+        ]);
+        expect(await db.getPost(9999, null, { includeHidden: true })).toBeNull();
+      });
+
+      it("applies status, visibility and text together and records who and when", async () => {
+        const [a, admin] = [await user("a"), await user("admin", "Rae T.")];
+        const p = await post(a, "Idea", T0, "Old details");
+        const at = T0 + MINUTE;
+        const changed = await db.moderatePost(
+          p.id,
+          admin,
+          { status: "planned", hidden: true, title: "Better title", details: "New details" },
+          at,
+        );
+        expect(changed).toMatchObject({
+          title: "Better title",
+          details: "New details",
+          status: "planned",
+          hidden: true,
+          author: { displayName: "a" },
+          updatedAt: new Date(at).toISOString(),
+        });
+        const by = { displayName: "Rae T." };
+        expect(changed?.history?.map((e) => [e.kind, e.status, e.by, e.at])).toEqual(
+          expect.arrayContaining([
+            ["status", "planned", by, new Date(at).toISOString()],
+            ["hidden", null, by, new Date(at).toISOString()],
+            ["edited", null, by, new Date(at).toISOString()],
+          ]),
+        );
+        expect(changed?.history).toHaveLength(3);
+        expect(changed?.moderation).toEqual({
+          status: { kind: "status", status: "planned", by, at: new Date(at).toISOString() },
+          visibility: { kind: "hidden", status: null, by, at: new Date(at).toISOString() },
+        });
+      });
+
+      it("records nothing and keeps updatedAt for a change that changes nothing", async () => {
+        const [a, admin] = [await user("a"), await user("admin")];
+        const p = await post(a, "Idea", T0, "Details");
+        const same = await db.moderatePost(
+          p.id,
+          admin,
+          { status: "open", hidden: false, title: "Idea", details: "Details" },
+          T0 + MINUTE,
+        );
+        expect(same).toMatchObject({ status: "open", hidden: false, updatedAt: new Date(T0).toISOString() });
+        expect(same?.history).toEqual([]);
+        expect(await db.moderatePost(p.id, admin, {}, T0 + MINUTE)).toMatchObject({ id: p.id });
+      });
+
+      it("shows the latest status and visibility change on each post in the admin list", async () => {
+        const [a, admin, other] = [await user("a"), await user("admin", "Rae T."), await user("other", "Jules M.")];
+        const p = await post(a, "Idea", T0);
+        await db.moderatePost(p.id, admin, { status: "planned" }, T0 + 1);
+        await db.moderatePost(p.id, other, { status: "in_progress" }, T0 + 2);
+        await db.moderatePost(p.id, admin, { hidden: true }, T0 + 3);
+        await db.moderatePost(p.id, other, { hidden: false }, T0 + 4);
+        const [row] = (await list({ moderation: true })).posts;
+        expect(row?.moderation).toEqual({
+          status: {
+            kind: "status",
+            status: "in_progress",
+            by: { displayName: "Jules M." },
+            at: new Date(T0 + 2).toISOString(),
+          },
+          visibility: {
+            kind: "unhidden",
+            status: null,
+            by: { displayName: "Jules M." },
+            at: new Date(T0 + 4).toISOString(),
+          },
+        });
+        const full = await db.getPost(p.id, null, { includeHidden: true });
+        expect(full?.history?.map((e) => e.kind)).toEqual(["unhidden", "hidden", "status", "status"]);
+        // An untouched post has no record yet.
+        await post(a, "Untouched", T0 + 5);
+        const untouched = (await list({ moderation: true, sort: "new" })).posts[0];
+        expect(untouched?.moderation).toEqual({ status: null, visibility: null });
+      });
+
+      it("moves a post between status filters and counts at once", async () => {
+        const [a, admin] = [await user("a"), await user("admin")];
+        const p = await post(a, "Idea", T0);
+        await db.moderatePost(p.id, admin, { status: "done" }, T0 + 1);
+        expect((await list({ status: "open" })).posts).toEqual([]);
+        const done = await list({ status: "done" });
+        expect(done.posts.map((x) => x.id)).toEqual([p.id]);
+        expect(done.counts).toMatchObject({ all: 1, open: 0, done: 1 });
+      });
+
+      it("keeps votes through hiding and brings them back on unhiding", async () => {
+        const [a, b, admin] = [await user("a"), await user("b"), await user("admin")];
+        const p = await post(a, "Idea", T0);
+        await db.setVote(p.id, b, true, T0);
+        await db.moderatePost(p.id, admin, { hidden: true }, T0 + 1);
+        expect(await db.setVote(p.id, b, false, T0 + 2)).toBeNull();
+        expect((await list()).posts).toEqual([]);
+        expect((await db.getPost(p.id, b, { includeHidden: true }))?.voteCount).toBe(2);
+        await db.moderatePost(p.id, admin, { hidden: false }, T0 + 3);
+        expect(await db.getPost(p.id, b)).toMatchObject({ voteCount: 2, voted: true });
+        expect((await list()).counts.all).toBe(1);
+      });
+
+      it("returns null for a missing post", async () => {
+        expect(await db.moderatePost(9999, await user("admin"), { status: "done" }, T0)).toBeNull();
       });
     });
 

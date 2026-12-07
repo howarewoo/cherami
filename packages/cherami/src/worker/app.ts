@@ -5,7 +5,7 @@ import { loadBoard, type Adapters, type Board, type Env } from "./board";
 import { InvalidCursor } from "./database";
 import { renderShell } from "./html";
 import { can, getViewer, publicViewer, type Action, type Viewer } from "./identity";
-import { PAGE_SIZE, parsePostInput } from "./posts";
+import { PAGE_SIZE, parseModerationInput, parsePostInput } from "./posts";
 import { consume, type LimitName } from "./rate-limit";
 import { clearedSessionCookie, readSessionToken, sessionCookie, sha256, startSession } from "./session";
 
@@ -45,7 +45,7 @@ export function createApp(adapters: Adapters = {}, boardConfig?: BoardConfig) {
       const origin = c.get("board").config.origin ?? new URL(c.req.url).origin;
       if (c.req.header("origin") !== origin) return c.json({ error: "forbidden" }, 403);
       const type = c.req.header("content-type") ?? "";
-      if (c.req.method === "POST" && !type.startsWith("application/json")) {
+      if ((c.req.method === "POST" || c.req.method === "PATCH") && !type.startsWith("application/json")) {
         return c.json({ error: "send JSON" }, 415);
       }
     }
@@ -163,12 +163,20 @@ export function createApp(adapters: Adapters = {}, boardConfig?: BoardConfig) {
 
   // Posts
 
+  // The public list. Admins get the admin view (hidden flags, latest changes, the hidden count),
+  // and `hidden=true` lists only hidden posts, for admins alone.
   app.get("/api/posts", async (c) => {
     const sort = c.req.query("sort") ?? "top";
     const status = c.req.query("status") ?? "all";
     const cursorParam = c.req.query("cursor");
+    const hidden = c.req.query("hidden");
     if (!isSort(sort)) return c.json({ error: "sort must be top or new" }, 400);
     if (status !== "all" && !isStatus(status)) return c.json({ error: "unknown status" }, 400);
+    if (hidden !== undefined && hidden !== "true") return c.json({ error: "hidden must be true" }, 400);
+    if (hidden) {
+      const refused = denied(c, "admin");
+      if (refused) return refused;
+    }
     try {
       const page = await c.get("board").db.listPosts({
         sort,
@@ -176,6 +184,8 @@ export function createApp(adapters: Adapters = {}, boardConfig?: BoardConfig) {
         cursor: cursorParam ?? null,
         limit: PAGE_SIZE,
         viewerId: viewerId(c.get("viewer")),
+        hidden: Boolean(hidden),
+        moderation: can(c.get("viewer"), "admin"),
       });
       return c.json(page, 200, noStore);
     } catch (error) {
@@ -206,8 +216,26 @@ export function createApp(adapters: Adapters = {}, boardConfig?: BoardConfig) {
   app.get("/api/posts/:id", async (c) => {
     const id = postId(c.req.param("id"));
     if (!id) return c.json({ error: "not found" }, 404);
-    const post = await c.get("board").db.getPost(id, viewerId(c.get("viewer")));
+    const viewer = c.get("viewer");
+    // Admins also see hidden posts, with their record; everyone else gets 404 for them.
+    const post = await c.get("board").db.getPost(id, viewerId(viewer), { includeHidden: can(viewer, "admin") });
     if (!post) return c.json({ error: "not found" }, 404);
+    return c.json({ post }, 200, noStore);
+  });
+
+  // Moderation: an admin changes a post's status, visibility, title or details. The change and
+  // its record (who and when) are written together.
+  app.patch("/api/posts/:id", async (c) => {
+    const refused = denied(c, "admin");
+    if (refused) return refused;
+    const viewer = c.get("viewer");
+    if (viewer.kind !== "user") return c.json({ error: "sign_in_required" }, 401, noStore);
+    const id = postId(c.req.param("id"));
+    if (!id) return c.json({ error: "not found" }, 404, noStore);
+    const input = parseModerationInput(await readJson(c));
+    if (!input.ok) return c.json({ error: "invalid", fields: input.errors }, 400, noStore);
+    const post = await c.get("board").db.moderatePost(id, viewer.userId, input.value, Date.now());
+    if (!post) return c.json({ error: "not found" }, 404, noStore);
     return c.json({ post }, 200, noStore);
   });
 
