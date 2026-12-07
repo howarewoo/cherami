@@ -43,15 +43,17 @@ CI runs the same checks. For now the workflow only runs when started by hand (se
 ```
 packages/cherami/
   src/worker/      Hono API and the app shell (one Worker)
-    board.ts       the one config loader: a request's board settings and bindings
+    board.ts       the one config loader: a request's board settings, adapters and bindings
+    database.ts    the database adapter interface
+    d1/            the built-in D1 database adapter and its SQL migrations
+    auth.ts        the auth adapter interface
+    handoff.ts     the built-in auth adapter: the host's signed token (jwks.ts caches its keys)
     identity.ts    the one place for request identity and permission checks (getViewer, can)
-    handoff.ts     verifies the host's sign-in token; jwks.ts caches the host's keys
-    session.ts     session cookie and D1 sessions; rate-limit.ts per-user limits
+    session.ts     the session cookie; rate-limit.ts per-user limits
   src/web/         React app (Base UI primitives, plain CSS)
   src/theme/       theme contract: every --ca-* property with its default
   src/config/      brand config types, defaults and resolution
   build/           Vite plugin that reads cherami.config.ts at build time
-  migrations/      D1 schema
   seed/            local sample data
 examples/demo-host/  example host: config, theme.css, custom.css, logo, favicon, dev-host.mjs
 apps/site/           the project's landing page and docs (Astro, Fumadocs); see apps/site/README.md
@@ -120,7 +122,18 @@ Limits: titles 1 to 120 characters, details up to 5,000. Each user can post 5 ti
 
 API: `GET`, `POST` and `DELETE /api/session`; `POST /api/posts` (a new post goes live at once with its author's vote); `PUT` and `DELETE /api/posts/:id/vote` (idempotent). Lists and the post page include `voted` for a signed-in viewer.
 
+## Adapters
+
+Storage and sign-in sit behind two small interfaces, so a host can bring its own later. The first release ships one of each.
+
+- **Database adapter** (`src/worker/database.ts`): every read and write the board makes, from listing posts to sessions and rate-limit counters. Routes and the web app never touch D1 directly. The built-in adapter is D1 (`src/worker/d1/`), which owns its SQL migrations. Any adapter must pass the shared contract suite in `packages/cherami/test/worker/database-contract.ts`, which the D1 adapter runs in `d1-database.test.ts`.
+- **Auth adapter** (`src/worker/auth.ts`): `verifyHandoff(credential, now)` turns the host's handoff into a verified user (host user ID and display name, plus a single-use token ID and expiry), and `isAdmin(user)` answers the admin question that `can()` asks. The built-in adapter is the signed-token handoff below (`jwtAuth` in `src/worker/handoff.ts`), used whenever the config has `host`. To write another, throw `InvalidHandoff` for a credential that is expired, forged or malformed, and `SignInUnavailable` when it can't be checked right now. The board handles everything after that: single use, the user record, the session and the cookie.
+
+Both are passed to the one config loader: `createApp({ database: (env, config) => …, auth: (env, config) => … })` in `src/worker/app.ts` hands them to `loadBoard`. How a host's Worker imports this is settled with packaging (#4).
+
 ## Data model
+
+The D1 schema (`packages/cherami/src/worker/d1/migrations/`):
 
 - `users`: the host app's user id and display name. No email.
 - `posts`: title, details, status (`open`, `planned`, `in_progress`, `done`, `declined`), a hidden flag, the author and timestamps. `vote_count` is kept in step with `votes` by triggers.

@@ -1,6 +1,7 @@
 import { createLocalJWKSet, errors, jwtVerify, type JWTPayload } from "jose";
 import type { ResolvedHost } from "../config/types";
-import { getJwks, SignInUnavailable } from "./jwks";
+import { InvalidHandoff, SignInUnavailable, type AuthAdapter, type Handoff } from "./auth";
+import { getJwks } from "./jwks";
 
 /** Longest lifetime (exp - iat) a handoff token may have. */
 export const MAX_TOKEN_LIFETIME = 120;
@@ -8,19 +9,6 @@ export const MAX_TOKEN_LIFETIME = 120;
 const CLOCK_SKEW = 30;
 const MAX_ID_LENGTH = 255;
 const MAX_NAME_LENGTH = 80;
-
-export { SignInUnavailable };
-
-/** Expired, reused, wrong-audience, badly signed or malformed: no session, "please sign in again". */
-export class InvalidHandoff extends Error {}
-
-export interface Handoff {
-  hostUserId: string;
-  displayName: string;
-  jti: string;
-  /** When the token expires (ms); its jti is remembered until then. */
-  expiresAt: number;
-}
 
 const codePoints = (text: string) => [...text];
 
@@ -37,7 +25,7 @@ const isId = (value: unknown): value is string =>
  * algorithm, audience = this board's origin, issuer when configured, unexpired, issued within the
  * last two minutes, a lifetime of two minutes or less, and the claims the board needs. Only the
  * host user ID and display name are read; any other claim is ignored and never stored.
- * Single use of the jti is enforced by the caller when it records the token.
+ * Single use of the jti is enforced by the board when it records the token.
  */
 export async function verifyHandoff(
   token: string,
@@ -77,5 +65,16 @@ export async function verifyHandoff(
   }
   const displayName = typeof name === "string" ? normalizeDisplayName(name) : "";
   if (!displayName) throw new InvalidHandoff("the token has no display name (name claim)");
-  return { hostUserId: sub, displayName, jti, expiresAt: (exp + CLOCK_SKEW) * 1000 };
+  return { user: { hostUserId: sub, displayName }, tokenId: jti, expiresAt: (exp + CLOCK_SKEW) * 1000 };
+}
+
+/**
+ * The built-in auth adapter: the host's server signs a short-lived JWT for a signed-in user, and
+ * the board verifies it against the host's published keys. Admins are listed by host user ID.
+ */
+export function jwtAuth(options: { origin: string; host: ResolvedHost }): AuthAdapter {
+  return {
+    verifyHandoff: (token, now) => verifyHandoff(token, { ...options, now }),
+    isAdmin: (user) => options.host.adminUserIds.includes(user.hostUserId),
+  };
 }

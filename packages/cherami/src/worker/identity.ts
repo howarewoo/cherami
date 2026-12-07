@@ -1,10 +1,11 @@
 import type { Board } from "./board";
-import { findSession, readSessionToken, renewSession, sessionCookie } from "./session";
+import { readSessionToken, resumeSession, sessionCookie } from "./session";
 
 /**
  * The one place for request identity and permission checks. A visitor is anonymous unless their
- * session cookie names a live session from the sign-in handoff. Routes never inspect cookies,
- * tokens or roles themselves: they ask `can`, and admin actions (#3) do the same.
+ * session cookie names a live session, which the board starts only for a user its auth adapter
+ * verified. Whether they are an admin is the auth adapter's answer. Routes never inspect
+ * cookies, tokens or roles themselves: they ask `can`, and admin actions (#3) do the same.
  */
 export type Viewer =
   | { kind: "anonymous" }
@@ -30,20 +31,20 @@ const ANONYMOUS: Identity = { viewer: { kind: "anonymous" }, renewedCookie: null
 
 export async function getViewer(request: Request, board: Board, now = Date.now()): Promise<Identity> {
   const token = readSessionToken(request);
-  if (!token) return ANONYMOUS;
-  const session = await findSession(board.db, token, now);
+  // Without an auth adapter nobody can sign in, so no session counts.
+  if (!token || !board.auth) return ANONYMOUS;
+  const session = await resumeSession(board.db, token, now);
   if (!session) return ANONYMOUS;
-  const renewedUntil = await renewSession(board.db, session, now);
+  const user = { hostUserId: session.hostUserId, displayName: session.displayName };
   return {
     viewer: {
       kind: "user",
       userId: session.userId,
-      hostUserId: session.hostUserId,
-      displayName: session.displayName,
-      admin: board.config.host?.adminUserIds.includes(session.hostUserId) ?? false,
+      ...user,
+      admin: board.auth.isAdmin(user),
       sessionHash: session.idHash,
     },
-    renewedCookie: renewedUntil ? sessionCookie(token, renewedUntil, now) : null,
+    renewedCookie: session.renewedUntil ? sessionCookie(token, session.renewedUntil, now) : null,
   };
 }
 

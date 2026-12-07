@@ -1,4 +1,5 @@
 import type { JSONWebKeySet } from "jose";
+import { SignInUnavailable } from "./auth";
 
 const SECOND = 1000;
 const FETCH_TIMEOUT = 3 * SECOND;
@@ -9,9 +10,6 @@ const MAX_FRESH = 3600 * SECOND;
 const FORCE_INTERVAL = 30 * SECOND;
 /** When the host is unreachable, keys fetched within this long still verify tokens. */
 const STALE_LIMIT = 24 * 3600 * SECOND;
-
-/** The host's keys can't be fetched and none are cached: sign-in is unavailable, reading is not. */
-export class SignInUnavailable extends Error {}
 
 interface Entry {
   jwks: JSONWebKeySet;

@@ -15,7 +15,7 @@
       "database_name": "cherami",
       // Replace with your database's id after `wrangler d1 create cherami`. Local dev ignores it.
       "database_id": "00000000-0000-0000-0000-000000000000",
-      "migrations_dir": "migrations",
+      "migrations_dir": "src/worker/d1/migrations",
     },
   ],
 }

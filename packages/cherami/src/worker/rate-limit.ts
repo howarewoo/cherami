@@ -1,3 +1,5 @@
+import type { Database } from "./database";
+
 const MINUTE = 60_000;
 const DAY = 86_400_000;
 
@@ -20,27 +22,12 @@ export type LimitName = keyof typeof LIMITS;
  * Counts one request against every window of a limit. Returns null when it is allowed, or the
  * seconds until the fullest window resets (for Retry-After) when it is not.
  */
-export async function consume(db: D1Database, name: LimitName, subject: string, now = Date.now()) {
-  const windows = LIMITS[name];
-  const results = await db.batch<{ count: number }>(
-    windows.map(({ window }) => {
-      const start = Math.floor(now / window) * window;
-      return db
-        .prepare(
-          `INSERT INTO rate_limits (key, window_start, count, expires_at) VALUES (?, ?, 1, ?)
-           ON CONFLICT (key, window_start) DO UPDATE SET count = count + 1
-           RETURNING count`,
-        )
-        .bind(`${name}:${window}:${subject}`, start, start + window);
-    }),
-  );
+export async function consume(db: Database, name: LimitName, subject: string, now = Date.now()) {
   let retryAfter = 0;
-  windows.forEach(({ window, max }, index) => {
-    const count = results[index]?.results[0]?.count ?? 0;
-    if (count > max) {
-      const reset = Math.floor(now / window) * window + window;
-      retryAfter = Math.max(retryAfter, Math.ceil((reset - now) / 1000));
-    }
-  });
+  for (const { window, max } of LIMITS[name]) {
+    const start = Math.floor(now / window) * window;
+    const count = await db.countRequest(`${name}:${window}:${subject}`, start, start + window);
+    if (count > max) retryAfter = Math.max(retryAfter, Math.ceil((start + window - now) / 1000));
+  }
   return retryAfter > 0 ? retryAfter : null;
 }
