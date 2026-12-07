@@ -1,0 +1,132 @@
+---
+title: Write a theme
+description: Give the board your colours, fonts and shapes with one theme.css, written by hand or generated from your design tokens.
+---
+
+Every part of the board is styled through one set of CSS variables, all named `--ca-*`. Your `theme.css` sets the ones you want to change, and the board changes everywhere. Anything you leave out keeps its default. The [theme variables reference](/docs/reference/theme-variables/) lists every variable with its defaults.
+
+## Write theme.css by hand
+
+1. Create `theme.css` beside `cherami.config.ts` and set variables on `:root`:
+
+   ```css title="theme.css"
+   :root {
+     --ca-color-accent: light-dark(#a8660d, #f2c46b);
+     --ca-font-heading: Georgia, serif;
+     --ca-radius-md: 0;
+     --ca-space-unit: 5px;
+   }
+   ```
+
+2. Point the config at it:
+
+   ```ts title="cherami.config.ts"
+   theme: "./theme.css",
+   ```
+
+3. Run `pnpm exec wrangler dev` and reload the board.
+
+Start with the colour roles (`--ca-color-*`), then the fonts (`--ca-font-*`) and the corners (`--ca-radius-*`). `--ca-space-unit` rescales all spacing at once. Many variables default to another one, such as `--ca-color-link` to `--ca-color-text`, so changing a role changes everything that follows it.
+
+## Set light and dark colours
+
+The board follows the visitor's system setting. Write each colour once with `light-dark(<light>, <dark>)`:
+
+```css
+:root {
+  --ca-color-canvas: light-dark(#fbf8f3, #17150f);
+  --ca-color-accent: light-dark(#a8660d, #f2c46b);
+}
+```
+
+To force one scheme, set `colorScheme: "light"` or `"dark"` in the config. For a logo that works on dark backgrounds, set `logo.srcDark`.
+
+## Support higher contrast
+
+The defaults look the same whether or not a visitor asks for more contrast. To respond to that setting, add a `prefers-contrast` block that sets stronger values:
+
+```css
+@media (prefers-contrast: more) {
+  :root {
+    --ca-color-border: var(--ca-color-border-strong);
+    --ca-color-text-muted: var(--ca-color-text);
+  }
+}
+```
+
+## Add fonts and logo files
+
+Keep your font files beside the config and list them in `files`. The build serves them from `/brand/` with the theme, the logo and the favicon, each under its own file name, so the theme loads them with a relative URL:
+
+```ts title="cherami.config.ts"
+theme: "./theme.css",
+logo: { src: "./logo.svg", alt: "" },
+files: ["./fonts/lantern-sans.woff2"],
+```
+
+```css title="theme.css (served as /brand/theme.css)"
+@font-face {
+  font-family: "Lantern Sans";
+  src: url("./lantern-sans.woff2") format("woff2");
+  font-display: swap;
+}
+
+:root {
+  --ca-font-body: "Lantern Sans", system-ui, sans-serif;
+}
+```
+
+Fonts on another server work too, with absolute URLs.
+
+## Generate theme.css from design tokens
+
+If your design system is a [W3C Design Tokens](https://www.designtokens.org/) file, generate the theme instead of writing it. A mapping file says which token sets each variable:
+
+```json title="theme.map.json"
+{
+  "properties": {
+    "--ca-color-canvas": { "light": "{color.paper}", "dark": "{color.ink}" },
+    "--ca-color-accent": { "light": "{color.lamp.600}", "dark": "{color.lamp.300}" },
+    "--ca-font-body": "{font.family.sans}",
+    "--ca-radius-md": "{radius.control}",
+    "--ca-filter-current-indicator": "inset 0 -2px 0 {color.lamp.600}"
+  },
+  "contrast": {
+    "--ca-color-border": "{color.ink}"
+  }
+}
+```
+
+```sh
+pnpm exec cherami theme tokens.json --map theme.map.json --out theme.css
+```
+
+- A value is a token reference (`{group.token}`), a string with references in it, or a plain CSS value.
+- `{ "light": …, "dark": … }` becomes `light-dark(<light>, <dark>)`.
+- `contrast` sets variables again inside `@media (prefers-contrast: more)`.
+- Give several token files to combine them: `cherami theme base.tokens.json lantern.tokens.json --map theme.map.json`. Later files win.
+- Colours, dimensions, durations, font families, font weights, cubic Béziers, numbers and shadows are converted to CSS, and aliases are followed.
+- Only `--ca-*` names in the contract are accepted, so a typo fails instead of doing nothing.
+
+Run the command again whenever your tokens change. The repository's [`examples/demo-host/tokens/`](https://github.com/howarewoo/cherami/tree/main/examples/demo-host/tokens) has an invented token set and its mapping.
+
+## Go further with custom CSS
+
+When a variable doesn't cover a change, add `customCss` to the config. It's loaded after everything else. Target the board's [page parts](/docs/reference/page-parts/) by their `data-ca` attribute:
+
+```css title="custom.css"
+[data-ca="board-intro"] {
+  max-width: 40ch;
+}
+```
+
+The `data-ca` names are a public interface: a release that renames one is a breaking change. Class names and the page's structure aren't, so don't rely on them.
+
+## How the styles load
+
+The board loads its styles in this order, so later ones win:
+
+1. The defaults for every `--ca-*` variable, in the `cherami.theme` cascade layer.
+2. The board's own component styles, in the `cherami.components` layer.
+3. Your `theme.css`, outside any layer, so it beats the defaults whatever its selectors.
+4. Your `customCss`, last.

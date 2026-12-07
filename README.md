@@ -1,159 +1,28 @@
 # Cher Ami
 
-A self-hosted feedback board. Each project deploys its own board, usually at `feedback.<domain>`, as one Cloudflare Worker with one D1 database. Anyone can read the board. People already signed in to the host app arrive signed in, with no second login, and can post suggestions and vote; the board has no accounts of its own. Admin moderation (#3) comes next.
+A self-hosted feedback board. Each project deploys its own board, usually at `feedback.<domain>`, as one Cloudflare Worker with one D1 database. Anyone can read the board. People already signed in to the host app arrive signed in, with no second login, and can post suggestions and vote; the board has no accounts of its own. Admins named in the config moderate it from the board itself.
 
-It has the public board (Top or New, filtered by status, which doubles as the roadmap), the post page, posting and voting through a sign-in handoff from the host app, and a theme contract that lets a host restyle everything from its own design system.
+It has the public board (Top or New, filtered by status, which doubles as the roadmap), the post page, posting and voting through a sign-in handoff from the host app, and a theme contract that lets a host restyle everything from its own design system. The docs for host projects are in `apps/site/content/docs/`, served at `/docs/` on the project site.
 
 ## Quick start
 
-Add a board to your project as its own Worker, usually in `apps/feedback`. You need Node 22.18 or later, pnpm 10, and a Cloudflare account for deploying. The example host here is Lantern; use your own names.
+The full walkthrough, with a check after each step, is the docs' [Quick start](apps/site/content/docs/quick-start.mdx) (served at `/docs/quick-start/` on the docs site). In short, for a host app called Lantern, with Node 22.18 or later and pnpm 10:
 
-### 1. Install
+1. Install a release tag in its own folder. Releases are git tags; there's no npm package, and while the repository is private pnpm uses your GitHub credentials:
 
-```sh
-mkdir -p apps/feedback && cd apps/feedback
-pnpm init
-pnpm add github:howarewoo/cherami#v0.1.0
-pnpm add -D wrangler
-```
+   ```sh
+   mkdir -p apps/feedback && cd apps/feedback
+   pnpm init && pnpm pkg set type=module
+   pnpm add github:howarewoo/cherami#v0.1.0
+   pnpm add -D wrangler
+   ```
 
-Each release is a git tag; there's no npm package. While the repository is private, pnpm fetches it with your existing GitHub access (git over HTTPS with your saved credentials, or SSH). The package runs no install scripts, so pnpm 10 needs no approval for it; only Wrangler's own `esbuild` and `workerd` ask (`pnpm approve-builds`).
+2. Add `src/worker.ts` (`export default createWorker(config)` from `cherami`), a `wrangler.jsonc` that runs `cherami build` and points the D1 `migrations_dir` at `node_modules/cherami/dist/migrations`, and `cherami.config.ts` with `origin`, your brand, `theme` and `host` ([Configure a board](#configure-a-board)).
+3. Apply the migrations and run it: `pnpm exec wrangler d1 migrations apply DB --local`, then `pnpm exec wrangler dev`.
+4. In the host's server, publish a signing key and add the sign-in route with `cherami/host` (`publicJwks`, `jwksResponse` and `handoffRedirect`; see [Sign in through the host app](#sign-in-through-the-host-app)). Publish the key without `key_ops`, or the board can't verify with it.
+5. To deploy, `wrangler d1 create`, add a Custom Domain route matching `origin`, apply the migrations with `--remote`, and `wrangler deploy`.
 
-### 2. Create `apps/feedback`
-
-```
-apps/feedback/
-  cherami.config.ts   the board's settings and brand
-  theme.css           your theme (--ca-* properties)
-  logo.svg            and any other brand files
-  src/worker.ts       the Worker
-  wrangler.jsonc      Cloudflare config
-```
-
-`src/worker.ts`:
-
-```ts
-import { createWorker } from "cherami";
-import config from "../cherami.config";
-
-export default createWorker(config);
-```
-
-`wrangler.jsonc`:
-
-```jsonc
-{
-  "name": "lantern-feedback",
-  "main": "src/worker.ts",
-  "compatibility_date": "2026-12-01",
-  // Copies the prebuilt UI and your brand files into dist/client before every dev and deploy.
-  "build": { "command": "cherami build" },
-  "assets": {
-    "directory": "dist/client",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/*", "!/assets/*", "!/brand/*"],
-  },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "lantern-feedback",
-      "database_id": "<from wrangler d1 create>",
-      "migrations_dir": "node_modules/cherami/dist/migrations",
-    },
-  ],
-  "routes": [{ "pattern": "feedback.lantern.example", "custom_domain": true }],
-}
-```
-
-Add `dist/` and `.wrangler/` to `.gitignore`.
-
-### 3. Set the config and theme
-
-`cherami.config.ts` is described in [Configure a board](#configure-a-board); `origin` is the board's own URL and `host` connects sign-in:
-
-```ts
-import { defineConfig } from "cherami/config";
-
-export default defineConfig({
-  origin: "https://feedback.lantern.example",
-  name: "Lantern",
-  label: "Feedback",
-  logo: { src: "./logo.svg", alt: "" },
-  backLink: { label: "Back to Lantern", href: "https://lantern.example" },
-  theme: "./theme.css",
-  host: {
-    jwksUrl: "https://lantern.example/.well-known/jwks.json",
-    issuer: "https://lantern.example",
-    signInUrl: "https://lantern.example/feedback/sign-in?return_to={returnTo}",
-    adminUserIds: ["user_123"], // who may moderate: host user IDs (the token's sub)
-  },
-});
-```
-
-`host.adminUserIds` lists the people who may moderate the board: their host user IDs, the same `sub` the host puts in its sign-in tokens. Signed in, they get a More (⋯) menu on each post to set its status, edit its title and details, and hide or unhide it, plus a Hidden filter. There are no separate admin accounts; see [Moderation](#moderation).
-
-Write `theme.css` by hand ([docs/theming.md](docs/theming.md)), or generate it from your design tokens:
-
-```sh
-pnpm exec cherami theme ../../packages/tokens/tokens.json --map theme.map.json --out theme.css
-```
-
-### 4. Create the D1 database and apply the migrations
-
-```sh
-pnpm exec wrangler d1 create lantern-feedback        # put its database_id in wrangler.jsonc
-pnpm exec wrangler d1 migrations apply DB --local    # for wrangler dev
-pnpm exec wrangler d1 migrations apply DB --remote   # for the deployed board
-```
-
-The migrations come with the package, so after an upgrade apply them again before deploying.
-
-### 5. Add the route, run and deploy
-
-The `routes` entry above serves the board on its own hostname as a Custom Domain; it must match `origin`. Then:
-
-```sh
-pnpm exec wrangler dev      # http://localhost:8787; set origin to it while you try it locally
-pnpm exec wrangler deploy
-```
-
-### 6. Mint tokens in the host
-
-The host app's server signs its users in to the board with `cherami/host`, in Workers or Node. Create one signing key pair (for example `generateKeyPair("ES256", { extractable: true })` from jose, exported with `exportJWK`), keep the private JWK in a secret and publish the public half:
-
-```ts
-import { handoffRedirect, jwksResponse, publicJwks } from "cherami/host";
-
-const key = { privateKey: JSON.parse(env.FEEDBACK_SIGNING_KEY), kid: "feedback-1", alg: "ES256" };
-
-// GET /.well-known/jwks.json (host.jwksUrl)
-const jwks = await publicJwks([{ key: key.privateKey, kid: key.kid, alg: key.alg }]);
-return jwksResponse(jwks);
-
-// GET /feedback/sign-in?return_to=… (host.signInUrl), once the user is signed in to your app
-const location = await handoffRedirect({
-  returnTo: url.searchParams.get("return_to"),
-  boardOrigin: "https://feedback.lantern.example", // the board's origin
-  issuer: "https://lantern.example", // host.issuer
-  user: { id: user.id, name: user.displayName },
-  key,
-});
-if (!location) return new Response("Not a sign-in from the feedback board", { status: 400 });
-return Response.redirect(location, 303);
-```
-
-`handoffRedirect` checks that `return_to` is on exactly the board's origin and carries the board's sign-in state, then mints a token by [the rules below](#sign-in-through-the-host-app) and returns the board URL with the token in its fragment. It returns null for anything else; then redirect nowhere. `checkReturnTo` and `mintHandoffToken` are the two halves, for hosts that need them separately.
-
-### Upgrade
-
-```sh
-pnpm add github:howarewoo/cherami#v0.2.0
-pnpm exec wrangler d1 migrations apply DB --remote
-pnpm exec wrangler deploy
-```
-
-See [CHANGELOG.md](CHANGELOG.md) for what changed.
+To upgrade, install the new tag, apply the migrations again (`--remote`), then deploy. See [CHANGELOG.md](CHANGELOG.md) for what changed.
 
 ## Develop
 
@@ -276,7 +145,7 @@ The token is a JWT signed with a key published at `host.jwksUrl`, with a `kid` h
 | `jti`   | A unique ID; each token is accepted once                   |
 | `nonce` | The `cherami_state` from `returnTo`                        |
 
-Any other claim, such as an email, is ignored and never stored. An expired, reused, wrong-audience, wrong-state or badly signed token gets "Please sign in again". The host's keys are cached for their `max-age` (5 to 60 minutes; 10 by default) and refetched once for an unknown `kid`, so keys can rotate; if the host can't be reached, reading still works and sign-in says to try again. `cherami/host` mints these tokens and checks `returnTo` (see [Quick start](#6-mint-tokens-in-the-host)).
+Any other claim, such as an email, is ignored and never stored. An expired, reused, wrong-audience, wrong-state or badly signed token gets "Please sign in again". The host's keys are cached for their `max-age` (5 to 60 minutes; 10 by default) and refetched once for an unknown `kid`, so keys can rotate; if the host can't be reached, reading still works and sign-in says to try again. `cherami/host` mints these tokens and checks `returnTo` (see the docs' [Connect sign-in](apps/site/content/docs/guides/sign-in.mdx)).
 
 The session cookie is `__Host-cherami_session`: HttpOnly, Secure, SameSite=Lax, 30 days, renewed while in use. D1 stores only its SHA-256. Every write must carry the board's own `Origin`. Browsers accept Secure cookies on `http://localhost` (Chrome and Firefox; Safari may not), so local sign-in works there.
 
@@ -286,7 +155,7 @@ API: `GET`, `POST` and `DELETE /api/session`; `POST /api/posts` (a new post goes
 
 ## Moderation
 
-Admins are signed-in users whose host user ID the auth adapter's `isAdmin` accepts; the built-in adapter checks `host.adminUserIds`. There are no separate admin accounts. Every admin route asks `can(viewer, "admin")` on the server: a visitor gets 401 and a signed-in non-admin 403.
+Admins are the signed-in users whose host user ID the auth adapter's `isAdmin` accepts; the built-in adapter checks `host.adminUserIds`. They get a More (⋯) menu on each post for its status, edits and hiding, and a Hidden filter. How to moderate is in the docs' [Moderate the board](apps/site/content/docs/guides/moderation.mdx). Every admin route asks `can(viewer, "admin")` on the server: a visitor gets 401 and a signed-in non-admin 403.
 
 - `PATCH /api/posts/:id` with any of `status` (one of the five), `hidden` (true or false), `title` and `details` (the posting limits) changes the post and records each real change with who made it and when, in one transaction. It answers the admin view of the post.
 - `GET /api/posts?hidden=true` lists hidden posts, with the usual sort and cursor.
@@ -334,7 +203,7 @@ Versions follow semver. Each release is a `vX.Y.Z` tag, a section in [CHANGELOG.
 
 **To release:**
 
-1. On a branch, set `version` in `packages/cherami/package.json`, rename `## [Unreleased]` in CHANGELOG.md to `## [X.Y.Z] - YYYY-MM-DD`, update the version in the quick start's install line, and merge that to main. The landing page reads the version from the package.
+1. On a branch, set `version` in `packages/cherami/package.json`, rename `## [Unreleased]` in CHANGELOG.md to `## [X.Y.Z] - YYYY-MM-DD`, update the version in the install lines of this README's quick start and the docs (`apps/site/content/docs/`), and merge that to main. The landing page reads the version from the package.
 2. On an up-to-date main, run `pnpm release`. It refuses a dirty tree, any branch but main, a main that differs from origin, and a tag that already exists here or on origin. Then it runs `pnpm check` and the site build, builds the package (`pnpm build:package`, which empties `dist/` first and lists what it built in `dist/files.json`), refuses if `dist/` holds anything else or is missing a listed file, commits the build on a detached release commit, tags it `vX.Y.Z` with the notes, pushes the tag, and runs `gh release create` with the changelog section.
 
 `pnpm release --no-publish` stops after the local tag and pushes nothing (delete it with `git tag -d vX.Y.Z`). `pnpm release notes vX.Y.Z` prints a version's notes.

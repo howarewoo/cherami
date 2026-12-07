@@ -1,0 +1,57 @@
+---
+title: How sign-in works
+description: How the board trusts your app's sign-in without accounts of its own, what the token holds, and what the board stores.
+---
+
+People already signed in to your app arrive on the board signed in, with no second login. The board never sees a password or an email address. It trusts one thing: a short-lived token that your app's server signs and the board checks against your app's published key. [Connect sign-in](/docs/guides/sign-in/) shows how to set it up.
+
+## The round trip
+
+1. A visitor selects **Sign in**, or tries to vote or post and then selects **Sign in with \{app\}**. The board makes a one-time random state, keeps it in the tab's session storage, and opens `host.signInUrl`. Its `{returnTo}` becomes the page to come back to, always on the board's `origin`, with the state in a `cherami_state` query parameter. A vote the visitor tried is remembered and applied when they come back.
+2. Your app signs them in if needed. Its server checks that `returnTo` is on exactly the board's origin, signs a token with the state as its `nonce`, and redirects to `<returnTo>#token=<jwt>`. `handoffRedirect` in `cherami/host` does all three.
+3. Back on the board, the page removes the token and the state from the address bar. It sends the token to `POST /api/session` only if the state matches a sign-in this tab started in the last 10 minutes.
+4. The board's server checks the token: the signature against your key set, the audience, the issuer, the times and the claims. It checks that the `nonce` is the tab's state and that the token hasn't been used before.
+5. The board stores the person's user ID and display name, starts a session and sets the session cookie.
+
+## Why a fragment and a POST
+
+The token travels in the URL fragment (after `#`), which browsers never send to a server, so it doesn't reach the board's request logs or a `Referer` header. The page then posts it to the board itself, and removes it from the address bar so it doesn't stay in history.
+
+The state ties a token to the tab that asked for it. Without it, someone could send a person a link holding the sender's own token and sign them in as somebody else. The browser drops a token whose state it doesn't recognise, and the server refuses one whose `nonce` doesn't match.
+
+The return-address check on your server stops the opposite attack. If your app minted a token for any `returnTo`, anyone could send a signed-in person to your sign-in URL with their own return address and collect a valid token. That's why the check compares whole origins, never prefixes.
+
+## The token
+
+The token is a JWT signed with a key published at `host.jwksUrl`. Its header has a `kid` naming the key. Its claims:
+
+| Claim   | Value                                                     |
+| ------- | --------------------------------------------------------- |
+| `sub`   | Your app's user ID, up to 255 characters                  |
+| `name`  | The display name shown on posts, trimmed to 80 characters |
+| `aud`   | The board's `origin`                                      |
+| `iss`   | `host.issuer`, when the board sets one                    |
+| `iat`   | When it was issued                                        |
+| `exp`   | At most 2 minutes after `iat`                             |
+| `jti`   | A unique ID; the board accepts each token once            |
+| `nonce` | The `cherami_state` from `returnTo`                       |
+
+The board ignores any other claim, such as an email, and never stores it. It allows 30 seconds of clock difference between your server and Cloudflare's.
+
+## Keys and caching
+
+The board caches your key set for its `max-age`, clamped to 5 to 60 minutes (10 by default). When a token names a `kid` the cache doesn't have, the board fetches the set again, at most every 30 seconds, so you can rotate keys without telling the board. If your app can't be reached, reading the board still works, and sign-in says to try again in a moment.
+
+## The session
+
+After a successful exchange the board sets one cookie, `__Host-cherami_session`. It's `HttpOnly`, `Secure` and `SameSite=Lax`, lasts 30 days and renews while it's in use. The board's database stores only the cookie's SHA-256 hash. Every write must come with the board's own `Origin` header.
+
+Each sign-in refreshes the display name, so a name change in your app shows on the board the next time the person signs in.
+
+## What the board stores
+
+For each person, only your app's user ID and their display name. For each accepted token, its `jti` until the token would have expired. For each session, the cookie's hash, the person and the expiry. Expired token IDs, sessions and rate-limit counters are deleted after each write.
+
+## Admins
+
+Whether someone is an admin is decided on every request, not stored. The built-in sign-in checks the person's user ID against `host.adminUserIds`, so removing an ID from the config and deploying takes effect on their next action. See [Moderate the board](/docs/guides/moderation/).

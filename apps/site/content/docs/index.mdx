@@ -3,9 +3,29 @@ title: Overview
 description: Add a feedback board to your project, brand it, and run it on your own Cloudflare account.
 ---
 
-Cher Ami is a feedback board your project runs itself. People who use your app suggest ideas and vote on them, and you mark what's planned, in progress and done.
+Cher Ami is a feedback board your project runs itself. People who use your app suggest ideas and vote on them, and you mark what's planned, in progress and done. Each project deploys its own board, usually at `feedback.<your domain>`, as one Cloudflare Worker with one D1 database. Anyone can read it. People signed in to your app arrive signed in, with no second login.
 
-These docs are growing. The quick start, configuration, sign-in and moderation guides come next. For now:
+## Start here
 
-- [Theme variables](/docs/reference/theme-variables/): every `--ca-*` variable a theme can set, with its defaults.
-- The [source on GitHub](https://github.com/howarewoo/cherami).
+- [Quick start](/docs/quick-start/): add a board to your project, theme it, sign in and post, in about 15 minutes.
+
+## Guides
+
+- [Write a theme](/docs/guides/theme/) by hand or from your design tokens.
+- [Connect sign-in](/docs/guides/sign-in/) from your app's server, and fix it when it fails.
+- [Moderate the board](/docs/guides/moderation/): admins, statuses, edits and hiding.
+- [Install and upgrade](/docs/guides/upgrade/) a release, including while the repository is private.
+- [Write a database adapter](/docs/guides/database-adapter/) or [an auth adapter](/docs/guides/auth-adapter/).
+
+## Reference
+
+- [Configuration](/docs/reference/configuration/): every field in `cherami.config.ts`.
+- [Theme variables](/docs/reference/theme-variables/) and [page parts](/docs/reference/page-parts/).
+- [Adapter interfaces](/docs/reference/adapters/).
+- [Releases](/docs/reference/releases/): versions and what counts as a breaking change.
+
+## Explanation
+
+- [How sign-in works](/docs/explanation/sign-in/).
+
+The [source is on GitHub](https://github.com/howarewoo/cherami).

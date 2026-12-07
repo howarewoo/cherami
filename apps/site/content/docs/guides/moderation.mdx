@@ -1,0 +1,82 @@
+---
+title: Moderate the board
+description: Name the people who manage the board, then set statuses, edit posts, and hide or unhide them from the board itself.
+---
+
+Admins manage the board from the board. Each post gets a **More** (⋯) menu with its status, **Edit post…** and **Hide from the board**, and admins get a **Hidden** filter. There's no separate admin screen and no admin password: admins are people who sign in through your app like everyone else.
+
+## Name the admins
+
+1. Find each person's user ID in your app. It's the same ID your server passes as `user.id` when it mints sign-in tokens (the token's `sub`).
+2. List the IDs in the board's config:
+
+   ```ts title="cherami.config.ts"
+   host: {
+     // …
+     adminUserIds: ["user_123", "user_456"],
+   },
+   ```
+
+3. Deploy the board.
+
+**Check:** sign in as one of them. The account menu says "Admin on this board", and each post has a More (⋯) button beside its date.
+
+The board decides who's an admin on every request, from the current config, and checks every admin action on its server. To remove an admin, take their ID out and deploy. If they still have the board open, their next change isn't saved, the admin controls disappear, and they see "That change wasn't saved. Your account can't manage this board any more. Ask the board's owner if that's a mistake."
+
+If your board uses its own auth adapter, its `isAdmin` decides instead of `host.adminUserIds`. See [Write an auth adapter](/docs/guides/auth-adapter/).
+
+## Set a post's status
+
+Every post has one of five statuses: Open, Planned, In progress, Done and Declined. New posts start as Open. The status filter on the board doubles as your roadmap.
+
+1. Select **More** (⋯) on the post, in the list or on its page.
+2. Under **Status**, select the new status.
+
+The change is saved at once. If the post no longer matches the filter you're looking at, it leaves the list and the posts below move up.
+
+To show your own names for the statuses, set `labels.statuses` in the config, such as `statuses: { done: "Shipped" }`. The statuses themselves stay the same.
+
+## Edit a post
+
+Fix a typo or a misleading title without changing who wrote it.
+
+1. Select **More** (⋯) on the post, then **Edit post…**.
+2. Change the title or the details. The note "Edits keep Maya R. as the author." shows whose post it stays.
+3. Select **Save**.
+
+The same limits apply as for a new post: a title of 1 to 120 characters, and details up to 5,000. If the save fails, your edits stay in the form so you can try again.
+
+The board records that you edited the post, and when, but not the old text. Once saved, the earlier wording is gone.
+
+## Hide a post
+
+Hide spam, duplicates or anything that shouldn't be on the board.
+
+1. Select **More** (⋯) on the post.
+2. Select **Hide from the board**.
+
+The post is hidden at once and a message says "Hidden from the board." with **Undo** for 6 seconds. The message stays while the pointer is over it or focus is inside it, so you can reach Undo. Undo puts it back where it was.
+
+A hidden post disappears for everyone but admins. It's left out of every list, status filter, count and the Top order. Its page says "This post isn't here", including to its author, and nobody can vote on it. Its votes are kept.
+
+## Find and unhide hidden posts
+
+Hidden posts appear only under the **Hidden** filter, after the statuses. On a phone, Hidden is the last option in the status menu. They never appear under All or a status, even for admins.
+
+To bring a post back:
+
+1. Select **Hidden**, then **More** (⋯) on the post.
+2. Select **Unhide**.
+
+You can also open the hidden post's page, where a notice says "Hidden from the board" and offers **Unhide**. The post returns with all its votes, and a message says "Back on the board."
+
+## See what changed
+
+The board records each change an admin makes: the new status, hiding, unhiding and editing, with who made it and when. A change that changes nothing isn't recorded.
+
+Only admins see the record:
+
+- On the board, the last item of a post's More menu shows the latest status change and the latest hide or unhide, such as "Set to Planned by Rae T. on Nov 12. Hidden by Jules M. on Dec 5." A post nobody has changed says "Open since it was posted." Select it to open the post's page.
+- A post's page shows the same under its date, plus the latest edit: "Edited by Rae T. on Dec 6." Its More menu has no record, because the page already shows it.
+
+Visitors and authors never see who changed a post. All of these messages can be reworded through `labels`; see the [configuration reference](/docs/reference/configuration/#labels).

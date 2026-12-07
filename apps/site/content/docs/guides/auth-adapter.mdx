@@ -1,0 +1,85 @@
+---
+title: Write an auth adapter
+description: Sign people in to the board through a different identity provider by implementing the AuthAdapter interface and passing it to createWorker.
+---
+
+The board turns a sign-in into a session through one interface, `AuthAdapter`. The built-in adapter, `jwtAuth`, checks a short-lived JWT that your app signs, and it's the default whenever the config has `host`. Most projects should use it with the [`cherami/host` helpers](/docs/guides/sign-in/). Write your own adapter when your app already issues a different credential the board can check.
+
+Before you start, read the [`AuthAdapter` interface](/docs/reference/adapters/#authadapter).
+
+## What stays the same
+
+Your adapter replaces only the check of the credential and the admin question. The browser side stays as it is:
+
+1. The board opens `host.signInUrl` with `{returnTo}` set to a board page carrying `cherami_state`.
+2. Your app's server sends the person back to `<returnTo>#token=<credential>`.
+3. The board passes the credential to your adapter's `verifyHandoff`, and checks that the state it returns matches the tab that started the sign-in.
+4. The board records the credential's ID so it works once, stores the user and starts the session.
+
+So your credential must carry the sign-in state, a unique ID and an expiry, and your app must still check that `returnTo` is on the board's origin. `checkReturnTo` from `cherami/host` does that check for any credential.
+
+## 1. Implement verifyHandoff and isAdmin
+
+```ts title="src/my-auth.ts"
+import { InvalidHandoff, SignInUnavailable, type AuthAdapter } from "cherami";
+
+export function myAuth(options: { admins: string[] }): AuthAdapter {
+  return {
+    async verifyHandoff(credential, now) {
+      let claims;
+      try {
+        claims = await checkWithMyProvider(credential, now);
+      } catch (error) {
+        if (isNetworkError(error)) throw new SignInUnavailable("provider unreachable", { cause: error });
+        throw new InvalidHandoff("credential rejected", { cause: error });
+      }
+      return {
+        user: { hostUserId: claims.userId, displayName: claims.name },
+        tokenId: claims.id, // unique per credential
+        expiresAt: claims.expiresAt, // milliseconds
+        state: claims.state, // the cherami_state your app signed in
+      };
+    },
+    isAdmin(user) {
+      return options.admins.includes(user.hostUserId);
+    },
+  };
+}
+```
+
+`checkWithMyProvider` and `isNetworkError` stand for your own code.
+
+- Throw `InvalidHandoff` for a credential that's expired, forged or malformed. The person sees "Please sign in again".
+- Throw `SignInUnavailable` when you can't check it right now, for example when your provider is down. The person sees "Sign-in isn't available right now", reading keeps working, and **Try again** sends the same credential once more.
+- Keep credentials short-lived. The built-in adapter accepts at most 2 minutes.
+- Return only the user ID and a display name. The board stores nothing else about the person.
+
+## 2. Decide who's an admin
+
+The board asks `isAdmin` on every request with the signed-in user, and every admin action depends on its answer. It gets only the `VerifiedUser`, the user ID and display name from the session, and it's synchronous, so it answers from what the adapter already holds, such as a list of user IDs. The built-in adapter reads `host.adminUserIds`.
+
+## 3. Pass it to createWorker
+
+```ts title="src/worker.ts"
+import { createWorker } from "cherami";
+import config from "../cherami.config";
+import { myAuth } from "./my-auth";
+
+export default createWorker(config, {
+  auth: (env, board) => myAuth({ admins: board.host?.adminUserIds ?? [] }),
+});
+```
+
+The factory gets the Worker's bindings and the resolved config. Return `null` to make the board read-only.
+
+Keep `host` in the config: the board reads `host.signInUrl` to send people to your app, and needs `origin` for the return address. `host.jwksUrl` must still be a valid URL even though your adapter may not use it.
+
+**Check:** run `pnpm exec wrangler dev`, select **Sign in**, and come back signed in. Sign in as an admin and check that the account menu says "Admin on this board".
+
+## Test it
+
+There's no shared contract suite for auth adapters. Test that your `verifyHandoff`:
+
+- returns the user, a unique `tokenId`, an `expiresAt` in milliseconds and the `state` for a good credential;
+- throws `InvalidHandoff` for an expired, tampered or malformed one;
+- throws `SignInUnavailable`, not `InvalidHandoff`, when your provider can't be reached.

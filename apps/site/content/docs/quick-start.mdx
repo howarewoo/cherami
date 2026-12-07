@@ -1,0 +1,255 @@
+---
+title: Quick start
+description: Add a feedback board to your project, brand it, sign in through your app and post the first idea, all on your own machine. Then deploy it.
+---
+
+In this tutorial you add a board to a project called Lantern. You install Cher Ami, give the board Lantern's name and colours, connect sign-in, and post an idea, all locally. The last step deploys it to Cloudflare. Use your own names wherever you see Lantern.
+
+It takes about 15 minutes. Each step ends with a check, so you know it worked before you go on.
+
+## Before you begin
+
+You need:
+
+- Node 22.18 or later, and pnpm 10.
+- Access to the [`howarewoo/cherami`](https://github.com/howarewoo/cherami) repository on GitHub. While it's private, pnpm installs it with your own GitHub credentials.
+- A Cloudflare account, only for the last step.
+
+The board is its own small Worker, in its own folder. This tutorial uses `apps/feedback` in your project. If your project is a pnpm workspace, check that `pnpm-workspace.yaml` includes `apps/*`.
+
+## 1. Install Cher Ami
+
+From your project's root, create the folder and install a release tag and Wrangler:
+
+```sh
+mkdir -p apps/feedback && cd apps/feedback
+pnpm init
+pnpm pkg set type=module
+pnpm add github:howarewoo/cherami#v0.1.0
+pnpm add -D wrangler
+```
+
+Cher Ami has no npm package: each release is a git tag. `type=module` lets Node load the TypeScript config you write in step 3.
+
+pnpm may say it ignored build scripts for `esbuild` and `workerd`. Those are Wrangler's, and this tutorial works without them. Cher Ami itself runs no install scripts.
+
+**Check:** `pnpm exec cherami help` prints the `cherami build` and `cherami theme` commands.
+
+## 2. Create the Worker
+
+Create `src/worker.ts`. It's the whole Worker:
+
+```ts title="apps/feedback/src/worker.ts"
+import { createWorker } from "cherami";
+import config from "../cherami.config";
+
+export default createWorker(config);
+```
+
+Create `wrangler.jsonc`, Cloudflare's config for the Worker:
+
+```jsonc title="apps/feedback/wrangler.jsonc"
+{
+  "name": "lantern-feedback",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  // Copies the prebuilt UI and your brand files into dist/client before every dev and deploy.
+  "build": { "command": "cherami build" },
+  "assets": {
+    "directory": "dist/client",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/*", "!/assets/*", "!/brand/*"],
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "lantern-feedback",
+      // Local runs don't need a real ID. Step 8 replaces it.
+      "database_id": "replace-on-deploy",
+      "migrations_dir": "node_modules/cherami/dist/migrations",
+    },
+  ],
+}
+```
+
+Create `.gitignore` so build output, local data and the signing key from step 6 stay out of git:
+
+```text title="apps/feedback/.gitignore"
+node_modules/
+dist/
+.wrangler/
+.signing-key.json
+```
+
+**Check:** you have `src/worker.ts`, `wrangler.jsonc` and `.gitignore`. The Worker can't build yet, because the config it imports doesn't exist. You create it next.
+
+## 3. Set the config and theme
+
+Create `cherami.config.ts`. While you work locally, the board runs on `http://localhost:8787` and a stand-in for Lantern's server runs on `http://localhost:8788`:
+
+```ts title="apps/feedback/cherami.config.ts"
+import { defineConfig } from "cherami/config";
+
+export default defineConfig({
+  origin: "http://localhost:8787",
+  name: "Lantern",
+  label: "Feedback",
+  logo: { src: "./logo.svg", alt: "" },
+  backLink: { label: "Back to Lantern", href: "http://localhost:8788" },
+  theme: "./theme.css",
+  host: {
+    jwksUrl: "http://localhost:8788/.well-known/jwks.json",
+    issuer: "http://localhost:8788",
+    signInUrl: "http://localhost:8788/feedback/sign-in?return_to={returnTo}",
+  },
+});
+```
+
+`origin` is the board's own address. `host` tells the board where Lantern publishes its signing keys and where to send people to sign in. Every field is in the [configuration reference](/docs/reference/configuration/).
+
+Create `theme.css`. A theme sets any of the board's `--ca-*` variables; this one changes the accent colour, the heading font and the corners:
+
+```css title="apps/feedback/theme.css"
+:root {
+  --ca-color-accent: light-dark(#a8660d, #f2c46b);
+  --ca-color-accent-soft: light-dark(#fbefdc, #3a2c14);
+  --ca-font-heading: Georgia, "Times New Roman", serif;
+  --ca-radius-md: 4px;
+}
+```
+
+Add a logo. Any SVG or image works; this one is a plain circle:
+
+```xml title="apps/feedback/logo.svg"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#a8660d"/></svg>
+```
+
+**Check:** `pnpm exec cherami build` prints `cherami: board UI and 2 brand file(s) written to dist/client`. If it says a brand file wasn't found, check the paths in the config: they're relative to `cherami.config.ts`.
+
+## 4. Create the database
+
+The board keeps its posts, votes and sessions in Cloudflare D1. Apply the migrations that came with the package to a local database:
+
+```sh
+pnpm exec wrangler d1 migrations apply DB --local
+```
+
+**Check:** Wrangler lists each migration, `0001_initial.sql`, `0002_sign_in.sql` and `0003_moderation.sql`, with a ✅.
+
+## 5. Run the board
+
+```sh
+pnpm exec wrangler dev
+```
+
+Wrangler runs `cherami build`, then serves the board.
+
+**Check:** open [http://localhost:8787](http://localhost:8787). You see Lantern's logo and name in the header, a "Feedback" heading in Georgia, and "No feedback yet". Leave it running.
+
+Don't sign in yet: Lantern's side isn't running, so the button leads nowhere.
+
+## 6. Mint tokens in the host
+
+People sign in to the board through Lantern. Lantern's server signs a short-lived token for the person and sends them back with it, and the board checks the signature against Lantern's public key. The `cherami/host` helpers do Lantern's part.
+
+Open a second terminal in `apps/feedback`. Create a signing key pair and save the private key as a JSON Web Key:
+
+```sh
+node --input-type=module -e '
+const { privateKey } = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+const { key_ops, ext, ...jwk } = await crypto.subtle.exportKey("jwk", privateKey);
+console.log(JSON.stringify(jwk));
+' > .signing-key.json
+```
+
+The script leaves out `key_ops`, because a published key marked for signing only can't be used to check a signature.
+
+Create `dev-host.mjs`, a stand-in for Lantern's server. It treats everyone as signed in as Maya R.:
+
+```js title="apps/feedback/dev-host.mjs"
+// A stand-in for Lantern's server, to try sign-in locally. Everyone who visits is "Maya R.".
+import { createServer } from "node:http";
+import { handoffRedirect, jwksResponse, publicJwks } from "cherami/host";
+
+const key = { privateKey: JSON.parse(process.env.FEEDBACK_SIGNING_KEY), kid: "feedback-1", alg: "ES256" };
+const jwks = await publicJwks([{ key: key.privateKey, kid: key.kid, alg: key.alg }]);
+
+createServer(async (req, res) => {
+  const url = new URL(req.url, "http://localhost:8788");
+  let response;
+  if (url.pathname === "/.well-known/jwks.json") {
+    // host.jwksUrl: the public half of the key, never the private one.
+    response = jwksResponse(jwks);
+  } else if (url.pathname === "/feedback/sign-in") {
+    // host.signInUrl: in a real app, sign the person in first.
+    const location = await handoffRedirect({
+      returnTo: url.searchParams.get("return_to"),
+      boardOrigin: "http://localhost:8787",
+      issuer: "http://localhost:8788",
+      user: { id: "user_maya", name: "Maya R." },
+      key,
+    });
+    response = location
+      ? Response.redirect(location, 303)
+      : new Response("Not a sign-in from the feedback board", { status: 400 });
+  } else {
+    response = new Response("Lantern", { status: 404 });
+  }
+  res.writeHead(response.status, Object.fromEntries(response.headers));
+  res.end(Buffer.from(await response.arrayBuffer()));
+}).listen(8788, () => console.log("Lantern stand-in on http://localhost:8788"));
+```
+
+Start it with the key:
+
+```sh
+FEEDBACK_SIGNING_KEY="$(cat .signing-key.json)" node dev-host.mjs
+```
+
+**Check:** [http://localhost:8788/.well-known/jwks.json](http://localhost:8788/.well-known/jwks.json) shows one key with `"kid":"feedback-1"` and no `"d"` member (the private part).
+
+## 7. Sign in and post
+
+Back on [http://localhost:8787](http://localhost:8787), select **Sign in**. The browser goes to the stand-in and straight back.
+
+**Check:** the header shows Maya R.'s initials and name, and a message says "Signed in as Maya R.".
+
+Select **New post**, type a title such as "Dark mode for the reading view", and select **Post**.
+
+**Check:** the post appears with Open, Maya R. and 1 vote, and the New post button and the vote box use Lantern's amber accent. That's a themed board with a signed-in user.
+
+If you see "Please sign in again" or "Sign-in isn't available right now" instead, see [troubleshooting](/docs/guides/sign-in/#troubleshooting).
+
+## 8. Deploy
+
+When you're ready to put the board online, give it its own hostname, a real database and Lantern's real sign-in.
+
+1. Create the database, then put the `database_id` Wrangler prints into `wrangler.jsonc`:
+
+   ```sh
+   pnpm exec wrangler d1 create lantern-feedback
+   ```
+
+2. Add the route to `wrangler.jsonc`, after `d1_databases`. The board runs on its own hostname as a Custom Domain:
+
+   ```jsonc
+   "routes": [{ "pattern": "feedback.lantern.example", "custom_domain": true }],
+   ```
+
+3. In `cherami.config.ts`, set `origin` to `https://feedback.lantern.example` (the route's hostname), and point `host` and `backLink` at Lantern's real URLs.
+4. Move the two routes from `dev-host.mjs` into Lantern's server, keep the private key in a secret, and use the person who's really signed in. [Connect sign-in](/docs/guides/sign-in/) shows how.
+5. Apply the migrations to the real database, then deploy:
+
+   ```sh
+   pnpm exec wrangler d1 migrations apply DB --remote
+   pnpm exec wrangler deploy
+   ```
+
+**Check:** `https://feedback.lantern.example` shows the board, and signing in from it returns you signed in.
+
+## Next steps
+
+- [Write a theme](/docs/guides/theme/) that matches your design system.
+- [Moderate the board](/docs/guides/moderation/): name admins, set statuses and hide posts.
+- [Install and upgrade](/docs/guides/upgrade/) when a new version comes out.

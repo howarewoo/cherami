@@ -1,4 +1,22 @@
 {
   "title": "Docs",
-  "pages": ["index", "---Reference---", "reference/theme-variables"]
+  "pages": [
+    "index",
+    "quick-start",
+    "---Guides---",
+    "guides/theme",
+    "guides/sign-in",
+    "guides/moderation",
+    "guides/upgrade",
+    "guides/database-adapter",
+    "guides/auth-adapter",
+    "---Reference---",
+    "reference/configuration",
+    "reference/theme-variables",
+    "reference/page-parts",
+    "reference/adapters",
+    "reference/releases",
+    "---Explanation---",
+    "explanation/sign-in"
+  ]
 }
