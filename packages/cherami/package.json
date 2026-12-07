@@ -6,7 +6,9 @@
   "license": "UNLICENSED",
   "type": "module",
   "exports": {
-    "./config": "./src/config/index.ts"
+    "./config": "./src/config/index.ts",
+    "./theme.css": "./src/theme/contract.css",
+    "./board.css": "./src/web/styles/board.css"
   },
   "scripts": {
     "dev": "vite",

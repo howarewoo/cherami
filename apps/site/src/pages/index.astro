@@ -1,0 +1,61 @@
+---
+import "cherami/theme.css";
+import "../styles/site.css";
+import Chrome from "../components/Chrome.astro";
+import { BoardDemo } from "../demo/BoardDemo";
+import Base from "../layouts/Base.astro";
+import { REPO_URL } from "../lib/site";
+
+// The quick start arrives with the docs (#7); until then the main action opens the docs.
+const quickStart = "/docs/";
+---
+
+<Base
+  title="Cher Ami: a feedback board in your app’s colours"
+  description="A feedback board for your project that looks like your app, runs on your own Cloudflare account, and lets people sign in with the app they already use."
+>
+  <Chrome>
+    <section class="s-wrap s-hero" aria-labelledby="hero-h">
+      <h1 id="hero-h">A feedback board in your app’s colours</h1>
+      <p class="s-lead">Your users suggest ideas and vote, without making another account.</p>
+      <div class="s-actions">
+        <a class="s-button" href={quickStart}>Read the quick start</a>
+        <a class="s-link" href={REPO_URL}>See the source</a>
+      </div>
+    </section>
+    <section class="s-wrap s-demo" aria-label="Try another theme">
+      <BoardDemo client:load />
+    </section>
+    <section class="s-wrap s-section" aria-labelledby="get-h">
+      <h2 id="get-h">What your project gets</h2>
+      <ul class="s-points">
+        <li>
+          <h3>Looks like your app</h3>
+          <p>Set your colours, fonts and logo once. Every page of the board follows them.</p>
+        </li>
+        <li>
+          <h3>No new account</h3>
+          <p>People signed in to your app arrive signed in, ready to post and vote.</p>
+        </li>
+        <li>
+          <h3>Yours to run</h3>
+          <p>It runs on your own Cloudflare account, so the ideas and votes stay with you.</p>
+        </li>
+      </ul>
+    </section>
+    <div class="s-wrap">
+      <section class="s-section s-install" aria-labelledby="install-h">
+        <h2 id="install-h">Add it to your project</h2>
+        <p class="s-section-intro">
+          Install one package, add your colours and connect sign-in. The quick start takes you through each step.
+        </p>
+        <!-- Placeholder until packaged releases (#4) settle the install form. -->
+        <code class="s-code"><span>$</span>pnpm add github:howarewoo/cherami#v1.0.0</code>
+        <div class="s-actions">
+          <a class="s-button" href={quickStart}>Read the quick start</a>
+          <a class="s-link" href={REPO_URL}>See the source</a>
+        </div>
+      </section>
+    </div>
+  </Chrome>
+</Base>

@@ -49,6 +49,7 @@ packages/cherami/
   migrations/      D1 schema
   seed/            local sample data
 examples/demo-host/  example host: config, theme.css, custom.css, logo, favicon
+apps/site/           the project's landing page and docs (Astro, Fumadocs); see apps/site/README.md
 docs/theming.md      theme contract, brand config and data attributes
 ```
 

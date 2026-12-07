@@ -1,0 +1,48 @@
+/*
+  The "your colours" frame around the board demo. The board itself is styled by the package's own
+  board.css, themed by [data-board-theme]; these rules only fit a full board into a framed panel on
+  the page. Token-only, like the rest of the site.
+*/
+.ca-demo {
+  margin: 0;
+  overflow: hidden;
+  border: var(--ca-border-width) solid var(--ca-color-border);
+  border-radius: var(--ca-radius-lg);
+  background: var(--ca-color-canvas);
+  color: var(--ca-color-text);
+  font-family: var(--ca-font-body);
+  font-size: var(--ca-font-size-md);
+  line-height: var(--ca-line-height-body);
+  text-align: start;
+}
+/* The board fills the frame instead of its own centred column. */
+.ca-demo .ca-bar,
+.ca-demo .ca-page {
+  max-width: none;
+}
+.ca-demo .ca-page {
+  padding: var(--ca-space-6) var(--ca-space-4);
+}
+.ca-demo .ca-board-head {
+  gap: var(--ca-space-1);
+  margin-block-end: var(--ca-space-4);
+}
+.ca-demo [data-ca="board-intro"] {
+  font-size: var(--ca-font-size-sm);
+}
+.ca-demo [data-ca="logo"] {
+  color: var(--ca-color-text);
+}
+.ca-demo [data-ca="status-menu-button"] {
+  white-space: nowrap;
+}
+
+@media (max-width: 23.99em) {
+  .ca-demo .ca-bar,
+  .ca-demo .ca-page {
+    padding-inline: var(--ca-space-3);
+  }
+  .ca-demo [data-ca="status-menu-button"] > .ca-count {
+    display: none;
+  }
+}

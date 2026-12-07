@@ -1,0 +1,42 @@
+---
+import type { GetStaticPaths, InferGetStaticPropsType } from "astro";
+import { Docs } from "../../components/docs";
+import ThemeVariables from "../../components/ThemeVariables.astro";
+import { themeVariablesToc } from "../../lib/theme-reference";
+import Base from "../../layouts/Base.astro";
+import { source } from "../../lib/source";
+import "../../styles/docs.css";
+
+export const prerender = true;
+
+export const getStaticPaths = (() =>
+  source.getPages().map((page) => ({
+    params: { slug: decodeURI(page.slugs.join("/")) || undefined },
+    props: { page },
+  }))) satisfies GetStaticPaths;
+
+type Props = InferGetStaticPropsType<typeof getStaticPaths>;
+
+const { page } = Astro.props;
+const { body: Content, toc } = await page.data.load();
+const pageTree = await source.serializePageTree(source.getPageTree());
+// The theme variables page is generated from the theme contract, after its authored intro.
+const themeVariables = page.slugs.join("/") === "reference/theme-variables";
+const pageToc = themeVariables ? themeVariablesToc : toc;
+---
+
+<Base title={`${page.data.title}: Cher Ami docs`} description={page.data.description} docs>
+  <Docs
+    client:load
+    transition:persist="docs"
+    pathname={Astro.url.pathname}
+    params={Astro.params}
+    tree={pageTree}
+    title={page.data.title}
+    description={page.data.description}
+    toc={pageToc}
+  >
+    <Content />
+    {themeVariables ? <ThemeVariables /> : null}
+  </Docs>
+</Base>

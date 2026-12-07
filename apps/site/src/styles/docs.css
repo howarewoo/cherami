@@ -1,0 +1,234 @@
+/*
+  The docs: Fumadocs UI, drawn in the board's look. Fumadocs' UI variables (--color-fd-*) and the
+  Tailwind theme values it uses map onto the package's --ca-* contract, so the docs follow the same
+  default theme as the landing page. Token-only: no raw colours, lengths or fonts here.
+*/
+@import "tailwindcss";
+@import "fumadocs-ui/css/preset.css";
+@import "cherami/theme.css";
+
+@theme {
+  --color-fd-background: var(--ca-color-canvas);
+  --color-fd-foreground: var(--ca-color-text);
+  --color-fd-muted: var(--ca-color-surface-muted);
+  --color-fd-muted-foreground: var(--ca-color-text-muted);
+  --color-fd-popover: var(--ca-color-floating);
+  --color-fd-popover-foreground: var(--ca-color-text);
+  --color-fd-card: var(--ca-color-surface);
+  --color-fd-card-foreground: var(--ca-color-text);
+  --color-fd-border: var(--ca-color-border);
+  --color-fd-primary: var(--ca-color-accent);
+  --color-fd-primary-foreground: var(--ca-color-accent-contrast);
+  --color-fd-secondary: var(--ca-color-surface-muted);
+  --color-fd-secondary-foreground: var(--ca-color-text);
+  --color-fd-accent: var(--ca-color-surface-hover);
+  --color-fd-accent-foreground: var(--ca-color-text);
+  --color-fd-ring: var(--ca-focus-ring-color);
+  --color-fd-overlay: transparent;
+  --color-fd-info: var(--ca-color-accent);
+  --color-fd-warning: var(--ca-color-status-progress);
+  --color-fd-error: var(--ca-color-accent);
+  --color-fd-success: var(--ca-color-accent);
+  --color-fd-idea: var(--ca-color-accent);
+  --color-fd-diff-remove: var(--ca-color-surface-muted);
+  --color-fd-diff-remove-symbol: var(--ca-color-text-muted);
+  --color-fd-diff-add: var(--ca-color-accent-soft);
+  --color-fd-diff-add-symbol: var(--ca-color-accent);
+
+  --font-sans: var(--ca-font-body);
+  --font-mono: var(--ca-font-code);
+  --radius-sm: var(--ca-radius-sm);
+  --radius-md: var(--ca-radius-md);
+  --radius-lg: var(--ca-radius-md);
+  --radius-xl: var(--ca-radius-lg);
+  --radius-2xl: var(--ca-radius-lg);
+}
+
+:root.light {
+  color-scheme: light;
+}
+:root.dark {
+  color-scheme: dark;
+}
+body {
+  font-family: var(--ca-font-body);
+  -webkit-font-smoothing: antialiased;
+}
+::selection {
+  background: var(--ca-color-selection);
+  color: var(--ca-color-selection-text);
+}
+:focus-visible {
+  outline: var(--ca-focus-ring-width) solid var(--ca-focus-ring-color);
+  outline-offset: var(--ca-focus-ring-offset);
+}
+
+.s-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ca-space-2);
+  color: var(--ca-color-text);
+  font-weight: var(--ca-font-weight-strong);
+}
+.s-wordmark svg {
+  width: var(--ca-size-logo);
+  height: var(--ca-size-logo);
+}
+.s-wordmark small {
+  color: var(--ca-color-text-muted);
+  font-size: var(--ca-font-size-sm);
+  font-weight: var(--ca-font-weight-regular);
+}
+/* The scheme button shows the current scheme: a sun in light, a moon in dark. */
+.s-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: var(--ca-size-target);
+  min-height: var(--ca-size-target);
+  border: 0;
+  border-radius: var(--ca-radius-md);
+  background: transparent;
+  color: var(--ca-color-text-muted);
+  cursor: pointer;
+}
+.s-icon-button:hover {
+  background: var(--ca-color-surface-hover);
+  color: var(--ca-color-text);
+}
+.s-moon,
+:root.dark .s-sun {
+  display: none;
+}
+:root.dark .s-moon {
+  display: block;
+}
+.s-icon {
+  flex: none;
+  width: var(--ca-size-icon);
+  height: var(--ca-size-icon);
+}
+
+/* Theme variables reference (generated from the contract) */
+.d-note {
+  display: flex;
+  gap: var(--ca-space-3);
+  margin: 0;
+  padding: var(--ca-space-3) var(--ca-space-4);
+  border: var(--ca-border-width) solid var(--ca-color-border);
+  border-radius: var(--ca-radius-md);
+  background: var(--ca-color-surface);
+  color: var(--ca-color-text-muted);
+  font-size: var(--ca-font-size-sm);
+  line-height: var(--ca-line-height-body);
+}
+.d-note .s-icon {
+  margin-block-start: var(--ca-space-1);
+}
+.d-vars {
+  padding-block-start: var(--ca-space-10);
+}
+.d-vars h2 {
+  margin: 0;
+  scroll-margin-block-start: calc(var(--ca-size-header) + var(--ca-space-4));
+  color: var(--ca-color-text);
+  font-family: var(--ca-font-heading);
+  font-size: var(--ca-font-size-xl);
+  font-weight: var(--ca-font-weight-strong);
+  line-height: var(--ca-line-height-tight);
+  letter-spacing: var(--ca-letter-spacing-heading);
+}
+.d-scroll {
+  margin-block-start: var(--ca-space-4);
+  overflow-x: auto;
+}
+.d-table {
+  width: 100%;
+  margin: 0;
+  border-collapse: collapse;
+  font-size: var(--ca-font-size-sm);
+  line-height: var(--ca-line-height-body);
+}
+.d-table th {
+  padding: var(--ca-space-2) var(--ca-space-3);
+  border-block-end: var(--ca-border-width) solid var(--ca-color-border-strong);
+  color: var(--ca-color-text-muted);
+  font-weight: var(--ca-font-weight-medium);
+  text-align: start;
+}
+.d-table td {
+  padding: var(--ca-space-3);
+  border-block-end: var(--ca-border-width) solid var(--ca-color-border);
+  vertical-align: top;
+}
+.d-table code {
+  font-family: var(--ca-font-code);
+}
+.d-table td:first-child code {
+  color: var(--ca-color-text);
+  font-size: var(--ca-font-size-sm);
+  font-weight: var(--ca-font-weight-medium);
+  white-space: nowrap;
+}
+.d-table td:last-child {
+  min-width: calc(var(--ca-space-12) * 3);
+}
+.d-value {
+  display: flex;
+  align-items: center;
+  gap: var(--ca-space-2);
+  color: var(--ca-color-text-muted);
+}
+.d-value code {
+  font-size: var(--ca-font-size-xs);
+  white-space: nowrap;
+}
+.d-value[data-long] code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.d-value small {
+  color: var(--ca-color-text-muted);
+  font-size: var(--ca-font-size-xs);
+}
+/* Each swatch reads the real variable under its own colour scheme, so it can't drift from the theme. */
+.d-swatch {
+  flex: none;
+  width: var(--ca-size-icon);
+  height: var(--ca-size-icon);
+  border-radius: var(--ca-radius-sm);
+  border: var(--ca-border-width) solid var(--ca-color-border-strong);
+  background: var(--sw);
+}
+
+/* Phones: each variable's row becomes one stacked block. */
+@media (max-width: 39.99em) {
+  .d-table thead {
+    display: none;
+  }
+  .d-table,
+  .d-table tbody,
+  .d-table tr,
+  .d-table td {
+    display: block;
+  }
+  .d-table tr {
+    padding-block: var(--ca-space-3);
+    border-block-end: var(--ca-border-width) solid var(--ca-color-border);
+  }
+  .d-table td {
+    padding: var(--ca-space-1) 0;
+    border: 0;
+  }
+  .d-table td[data-label] {
+    display: flex;
+    align-items: center;
+    gap: var(--ca-space-2);
+  }
+  .d-table td[data-label]::before {
+    content: attr(data-label);
+    min-width: calc(var(--ca-space-12) + var(--ca-space-1));
+    color: var(--ca-color-text-muted);
+    font-size: var(--ca-font-size-xs);
+  }
+}

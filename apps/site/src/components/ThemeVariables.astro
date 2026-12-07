@@ -1,0 +1,66 @@
+---
+import { themeVarGroups } from "../lib/theme-reference";
+import type { ThemeVar } from "../lib/theme-vars";
+
+const isColour = (v: ThemeVar) => /color|control-border/.test(v.name);
+const reference = (value: string) => value.match(/^var\((--ca-[\w-]+)\)$/)?.[1];
+const cells = (v: ThemeVar) =>
+  v.light === v.dark
+    ? [{ label: "Default", value: v.light, scheme: "light", span: 2 }]
+    : [
+        { label: "Light", value: v.light, scheme: "light", span: 1 },
+        { label: "Dark", value: v.dark, scheme: "dark", span: 1 },
+      ];
+---
+
+<div class="d-note not-prose" role="note">
+  <svg class="s-icon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+    ><circle cx="8" cy="8" r="6.5"></circle><path d="M8 7.5v4M8 5v.01"></path></svg
+  >
+  <span>This list is built from the board’s own default theme each time the docs are published, so it always matches the version you install.</span>
+</div>
+{
+  themeVarGroups.map((group) => (
+    <section class="d-vars not-prose" aria-labelledby={group.id}>
+      <h2 id={group.id}>{group.name}</h2>
+      <div class="d-scroll">
+        <table class="d-table">
+          <thead>
+            <tr>
+              <th scope="col">Variable</th>
+              <th scope="col">Light</th>
+              <th scope="col">Dark</th>
+              <th scope="col">What it does</th>
+            </tr>
+          </thead>
+          <tbody>
+            {group.vars.map((v) => (
+              <tr>
+                <td>
+                  <code>{v.name}</code>
+                </td>
+                {cells(v).map((cell) => (
+                  <td colspan={cell.span > 1 ? cell.span : undefined} data-label={cell.label}>
+                    <span class="d-value" data-long={cell.value.length > 22 ? "" : undefined}>
+                      {isColour(v) && cell.value !== "inherit" ? (
+                        <span class="d-swatch" style={`--sw: var(${v.name}); color-scheme: ${cell.scheme}`} aria-hidden="true" />
+                      ) : null}
+                      {reference(cell.value) ? (
+                        <>
+                          <small>Same as</small> <code>{reference(cell.value)}</code>
+                        </>
+                      ) : (
+                        <code>{cell.value}</code>
+                      )}
+                    </span>
+                  </td>
+                ))}
+                <td>{v.description}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  ))
+}
