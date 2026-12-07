@@ -1,0 +1,11 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "ui": "stream",
+  "tasks": {
+    "dev": {
+      "cache": false,
+      "persistent": true,
+      "passThroughEnv": ["CHERAMI_CONFIG", "CHERAMI_ORIGIN", "SITE_ORIGIN", "APP_ORIGIN"]
+    }
+  }
+}

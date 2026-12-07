@@ -47,7 +47,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm check
-      - run: pnpm --filter cherami-site build
+      - run: pnpm --filter cherami-landing build
       - run: pnpm build:package
 
       - name: Compare the build with the tagged dist/

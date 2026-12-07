@@ -36,7 +36,7 @@ cpSync(built, new URL("assets/site/", dist), {
 const origins = readOrigins(process.env);
 const config = {
   $schema: "../../node_modules/wrangler/config-schema.json",
-  name: "cherami-site",
+  name: "cherami-site", // the deployed Worker's name, kept from before the app became apps/landing
   main: "../../worker/index.ts",
   compatibility_date: "2026-12-01",
   workers_dev: true,

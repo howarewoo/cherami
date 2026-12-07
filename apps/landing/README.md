@@ -1,16 +1,30 @@
 # Cher Ami site
 
-Cher Ami's landing page (`/`) and docs (`/docs/`): one Astro site, prerendered to static files and served by one Worker, `cherami-site`, following woostack's single-Worker topology. The docs use [Fumadocs with Astro](https://www.fumadocs.dev/docs/manual-installation/astro), with a static search index at `/docs/search-index.json`.
+Cher Ami's landing page (`/`) and docs (`/docs/`): one Astro site, prerendered to static files and served by one Worker, `cherami-site` (its name from before this app moved to `apps/landing`), following woostack's single-Worker topology. The docs use [Fumadocs with Astro](https://www.fumadocs.dev/docs/manual-installation/astro), with a static search index at `/docs/search-index.json`.
 
 ## Develop
 
-From the repository root, after `pnpm install`:
+From the repository root:
 
 ```sh
-pnpm --filter cherami-site dev       # Astro dev server, http://localhost:4321
-pnpm --filter cherami-site build     # astro build, then assemble the Worker in apps/site/dist
-pnpm --filter cherami-site preview   # build, then run the assembled Worker: http://site.localhost:8787
+pnpm install && pnpm dev
 ```
+
+`pnpm dev` starts this site with the board and the stand-in host, in one terminal with labelled output (see the root README):
+
+- http://localhost:4321: this site, the landing page and docs
+- http://localhost:5173: the board (`apps/app`)
+- http://localhost:5174: the stand-in host app to sign in with (`examples/demo-host`)
+
+To work on the site alone:
+
+```sh
+pnpm --filter cherami-landing dev       # Astro dev server, http://localhost:4321
+pnpm --filter cherami-landing build     # astro build, then assemble the Worker in apps/landing/dist
+pnpm --filter cherami-landing preview   # build, then run the assembled Worker: http://site.localhost:8787
+```
+
+The dev script passes `--ignore-lock`, which keeps `astro dev` in the foreground so Ctrl-C stops it. Without it, Astro 7 moves the server to the background when it detects an AI agent.
 
 The Worker answers only its configured hosts, so open the preview at `http://site.localhost:8787` (browsers resolve `*.localhost` to your machine), not `localhost:8787`. `pnpm check` at the root lints, formats, typechecks and tests the site with the rest of the workspace.
 
@@ -60,18 +74,18 @@ One-time setup in the Cloudflare dashboard:
 | Worker name                  | `cherami-site` (the `name` that `scripts/assemble.ts` writes)                                                                  |
 | Production branch            | `main`                                                                                                                         |
 | Root directory               | `/` (the repository root)                                                                                                      |
-| Build command                | `pnpm --filter cherami-site build` (Astro, then the assembly)                                                                  |
-| Deploy command               | `pnpm --filter cherami-site exec wrangler deploy --config dist/worker/wrangler.jsonc`                                          |
+| Build command                | `pnpm --filter cherami-landing build` (Astro, then the assembly)                                                               |
+| Deploy command               | `pnpm --filter cherami-landing exec wrangler deploy --config dist/worker/wrangler.jsonc`                                       |
 | Non-production branch builds | Off for now (see below)                                                                                                        |
 | Build variable               | `SITE_ORIGIN` = the root host's origin, for example `https://cherami-site.<account-subdomain>.workers.dev` (no trailing slash) |
 | Build variable (later)       | `APP_ORIGIN`, only once an app host exists                                                                                     |
-| Build watch paths (optional) | include `apps/site/*`, `packages/cherami/*`, `pnpm-lock.yaml`                                                                  |
+| Build watch paths (optional) | include `apps/landing/*`, `packages/cherami/*`, `pnpm-lock.yaml`                                                               |
 
-The build output is `apps/site/dist`: `dist/assets/` (site files) and `dist/worker/wrangler.jsonc` (the deploy config). No output setting is needed. The Worker has no bindings besides its assets: no D1 until there's an app host. pnpm's version comes from `packageManager` in the root `package.json`, and Node from the build image default (24). `SITE_ORIGIN` must match the hostname the Worker is reached on, or every request gets a 404.
+The build output is `apps/landing/dist`: `dist/assets/` (site files) and `dist/worker/wrangler.jsonc` (the deploy config). No output setting is needed. The Worker has no bindings besides its assets: no D1 until there's an app host. pnpm's version comes from `packageManager` in the root `package.json`, and Node from the build image default (24). `SITE_ORIGIN` must match the hostname the Worker is reached on, or every request gets a 404.
 
 Preview URLs are off in the generated config. Each preview gets its own hostname, which the Worker would reject as unknown. If previews are wanted later, they need their own origin config, as woostack's guide describes.
 
-Before connecting, check locally with `pnpm --filter cherami-site preview` and `pnpm --filter cherami-site exec wrangler deploy --config dist/worker/wrangler.jsonc --dry-run`.
+Before connecting, check locally with `pnpm --filter cherami-landing preview` and `pnpm --filter cherami-landing exec wrangler deploy --config dist/worker/wrangler.jsonc --dry-run`.
 
 ### Production hostnames (open)
 

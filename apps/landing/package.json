@@ -1,10 +1,10 @@
 {
-  "name": "cherami-site",
+  "name": "cherami-landing",
   "private": true,
   "description": "Cher Ami's landing page and docs: one prerendered Astro site served from Workers Static Assets.",
   "type": "module",
   "scripts": {
-    "dev": "astro dev",
+    "dev": "astro dev --ignore-lock",
     "build": "astro build && node scripts/assemble.ts",
     "preview": "pnpm build && wrangler dev --config dist/worker/wrangler.jsonc",
     "lint:css": "stylelint \"src/**/*.css\"",

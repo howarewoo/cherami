@@ -5,7 +5,7 @@
 //   POST /sign-in                mints a 2-minute ES256 token and redirects to return_to#token=…
 // It follows the host contract in the README: return_to must be on the board's origin, and its
 // cherami_state is signed into the token as the nonce claim.
-// Run it beside `pnpm dev` with `pnpm dev:host`. The key is new on every start.
+// Root `pnpm dev` runs it with the board; alone, `pnpm --filter cherami-demo-host dev`. The key is new on every start.
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";

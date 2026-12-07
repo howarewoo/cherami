@@ -100,7 +100,7 @@ function release(publish: boolean) {
   // The same checks as the release workflow, then the build.
   run("pnpm", "install", "--frozen-lockfile");
   run("pnpm", "check");
-  run("pnpm", "--filter", "cherami-site", "build");
+  run("pnpm", "--filter", "cherami-landing", "build");
   run("pnpm", "build:package");
   // Commit only what this build produced: nothing left over from an earlier build.
   const problems = distProblems(join(root, "dist"));

@@ -3,8 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "pnpm --filter cherami dev",
-    "dev:host": "pnpm --filter cherami-demo-host dev:host",
+    "dev": "turbo run dev",
     "build:package": "pnpm --filter ./packages/cherami build:package",
     "release": "node scripts/release.ts",
     "lint": "oxlint && pnpm -r lint:css",
@@ -17,6 +16,7 @@
   "devDependencies": {
     "oxfmt": "^0.81.0",
     "oxlint": "^1.96.0",
+    "turbo": "2.11.13",
     "typescript": "^5.9.3"
   },
   "engines": {

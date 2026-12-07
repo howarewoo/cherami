@@ -1,7 +1,7 @@
 import { defineConfig } from "cherami/config";
 
 // An example host: a fictional product, "Lantern", with its own theme, logo and wording.
-// `pnpm dev` and the tests build the board with this config. Point CHERAMI_CONFIG at your own.
+// The board app (apps/app) and the library tests build the board with this config. Point CHERAMI_CONFIG at your own.
 export default defineConfig({
   origin: "http://localhost:5173",
   name: "Lantern",
@@ -11,7 +11,7 @@ export default defineConfig({
   backLink: { label: "Back to Lantern", href: "http://localhost:5173/" },
   theme: "./theme.css",
   customCss: "./custom.css",
-  // Sign-in through the host app. `pnpm dev:host` runs a stand-in Lantern that signs anyone in.
+  // Sign-in through the host app. `pnpm dev` also runs a stand-in Lantern (dev-host.mjs) that signs anyone in.
   host: {
     jwksUrl: "http://localhost:5174/.well-known/jwks.json",
     issuer: "http://localhost:5174",

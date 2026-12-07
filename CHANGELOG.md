@@ -2,6 +2,13 @@
 
 All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://semver.org/); each release is a `vX.Y.Z` tag that hosts install with `pnpm add github:howarewoo/cherami#vX.Y.Z`. To release, rename `Unreleased` to the version and date (`## [0.1.0] - 2027-01-15`), merge that to main, and run `pnpm release` (see the README).
 
+## [Unreleased]
+
+### Changed
+
+- The repository layout: the landing page and docs moved from `apps/site` to `apps/landing` (package `cherami-landing`), and the board's dev server, local D1 database, seed and preview moved from `packages/cherami` to `apps/app` (package `cherami-app`). `packages/cherami` is now the library only. Releases and what hosts install are unchanged.
+- One root `pnpm dev` (Turborepo) starts the board on http://localhost:5173, the stand-in host on http://localhost:5174 and the landing page and docs on http://localhost:4321, with labelled output, and Ctrl-C stops all three. It creates and seeds the local database the first time, and after that only applies pending migrations. `pnpm dev:host` is gone; the stand-in host runs with `pnpm dev`, or alone with `pnpm --filter cherami-demo-host dev`. The local database now lives in `apps/app/.wrangler/`; to keep existing local data, move `packages/cherami/.wrangler/` there before the first run.
+
 ## [0.1.0] - 2026-12-07
 
 The first release.
