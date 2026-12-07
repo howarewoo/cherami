@@ -1,0 +1,81 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { PublicConfig } from "../config/types";
+import { Board } from "./components/Board";
+import { ChevronLeft } from "./components/icons";
+import { Link } from "./components/Link";
+import { NotFound, PostPage } from "./components/PostPage";
+import { ConfigContext } from "./config-context";
+import { boardHref, useRoute } from "./router";
+
+export function App({ config }: { config: PublicConfig }) {
+  const [route, navigate] = useRoute();
+  const [message, setMessage] = useState("");
+  const { labels } = config;
+
+  // The post page's back link returns to the board as it was left (sort and filter).
+  const [home, setHome] = useState("/");
+  const boardUrl = route.page === "board" ? boardHref(route.sort, route.status) : null;
+  if (boardUrl && boardUrl !== home) setHome(boardUrl);
+  const pageKey = route.page === "post" ? `post:${route.id}` : route.page;
+
+  // Moving between pages puts focus on the new page's heading; filter changes keep focus put.
+  const shownPage = useRef(pageKey);
+  useEffect(() => {
+    if (shownPage.current === pageKey) return;
+    shownPage.current = pageKey;
+    scrollTo(0, 0);
+    const focusHeading = () => document.querySelector<HTMLElement>("main h1")?.focus();
+    focusHeading();
+    const timer = setTimeout(focusHeading, 300);
+    return () => clearTimeout(timer);
+  }, [pageKey]);
+
+  const announce = useCallback((text: string) => setMessage(text), []);
+
+  return (
+    <ConfigContext.Provider value={config}>
+      <a data-ca="skip-link" href="#main">
+        {labels.skipToPosts}
+      </a>
+      <header data-ca="header">
+        <div className="ca-bar">
+          <Link data-ca="brand" href="/" navigate={navigate}>
+            {config.logo ? <Logo logo={config.logo} scheme={config.colorScheme} /> : null}
+            <span data-ca="brand-name">{config.name}</span>
+            {config.label ? <span data-ca="brand-label">{config.label}</span> : null}
+          </Link>
+          {config.backLink ? (
+            <a data-ca="back-link" href={config.backLink.href}>
+              <ChevronLeft />
+              {config.backLink.label}
+            </a>
+          ) : null}
+        </div>
+      </header>
+      <main id="main" data-ca="main" tabIndex={-1}>
+        {route.page === "board" ? (
+          <Board sort={route.sort} status={route.status} navigate={navigate} announce={announce} />
+        ) : route.page === "post" ? (
+          <PostPage id={route.id} backHref={home} navigate={navigate} />
+        ) : (
+          <NotFound backHref={home} navigate={navigate} />
+        )}
+      </main>
+      {config.poweredBy ? <footer data-ca="footer">{labels.poweredBy}</footer> : null}
+      <output className="ca-visually-hidden" aria-live="polite">
+        {message}
+      </output>
+    </ConfigContext.Provider>
+  );
+}
+
+function Logo({ logo, scheme }: { logo: NonNullable<PublicConfig["logo"]>; scheme: PublicConfig["colorScheme"] }) {
+  const src = scheme === "dark" && logo.srcDark ? logo.srcDark : logo.src;
+  if (!logo.srcDark || scheme !== "system") return <img data-ca="logo" src={src} alt={logo.alt} />;
+  return (
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcSet={logo.srcDark} />
+      <img data-ca="logo" src={logo.src} alt={logo.alt} />
+    </picture>
+  );
+}

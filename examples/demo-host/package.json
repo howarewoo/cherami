@@ -1,0 +1,8 @@
+{
+  "name": "cherami-demo-host",
+  "private": true,
+  "description": "Example host config with a non-default theme. Used by local development and tests.",
+  "dependencies": {
+    "cherami": "workspace:*"
+  }
+}

@@ -1,0 +1,129 @@
+import { env } from "cloudflare:test";
+import { exports } from "cloudflare:workers";
+import { beforeEach, describe, expect, it } from "vitest";
+import example from "../../../../examples/demo-host/cherami.config";
+import type { PostDetail, PostPage } from "../../src/worker/posts";
+
+// No fixed host: requests go to the example config's origin.
+const ORIGIN = example.origin ?? "";
+
+const DAY = 86_400_000;
+const T0 = Date.UTC(2026, 10, 1);
+
+async function seed() {
+  await env.DB.batch([
+    env.DB.prepare("DELETE FROM votes"),
+    env.DB.prepare("DELETE FROM posts"),
+    env.DB.prepare("DELETE FROM users"),
+    env.DB.prepare(
+      "INSERT INTO users (id, host_user_id, display_name) VALUES (1, 'h1', 'Maya R.'), (2, 'h2', 'Jonas P.'), (3, 'h3', 'Voter'), (4, 'h4', 'Voter')",
+    ),
+    env.DB.prepare(
+      `INSERT INTO posts (id, title, details, status, hidden, author_id, created_at, updated_at) VALUES
+        (1, 'Planned and popular', 'First paragraph.\n\nSecond paragraph.', 'planned', 0, 1, ?1, ?1),
+        (2, 'Newest open', 'Short.', 'open', 0, 2, ?2, ?2),
+        (3, 'Hidden spam', 'Spam.', 'open', 1, 2, ?3, ?3),
+        (4, 'Done a while ago', '', 'done', 0, 1, ?4, ?4)`,
+    ).bind(T0, T0 + 3 * DAY, T0 + 4 * DAY, T0 - DAY),
+    env.DB.prepare(
+      "INSERT INTO votes (post_id, user_id) VALUES (1, 1), (1, 2), (1, 3), (3, 1), (3, 2), (3, 3), (3, 4), (4, 4)",
+    ),
+  ]);
+}
+
+const get = (path: string) => exports.default.fetch(new Request(`${ORIGIN}${path}`));
+const json = async <T>(path: string) => {
+  const response = await get(path);
+  expect(response.status).toBe(200);
+  return (await response.json()) as T;
+};
+
+beforeEach(seed);
+
+describe("GET /api/posts", () => {
+  it("sorts by votes for Top and never includes hidden posts", async () => {
+    const page = await json<PostPage>("/api/posts?sort=top");
+    expect(page.posts.map((p) => p.id)).toEqual([1, 4, 2]);
+    expect(page.posts[0]).toMatchObject({
+      title: "Planned and popular",
+      excerpt: "First paragraph.",
+      status: "planned",
+      voteCount: 3,
+      author: { displayName: "Maya R." },
+    });
+    expect(page.counts).toEqual({ all: 3, open: 1, planned: 1, in_progress: 0, done: 1, declined: 0 });
+  });
+
+  it("sorts by creation time for New", async () => {
+    const page = await json<PostPage>("/api/posts?sort=new");
+    expect(page.posts.map((p) => p.id)).toEqual([2, 1, 4]);
+  });
+
+  it("filters by status, still without hidden posts", async () => {
+    const page = await json<PostPage>("/api/posts?status=open");
+    expect(page.posts.map((p) => p.id)).toEqual([2]);
+    expect(page.counts.all).toBe(3);
+  });
+
+  it("keeps the vote count in step with the votes table", async () => {
+    await env.DB.prepare("DELETE FROM votes WHERE post_id = 1 AND user_id = 1").run();
+    const page = await json<PostPage>("/api/posts?sort=top");
+    expect(page.posts.find((p) => p.id === 1)?.voteCount).toBe(2);
+  });
+
+  it("pages with a cursor", async () => {
+    const statements = Array.from({ length: 55 }, (_, i) =>
+      env.DB.prepare(
+        "INSERT INTO posts (title, status, author_id, created_at, updated_at) VALUES (?, 'open', 1, ?, ?)",
+      ).bind(`Filler ${i}`, T0 + i, T0 + i),
+    );
+    await env.DB.batch(statements);
+    const first = await json<PostPage>("/api/posts?sort=new");
+    expect(first.posts).toHaveLength(50);
+    expect(first.nextCursor).toBeTruthy();
+    const second = await json<PostPage>(`/api/posts?sort=new&cursor=${encodeURIComponent(first.nextCursor ?? "")}`);
+    expect(second.posts).toHaveLength(8);
+    expect(second.nextCursor).toBeNull();
+    const ids = [...first.posts, ...second.posts].map((p) => p.id);
+    expect(new Set(ids).size).toBe(58);
+    expect(ids).not.toContain(3);
+  });
+
+  it("rejects unknown sorts, statuses and cursors", async () => {
+    expect((await get("/api/posts?sort=hot")).status).toBe(400);
+    expect((await get("/api/posts?status=archived")).status).toBe(400);
+    expect((await get("/api/posts?cursor=nope")).status).toBe(400);
+  });
+});
+
+describe("GET /api/posts/:id", () => {
+  it("returns a visible post with its details", async () => {
+    const { post } = await json<{ post: PostDetail }>("/api/posts/1");
+    expect(post).toMatchObject({ id: 1, details: "First paragraph.\n\nSecond paragraph.", voteCount: 3 });
+    expect(post.createdAt).toBe(new Date(T0).toISOString());
+  });
+
+  it("returns 404 for hidden, missing and malformed ids", async () => {
+    expect((await get("/api/posts/3")).status).toBe(404);
+    expect((await get("/api/posts/999")).status).toBe(404);
+    expect((await get("/api/posts/abc")).status).toBe(404);
+  });
+});
+
+describe("schema", () => {
+  it("allows one vote per user per post", async () => {
+    await expect(env.DB.prepare("INSERT INTO votes (post_id, user_id) VALUES (1, 1)").run()).rejects.toThrow(/UNIQUE/);
+  });
+
+  it("rejects an unknown status", async () => {
+    await expect(
+      env.DB.prepare("INSERT INTO posts (title, status, author_id) VALUES ('x', 'archived', 1)").run(),
+    ).rejects.toThrow(/CHECK/);
+  });
+});
+
+describe("app shell", () => {
+  it("is not served by the API router", async () => {
+    expect((await get("/api/nope")).status).toBe(404);
+  });
+});
