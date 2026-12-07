@@ -19,7 +19,7 @@ The full walkthrough, with a check after each step, is the docs' [Quick start](a
 
 2. Add `src/worker.ts` (`export default createWorker(config)` from `cherami`), a `wrangler.jsonc` that runs `cherami build` and points the D1 `migrations_dir` at `node_modules/cherami/dist/migrations`, and `cherami.config.ts` with `origin`, your brand, `theme` and `host` ([Configure a board](#configure-a-board)).
 3. Apply the migrations and run it: `pnpm exec wrangler d1 migrations apply DB --local`, then `pnpm exec wrangler dev`.
-4. In the host's server, publish a signing key and add the sign-in route with `cherami/host` (`publicJwks`, `jwksResponse` and `handoffRedirect`; see [Sign in through the host app](#sign-in-through-the-host-app)). Publish the key without `key_ops`, or the board can't verify with it.
+4. In the host's server, publish a signing key and add the sign-in route with `cherami/host` (`publicJwks`, `jwksResponse` and `handoffRedirect`; see [Sign in through the host app](#sign-in-through-the-host-app)).
 5. To deploy, `wrangler d1 create`, add a Custom Domain route matching `origin`, apply the migrations with `--remote`, and `wrangler deploy`.
 
 To upgrade, install the new tag, apply the migrations again (`--remote`), then deploy. See [CHANGELOG.md](CHANGELOG.md) for what changed.

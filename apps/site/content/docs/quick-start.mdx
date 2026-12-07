@@ -158,12 +158,9 @@ Open a second terminal in `apps/feedback`. Create a signing key pair and save th
 ```sh
 node --input-type=module -e '
 const { privateKey } = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
-const { key_ops, ext, ...jwk } = await crypto.subtle.exportKey("jwk", privateKey);
-console.log(JSON.stringify(jwk));
+console.log(JSON.stringify(await crypto.subtle.exportKey("jwk", privateKey)));
 ' > .signing-key.json
 ```
-
-The script leaves out `key_ops`, because a published key marked for signing only can't be used to check a signature.
 
 Create `dev-host.mjs`, a stand-in for Lantern's server. It treats everyone as signed in as Maya R.:
 

@@ -77,30 +77,51 @@ describe("cherami/host", () => {
     await expect(verify(token)).resolves.toMatchObject({ state: STATE });
   });
 
-  it("publishes only public key members", async () => {
-    const jwks = await publicJwks([{ key: await exportJWK(privateKey), kid: "k", alg: "ES256" }]);
-    expect(jwks.keys[0]).not.toHaveProperty("d");
-    expect(jwks.keys[0]).toMatchObject({ kid: "k", alg: "ES256", use: "sig", kty: "EC" });
-    expect(jwksResponse(jwks).headers.get("cache-control")).toBe("public, max-age=600");
+  // Only the public members for the key's type are published. WebCrypto's JWK export also marks a
+  // private key `key_ops: ["sign"]` and `ext: true`; published as is, the board couldn't verify with it.
+  it.each([
+    ["EC", "ES256", ["crv", "x", "y"]],
+    ["RSA", "RS256", ["n", "e"]],
+    ["OKP", "EdDSA", ["crv", "x"]],
+  ])("publishes only the public members of an %s key, and the board verifies with it", async (_, alg, members) => {
+    const pair = await generateKeyPair(alg, { extractable: true });
+    const webCryptoJwk = (await crypto.subtle.exportKey("jwk", pair.privateKey)) as JWK;
+    expect(webCryptoJwk).toMatchObject({ d: expect.any(String), key_ops: ["sign"], ext: true });
+    const signer = { privateKey: pair.privateKey, kid: "k1", alg };
+    for (const source of [webCryptoJwk, pair.privateKey, pair.publicKey]) {
+      const jwks = await publicJwks([{ key: source, kid: signer.kid, alg }]);
+      expect(Object.keys(jwks.keys[0]!).sort()).toEqual(["kty", ...members, "kid", "alg", "use"].sort());
+      await clearJwksCache(HOST.jwksUrl);
+      vi.mocked(globalThis.fetch).mockImplementation(async () => jwksResponse(jwks));
+      const token = await mintHandoffToken({
+        boardOrigin: ORIGIN,
+        issuer: HOST.issuer!,
+        user,
+        state: STATE,
+        key: signer,
+      });
+      const handoff = verifyHandoff(token, { origin: ORIGIN, host: { ...HOST, algorithms: [alg] } });
+      await expect(handoff).resolves.toMatchObject({ state: STATE });
+    }
+    // The input isn't changed.
+    expect(webCryptoJwk).toMatchObject({ d: expect.any(String), key_ops: ["sign"], ext: true });
   });
 
-  // WebCrypto's JWK export marks the private key `key_ops: ["sign"]` and `ext: true`. Published
-  // as is, the board couldn't import the key to verify, so sign-in would fail.
-  it.each([
-    [
-      "a private JWK with key_ops and ext",
-      async () => ({ ...(await exportJWK(privateKey)), key_ops: ["sign"], ext: true }),
-    ],
-    ["a CryptoKey exported by WebCrypto", async () => (await crypto.subtle.exportKey("jwk", privateKey)) as JWK],
-    ["a CryptoKey", async () => privateKey],
-  ])("publishes %s as a key the board verifies with", async (_, source) => {
-    const jwks = await publicJwks([{ key: await source(), kid: key.kid, alg: key.alg }]);
-    expect(jwks.keys[0]).not.toHaveProperty("d");
-    expect(jwks.keys[0]).not.toHaveProperty("key_ops");
-    expect(jwks.keys[0]).not.toHaveProperty("ext");
-    vi.mocked(globalThis.fetch).mockImplementation(async () => jwksResponse(jwks));
-    const token = await mintHandoffToken({ boardOrigin: ORIGIN, issuer: HOST.issuer!, user, state: STATE, key });
-    await expect(verify(token)).resolves.toMatchObject({ state: STATE });
+  it("refuses to publish other key types and shared-secret algorithms", async () => {
+    const mlDsa = { kty: "AKP", alg: "ML-DSA-44", pub: "cHVi", priv: "cHJpdg" };
+    await expect(publicJwks([{ key: mlDsa, kid: "k", alg: "ES256" }])).rejects.toThrow(
+      "cherami/host: AKP keys can't be published; use an RSA, EC or OKP key",
+    );
+    await expect(publicJwks([{ key: { kty: "oct", k: "c2VjcmV0" }, kid: "k", alg: "ES256" }])).rejects.toThrow(
+      /oct keys/,
+    );
+    await expect(publicJwks([{ key: { kty: "XYZ", x: "eA" }, kid: "k", alg: "ES256" }])).rejects.toThrow(/XYZ keys/);
+    await expect(publicJwks([{ key: privateKey, kid: "k", alg: "HS256" }])).rejects.toThrow(/HS256/);
+  });
+
+  it("serves the key set for 10 minutes by default", async () => {
+    const jwks = await publicJwks([{ key: privateKey, kid: "k", alg: "ES256" }]);
+    expect(jwksResponse(jwks).headers.get("cache-control")).toBe("public, max-age=600");
   });
 
   describe("checkReturnTo", () => {

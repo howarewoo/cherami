@@ -19,4 +19,4 @@ The first release.
 
 ### Fixed
 
-- `publicJwks` now drops `key_ops` and `ext` from published keys. A private key exported with WebCrypto carries `key_ops: ["sign"]`, so the board refused to verify with it and sign-in failed.
+- `publicJwks` now publishes only the public members of RSA, EC and OKP keys and refuses any other key type, such as ML-DSA (`AKP`), whose private `priv` member it used to publish. It also drops `key_ops` and `ext`: a private key exported with WebCrypto carries `key_ops: ["sign"]`, so the board refused to verify with it and sign-in failed. Hosts no longer need to remove `key_ops` themselves.
