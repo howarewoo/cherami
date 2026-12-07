@@ -28,7 +28,7 @@ The page follows the visitor's system setting by default (`color-scheme: light d
 
 ## Fonts
 
-Set font stacks through `--ca-font-body`, `--ca-font-heading`, `--ca-font-title`, `--ca-font-numeric` and `--ca-font-brand`. A theme can load its own faces with `@font-face` using absolute URLs. Bundling font files from a host's config directory arrives with packaging (#4).
+Set font stacks through `--ca-font-body`, `--ca-font-heading`, `--ca-font-title`, `--ca-font-numeric`, `--ca-font-brand` and `--ca-font-code`. A theme can load its own faces with `@font-face` using absolute URLs. Bundling font files from a host's config directory arrives with packaging (#4).
 
 ## Properties
 
@@ -85,6 +85,7 @@ Set font stacks through `--ca-font-body`, `--ca-font-heading`, `--ca-font-title`
 | `--ca-font-numeric`           | `var(--ca-font-body)`                                      | Vote counts and filter counts (key figures)                             |
 | `--ca-font-title`             | `var(--ca-font-heading)`                                   | Post titles in the list and on the post page                            |
 | `--ca-font-brand`             | `var(--ca-font-body)`                                      | Product name in the header                                              |
+| `--ca-font-code`              | `ui-monospace, "SF Mono", Menlo, Consolas, monospace`      | Code and commands, such as install lines in the docs                    |
 | `--ca-font-weight-regular`    | `400`                                                      | Regular weight                                                          |
 | `--ca-font-weight-medium`     | `500`                                                      | Medium weight: filter labels, badges                                    |
 | `--ca-font-weight-strong`     | `600`                                                      | Strong weight: headings, vote counts                                    |

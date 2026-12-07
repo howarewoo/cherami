@@ -1,0 +1,415 @@
+/*
+  The site's own look: the landing page, the 404 page and the header and footer. Token-only, like
+  the board: every colour, font, size, radius, space and duration is a --ca-* variable from the
+  package's default theme, or a site alias computed from them with unitless multipliers.
+  Stylelint rejects raw values (stylelint.config.mjs).
+*/
+:root {
+  /* Site aliases. The contract has no display size or wide layout, so the site derives its own. */
+  --site-display: calc(var(--ca-font-size-2xl) * 1.75);
+  --site-display-phone: calc(var(--ca-font-size-2xl) * 1.2);
+  --site-section: var(--ca-font-size-2xl);
+  --site-wide: calc(var(--ca-content-width) * 14 / 9);
+  --site-gutter: var(--ca-space-5);
+  --site-band: calc(var(--ca-space-12) * 2);
+}
+:root.light {
+  color-scheme: light;
+}
+:root.dark {
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  overflow-x: clip;
+}
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--ca-color-canvas);
+  color: var(--ca-color-text);
+  font-family: var(--ca-font-body);
+  font-size: var(--ca-font-size-md);
+  line-height: var(--ca-line-height-body);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+}
+::selection {
+  background: var(--ca-color-selection);
+  color: var(--ca-color-selection-text);
+}
+a {
+  color: var(--ca-color-link);
+  text-underline-offset: var(--ca-link-underline-offset);
+}
+:focus-visible {
+  outline: var(--ca-focus-ring-width) solid var(--ca-focus-ring-color);
+  outline-offset: var(--ca-focus-ring-offset);
+}
+h1,
+h2,
+h3 {
+  margin: 0;
+  font-family: var(--ca-font-heading);
+  font-weight: var(--ca-font-weight-strong);
+  line-height: var(--ca-line-height-tight);
+  letter-spacing: var(--ca-letter-spacing-heading);
+  text-wrap: balance;
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+p {
+  margin: 0;
+  text-wrap: pretty;
+}
+code {
+  font-family: var(--ca-font-code);
+  font-size: var(--ca-font-size-sm);
+}
+svg {
+  flex: none;
+}
+.s-visually-hidden {
+  position: absolute;
+  width: var(--ca-border-width);
+  height: var(--ca-border-width);
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.s-skip {
+  position: absolute;
+  inset-inline-start: var(--ca-space-2);
+  inset-block-start: var(--ca-space-2);
+  z-index: 3;
+  padding: var(--ca-space-2) var(--ca-space-3);
+  border-radius: var(--ca-radius-sm);
+  background: var(--ca-color-surface);
+  transform: translateY(-200%);
+}
+.s-skip:focus-visible {
+  transform: none;
+}
+
+/* Header */
+.s-header {
+  border-block-end: var(--ca-border-width) solid var(--ca-color-border);
+  background: var(--ca-color-canvas);
+}
+.s-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ca-space-4);
+  max-width: var(--site-wide);
+  min-height: var(--ca-size-header);
+  margin-inline: auto;
+  padding-inline: var(--site-gutter);
+}
+.s-wordmark {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ca-space-2);
+  min-height: var(--ca-size-target);
+  color: var(--ca-color-text);
+  font-weight: var(--ca-font-weight-strong);
+  text-decoration: none;
+}
+.s-wordmark svg {
+  width: var(--ca-size-logo);
+  height: var(--ca-size-logo);
+}
+.s-wordmark small {
+  color: var(--ca-color-text-muted);
+  font-size: var(--ca-font-size-sm);
+  font-weight: var(--ca-font-weight-regular);
+}
+.s-nav {
+  display: flex;
+  align-items: center;
+  gap: var(--ca-space-1);
+}
+.s-nav a,
+.s-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--ca-space-2);
+  min-width: var(--ca-size-target);
+  min-height: var(--ca-size-target);
+  padding-inline: var(--ca-space-3);
+  border: 0;
+  border-radius: var(--ca-radius-md);
+  background: transparent;
+  color: var(--ca-color-text-muted);
+  font: inherit;
+  font-size: var(--ca-font-size-sm);
+  text-decoration: none;
+  cursor: pointer;
+}
+.s-icon-button {
+  padding-inline: 0;
+}
+.s-nav a:hover,
+.s-icon-button:hover {
+  background: var(--ca-color-surface-hover);
+  color: var(--ca-color-text);
+}
+.s-icon {
+  width: var(--ca-size-icon);
+  height: var(--ca-size-icon);
+}
+/* The scheme button shows the current scheme: a sun in light, a moon in dark. */
+.s-moon,
+:root.dark .s-sun {
+  display: none;
+}
+:root.dark .s-moon {
+  display: block;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not(.light) .s-sun {
+    display: none;
+  }
+  :root:not(.light) .s-moon {
+    display: block;
+  }
+}
+
+/* Buttons and links */
+.s-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--ca-space-2) var(--ca-space-5);
+}
+.s-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--ca-space-2);
+  min-height: var(--ca-size-target);
+  padding-inline: var(--ca-space-5);
+  border-radius: var(--ca-radius-md);
+  background: var(--ca-color-text);
+  color: var(--ca-color-canvas);
+  font-size: var(--ca-font-size-md);
+  font-weight: var(--ca-font-weight-medium);
+  text-decoration: none;
+}
+.s-button:hover {
+  background: var(--ca-color-text-muted);
+}
+.s-button:active {
+  transform: translateY(var(--ca-border-width));
+}
+.s-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--ca-size-target);
+  color: var(--ca-color-text);
+  font-weight: var(--ca-font-weight-medium);
+}
+.s-link:hover {
+  color: var(--ca-color-text-muted);
+}
+
+/* Landing page: the board sits right under the headline, at full width */
+.s-main {
+  display: block;
+}
+.s-main:focus {
+  outline: none;
+}
+.s-wrap {
+  width: 100%;
+  max-width: var(--site-wide);
+  margin-inline: auto;
+  padding-inline: var(--site-gutter);
+}
+.s-hero {
+  display: grid;
+  gap: var(--ca-space-5);
+  padding-block: var(--ca-space-12) var(--ca-space-8);
+}
+.s-hero h1 {
+  max-width: 16ch;
+  font-size: var(--site-display-phone);
+}
+.s-lead {
+  max-width: 44ch;
+  color: var(--ca-color-text-muted);
+  font-size: var(--ca-font-size-lg);
+}
+.s-section {
+  display: grid;
+  gap: var(--ca-space-6);
+  padding-block: var(--site-band) 0;
+}
+.s-section h2 {
+  font-size: var(--site-section);
+}
+.s-section-intro {
+  max-width: 62ch;
+  color: var(--ca-color-text-muted);
+}
+
+/* What your project gets: three plain columns under one rule, never cards */
+.s-points {
+  display: grid;
+  gap: var(--ca-space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.s-points li {
+  display: grid;
+  gap: var(--ca-space-2);
+  padding-block-start: var(--ca-space-4);
+  border-block-start: var(--ca-border-width) solid var(--ca-color-border);
+}
+.s-points h3 {
+  font-size: var(--ca-font-size-lg);
+}
+.s-points p {
+  max-width: 36ch;
+  color: var(--ca-color-text-muted);
+}
+
+/* Install line */
+.s-install {
+  display: grid;
+  gap: var(--ca-space-4);
+  justify-items: start;
+}
+.s-code {
+  display: flex;
+  align-items: center;
+  gap: var(--ca-space-3);
+  max-width: 100%;
+  padding: var(--ca-space-3) var(--ca-space-4);
+  overflow-x: auto;
+  border: var(--ca-border-width) solid var(--ca-color-border);
+  border-radius: var(--ca-radius-md);
+  background: var(--ca-color-surface);
+  white-space: nowrap;
+}
+.s-code span {
+  color: var(--ca-color-text-muted);
+  user-select: none;
+}
+
+/* The "your colours" demo frame and switch */
+.s-demo {
+  display: grid;
+  gap: var(--ca-space-3);
+}
+.s-demo-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ca-space-3);
+}
+.s-demo-caption {
+  color: var(--ca-color-text-muted);
+  font-size: var(--ca-font-size-sm);
+}
+.s-switch {
+  display: inline-grid;
+  grid-template-columns: repeat(4, auto);
+  max-width: 100%;
+  padding: var(--ca-space-1);
+  border: var(--ca-border-width) solid var(--ca-control-border);
+  border-radius: var(--ca-radius-md);
+  background: var(--ca-color-surface);
+}
+.s-switch button {
+  min-height: calc(var(--ca-size-target) - var(--ca-space-2) - var(--ca-border-width) * 2);
+  padding-inline: var(--ca-space-4);
+  border: var(--ca-border-width) solid transparent;
+  border-radius: var(--ca-radius-sm);
+  background: transparent;
+  color: var(--ca-color-text-muted);
+  font: inherit;
+  font-size: var(--ca-font-size-sm);
+  cursor: pointer;
+}
+.s-switch button:hover {
+  color: var(--ca-color-text);
+}
+.s-switch button[aria-pressed="true"] {
+  border-color: var(--ca-control-border);
+  background: var(--ca-color-surface-muted);
+  color: var(--ca-color-text);
+  font-weight: var(--ca-font-weight-medium);
+}
+
+/* 404 */
+.s-not-found {
+  display: grid;
+  gap: var(--ca-space-5);
+  justify-items: start;
+  padding-block: var(--site-band);
+}
+.s-not-found h1 {
+  font-size: var(--site-section);
+}
+
+/* Footer */
+.s-footer {
+  margin-block-start: var(--site-band);
+  border-block-start: var(--ca-border-width) solid var(--ca-color-border);
+}
+.s-footer .s-wrap {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ca-space-2) var(--ca-space-6);
+  padding-block: var(--ca-space-6);
+  color: var(--ca-color-text-muted);
+  font-size: var(--ca-font-size-sm);
+}
+.s-footer nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ca-space-1) var(--ca-space-5);
+}
+.s-footer a {
+  color: inherit;
+}
+.s-footer a:hover {
+  color: var(--ca-color-text);
+}
+
+@media (max-width: 23.99em) {
+  :root {
+    --site-gutter: var(--ca-space-4);
+  }
+  .s-switch {
+    display: grid;
+    width: 100%;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 39.99em) {
+  .s-nav .s-hide-phone {
+    display: none;
+  }
+}
+@media (min-width: 40em) {
+  :root {
+    --site-gutter: var(--ca-space-8);
+  }
+  .s-hero h1 {
+    font-size: var(--site-display);
+  }
+  .s-points {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}

@@ -1,0 +1,40 @@
+/* Invented demo brand: Fernway, a plant-care app. Warm paper, a serif for headings, one leaf green, small corners, roomy spacing.
+   Fonts: Lora and Source Sans 3 (SIL OFL 1.1), loaded from @fontsource by the demo. */
+
+:root {
+  --ca-color-canvas: light-dark(#f4f1ea, #171a16);
+  --ca-color-surface: light-dark(#fbfaf6, #1e221d);
+  --ca-color-surface-muted: light-dark(#ebe7dc, #262b25);
+  --ca-color-surface-hover: light-dark(#f0ece3, #2a2f28);
+  --ca-color-text: light-dark(#24261f, #e6e8df);
+  --ca-color-text-muted: light-dark(#5f6257, #a5aa9c);
+  --ca-color-border: light-dark(#dcd8cc, #313730);
+  --ca-color-border-strong: light-dark(#b7b2a3, #4d554b);
+  --ca-color-accent: light-dark(#3d6b47, #93c39c);
+  --ca-color-accent-contrast: light-dark(#fbfaf6, #171a16);
+  --ca-color-accent-soft: light-dark(#e2ebdf, #243226);
+  --ca-color-selection: light-dark(#d4e3d3, #34483a);
+
+  --ca-color-status-progress: light-dark(#7d5414, #e2bd7c);
+  --ca-color-status-progress-surface: light-dark(#f3e8d3, #342b1c);
+  --ca-color-status-done: var(--ca-color-accent);
+  --ca-color-status-done-surface: var(--ca-color-accent-soft);
+
+  --ca-font-body: "Source Sans 3", system-ui, sans-serif;
+  --ca-font-heading: "Lora", Georgia, serif;
+  --ca-font-title: "Lora", Georgia, serif;
+  --ca-font-brand: "Lora", Georgia, serif;
+  --ca-font-size-md: 1.0625rem;
+  --ca-font-size-2xl: 2rem;
+  --ca-letter-spacing-heading: 0;
+
+  --ca-radius-sm: 3px;
+  --ca-radius-md: 4px;
+  --ca-radius-lg: 6px;
+  --ca-badge-radius: 3px;
+  --ca-filter-radius: 4px;
+
+  --ca-space-unit: 5px;
+  --ca-content-width: 760px;
+  --ca-shadow-sm: none;
+}

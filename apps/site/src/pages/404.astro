@@ -1,0 +1,19 @@
+---
+import "cherami/theme.css";
+import "../styles/site.css";
+import Chrome from "../components/Chrome.astro";
+import Base from "../layouts/Base.astro";
+---
+
+<Base title="Page not found: Cher Ami" description="This page isn’t here.">
+  <Chrome>
+    <section class="s-wrap s-not-found" aria-labelledby="nf-h">
+      <h1 id="nf-h">This page isn’t here</h1>
+      <p class="s-lead">The link may be wrong, or the page may have moved.</p>
+      <div class="s-actions">
+        <a class="s-button" href="/">Go to the home page</a>
+        <a class="s-link" href="/docs/">Open the docs</a>
+      </div>
+    </section>
+  </Chrome>
+</Base>

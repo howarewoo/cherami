@@ -1,0 +1,56 @@
+---
+import { ClientRouter } from "astro:transitions";
+import { INDEXABLE, SITE_NAME } from "../lib/site";
+
+interface Props {
+  title: string;
+  description?: string | undefined;
+  /** Docs pages: Astro's client router keeps the docs island between pages. */
+  docs?: boolean;
+}
+
+const { title, description, docs = false } = Astro.props;
+const canonical = new URL(Astro.url.pathname, Astro.site);
+const image = new URL("/og.png", Astro.site);
+---
+
+<!doctype html>
+<html lang="en" transition:animate="none">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    {INDEXABLE ? null : <meta name="robots" content="noindex" />}
+    <title>{title}</title>
+    {description ? <meta name="description" content={description} /> : null}
+    <link rel="canonical" href={canonical} />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content={SITE_NAME} />
+    <meta property="og:title" content={title} />
+    {description ? <meta property="og:description" content={description} /> : null}
+    <meta property="og:url" content={canonical} />
+    <meta property="og:image" content={image} />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta name="twitter:card" content="summary_large_image" />
+    {
+      docs ? (
+        <ClientRouter />
+      ) : (
+        <script is:inline>
+          // The light or dark choice, shared with the docs (next-themes' "theme" key).
+          try {
+            const theme = localStorage.getItem("theme");
+            if (theme === "light" || theme === "dark") {
+              document.documentElement.classList.add(theme);
+              document.documentElement.style.colorScheme = theme;
+            }
+          } catch {}
+        </script>
+      )
+    }
+  </head>
+  <body>
+    <slot />
+  </body>
+</html>

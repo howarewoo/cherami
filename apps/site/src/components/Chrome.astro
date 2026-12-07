@@ -1,0 +1,57 @@
+---
+import { REPO_URL } from "../lib/site";
+import { Wordmark } from "./wordmark";
+---
+
+<a class="s-skip" href="#main">Skip to content</a>
+<header class="s-header">
+  <div class="s-bar">
+    <a href="/" class="s-home"><Wordmark /></a>
+    <nav class="s-nav" aria-label="Site">
+      <a href="/docs/">Docs</a>
+      <a class="s-hide-phone" href={REPO_URL}>Source</a>
+      <button type="button" class="s-icon-button" data-scheme-toggle aria-label="Switch to dark mode">
+        <svg class="s-icon s-sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+          ><circle cx="8" cy="8" r="3"></circle><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1"></path></svg
+        >
+        <svg class="s-icon s-moon" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+          ><path d="M13.5 9.5A5.5 5.5 0 0 1 6.5 2.5a5.5 5.5 0 1 0 7 7Z"></path></svg
+        >
+      </button>
+    </nav>
+  </div>
+</header>
+<main class="s-main" id="main" tabindex="-1">
+  <slot />
+</main>
+<footer class="s-footer">
+  <div class="s-wrap">
+    <span>Cher Ami is open source, under the MIT licence.</span>
+    <nav aria-label="Footer">
+      <a href="/docs/">Docs</a>
+      <a href={REPO_URL}>Source</a>
+      <a href={`${REPO_URL}/releases`}>Releases</a>
+    </nav>
+  </div>
+</footer>
+
+<script>
+  // Light or dark: the button switches to the other scheme and remembers it under the same key
+  // the docs use, so the choice carries between them.
+  const root = document.documentElement;
+  const button = document.querySelector<HTMLButtonElement>("[data-scheme-toggle]");
+  const isDark = () =>
+    root.classList.contains("dark") || (!root.classList.contains("light") && matchMedia("(prefers-color-scheme: dark)").matches);
+  const label = () => button?.setAttribute("aria-label", `Switch to ${isDark() ? "light" : "dark"} mode`);
+  label();
+  button?.addEventListener("click", () => {
+    const next = isDark() ? "light" : "dark";
+    root.classList.remove("light", "dark");
+    root.classList.add(next);
+    root.style.colorScheme = next;
+    try {
+      localStorage.setItem("theme", next);
+    } catch {}
+    label();
+  });
+</script>

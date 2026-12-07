@@ -1,0 +1,50 @@
+/* Invented demo brand: Sumwise, a budgeting app. Cool greys, one ink blue, crisp corners, compact spacing, underline tabs,
+   outline badges and monospace figures. Fonts: the system UI face and the system monospace face only. */
+:root {
+  --ca-color-canvas: light-dark(#f5f7fa, #0e1217);
+  --ca-color-surface: light-dark(#ffffff, #151a21);
+  --ca-color-surface-muted: light-dark(#eef1f5, #1c232c);
+  --ca-color-surface-hover: light-dark(#f2f5f8, #202832);
+  --ca-color-text: light-dark(#121820, #e4e9f0);
+  --ca-color-text-muted: light-dark(#536072, #95a1b2);
+  --ca-color-border: light-dark(#e1e6ed, #252e39);
+  --ca-color-border-strong: light-dark(#bcc5d1, #3a4656);
+  --ca-color-accent: light-dark(#2b4fb3, #8fa9f0);
+  --ca-color-accent-contrast: light-dark(#ffffff, #0e1217);
+  --ca-color-accent-soft: light-dark(#e8edfa, #1d2740);
+  --ca-color-selection: light-dark(#d5def5, #2a3a63);
+
+  --ca-color-status-text: var(--ca-color-text);
+  --ca-color-status-surface: transparent;
+  --ca-color-status-border: var(--ca-color-border-strong);
+  --ca-color-status-progress-border: var(--ca-color-accent);
+  --ca-color-status-done: light-dark(#1f6b45, #86cfa5);
+  --ca-color-status-done-border: light-dark(#1f6b45, #86cfa5);
+  --ca-color-status-done-surface: transparent;
+
+  --ca-font-numeric: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --ca-font-weight-heading: 700;
+  --ca-font-weight-strong: 650;
+  --ca-font-size-md: 0.9375rem;
+  --ca-font-size-2xl: 1.5rem;
+  --ca-letter-spacing-heading: -0.02em;
+
+  --ca-radius-sm: 2px;
+  --ca-radius-md: 4px;
+  --ca-radius-lg: 6px;
+  --ca-badge-radius: 2px;
+
+  --ca-space-unit: 3.5px;
+  --ca-size-control: 32px;
+  --ca-size-vote: 48px;
+  --ca-size-header: 48px;
+  --ca-shadow-sm: none;
+
+  /* Underline tabs instead of pills */
+  --ca-filter-radius: 0;
+  --ca-filter-rule: var(--ca-color-border);
+  --ca-filter-current-surface: transparent;
+  --ca-filter-current-text: var(--ca-color-text);
+  --ca-filter-current-indicator: inset 0 -2px 0 var(--ca-color-accent);
+  --ca-filter-current-weight: var(--ca-font-weight-strong);
+}

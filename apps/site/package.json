@@ -1,0 +1,40 @@
+{
+  "name": "cherami-site",
+  "private": true,
+  "description": "Cher Ami's landing page and docs: one prerendered Astro site served from Workers Static Assets.",
+  "type": "module",
+  "scripts": {
+    "dev": "astro dev",
+    "build": "astro build && node scripts/assemble.ts",
+    "preview": "pnpm build && wrangler dev --config dist/worker/wrangler.jsonc",
+    "lint:css": "stylelint \"src/**/*.css\"",
+    "typecheck": "astro sync && tsc -p tsconfig.json",
+    "test": "node --test test/*.test.ts"
+  },
+  "dependencies": {
+    "@astrojs/react": "7.1.9",
+    "@base-ui/react": "1.9.0",
+    "@fontsource/lora": "5.3.1",
+    "@fontsource/source-sans-3": "5.3.2",
+    "@fumadocs/astro": "0.3.2",
+    "astro": "7.4.14",
+    "cherami": "workspace:*",
+    "fumadocs-core": "16.19.11",
+    "fumadocs-ui": "npm:@fumadocs/base-ui@16.19.11",
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@tailwindcss/vite": "4.3.5",
+    "@types/mdx": "2.0.14",
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "stylelint": "18.2.0",
+    "stylelint-declaration-strict-value": "1.13.0",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vite": "8.4.1",
+    "wrangler": "4.171.0"
+  }
+}

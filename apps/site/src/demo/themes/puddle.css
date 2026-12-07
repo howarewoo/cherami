@@ -1,0 +1,38 @@
+/* Invented demo brand: Puddle, a reading app for kids. Warm cream, soft raspberry, pastel statuses, big round corners,
+   roomy spacing and a rounded face. Fonts: the system rounded face (SF Pro Rounded on Apple), else the system UI face. */
+:root {
+  --ca-color-canvas: light-dark(#fbf6f1, #1c1720);
+  --ca-color-surface: light-dark(#fffdfb, #241e29);
+  --ca-color-surface-muted: light-dark(#f6ede4, #2d2633);
+  --ca-color-surface-hover: light-dark(#f8f1ea, #322a38);
+  --ca-color-text: light-dark(#2b2233, #f1eaf3);
+  --ca-color-text-muted: light-dark(#6b6075, #b3a7b8);
+  --ca-color-border: light-dark(#efe3d8, #3a3141);
+  --ca-color-border-strong: light-dark(#d9c6b5, #574a60);
+  --ca-color-accent: light-dark(#b23c5f, #f19ab2);
+  --ca-color-accent-contrast: light-dark(#ffffff, #1c1720);
+  --ca-color-accent-soft: light-dark(#fbe6ec, #3d2530);
+  --ca-color-selection: light-dark(#f7d3dd, #4d2c3a);
+
+  --ca-color-status-planned: light-dark(#5e4a96, #c9b8f0);
+  --ca-color-status-planned-surface: light-dark(#eee8fb, #2e2843);
+  --ca-color-status-progress: light-dark(#80530b, #f0c77e);
+  --ca-color-status-progress-surface: light-dark(#fcefd6, #3b2f1b);
+  --ca-color-status-done: light-dark(#23694a, #93d8b4);
+  --ca-color-status-done-surface: light-dark(#e1f4ea, #1f3a2d);
+
+  --ca-font-body: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+  --ca-font-weight-heading: 700;
+  --ca-font-weight-strong: 700;
+  --ca-font-size-2xl: 1.875rem;
+  --ca-letter-spacing-heading: 0;
+
+  --ca-radius-sm: 10px;
+  --ca-radius-md: 14px;
+  --ca-radius-lg: 20px;
+
+  --ca-space-unit: 4.5px;
+  --ca-size-vote: 60px;
+  --ca-shadow-sm: 0 2px 8px light-dark(rgb(90 50 40 / 8%), rgb(0 0 0 / 35%));
+  --ca-focus-ring-width: 3px;
+}
