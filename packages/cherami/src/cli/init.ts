@@ -45,7 +45,17 @@ export function signInDefaults(appUrl: string) {
   };
 }
 
-/** Every file init writes, by path, with its contents. */
+/** The files init writes. */
+export const INIT_PATHS = [
+  "src/worker.ts",
+  "wrangler.jsonc",
+  ".gitignore",
+  "cherami.config.ts",
+  "theme.css",
+  "logo.svg",
+];
+
+/** Every file init writes, by path (INIT_PATHS), with its contents. */
 export function initFiles(answers: InitAnswers): Record<string, string> {
   const worker = workerName(answers.name);
   const host = answers.signIn
@@ -243,7 +253,8 @@ function validate(answers: InitAnswers): InitAnswers {
   url("--app-url", answers.appUrl);
   if (answers.signIn) {
     url("--jwks-url", answers.signIn.jwksUrl);
-    url("--issuer", answers.signIn.issuer);
+    // Any string can be the issuer (JWT's StringOrURI), as in host.issuer.
+    if (!answers.signIn.issuer.trim()) throw new Error("cherami init: --issuer can't be empty");
     url("--sign-in-url", answers.signIn.signInUrl.replace("{returnTo}", "x"));
     if (!answers.signIn.signInUrl.includes("{returnTo}")) {
       throw new Error("cherami init: --sign-in-url must contain {returnTo}, where the board puts its return URL");
@@ -262,10 +273,8 @@ export async function init(options: InitOptions) {
     );
   }
   const pkg = JSON.parse(readFileSync(packagePath, "utf8")) as { type?: string; scripts?: Record<string, string> };
-  const answers = await collectAnswers(options);
-  const files = initFiles(answers);
-
-  const clashes = Object.keys(files).filter((path) => existsSync(join(cwd, path)));
+  // The paths are fixed, so check them before asking anything.
+  const clashes = INIT_PATHS.filter((path) => existsSync(join(cwd, path)));
   for (const [name, command] of Object.entries(INIT_SCRIPTS)) {
     const current = pkg.scripts?.[name];
     if (current !== undefined && current !== command) clashes.push(`package.json "scripts.${name}"`);
@@ -276,6 +285,8 @@ export async function init(options: InitOptions) {
       `cherami init: these already exist, so nothing was written:\n  ${clashes.join("\n  ")}\nMove them aside, or run again with --force to replace them.`,
     );
   }
+  const answers = await collectAnswers(options);
+  const files = initFiles(answers);
 
   for (const [path, text] of Object.entries(files)) {
     mkdirSync(dirname(join(cwd, path)), { recursive: true });

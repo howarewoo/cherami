@@ -33,7 +33,7 @@ const USAGE = `Usage:
         --app-url <url>          your app's address, for the back link and sign-in
         --sign-in, --no-sign-in  whether people sign in through your app (default yes)
         --jwks-url <url>         host.jwksUrl (default <app-url>/.well-known/jwks.json)
-        --issuer <url>           host.issuer (default <app-url>)
+        --issuer <issuer>        host.issuer, any string (default <app-url>)
         --sign-in-url <url>      host.signInUrl (default <app-url>/feedback/sign-in?return_to={returnTo})
         --admin <id>             a host user ID that may moderate; repeat it or separate with commas
         --yes, -y                take the defaults and ask nothing

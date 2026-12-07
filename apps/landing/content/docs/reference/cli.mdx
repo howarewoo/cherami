@@ -34,7 +34,7 @@ pnpm exec cherami init --name Lantern --origin https://feedback.lantern.example 
 | `--app-url <url>`           | Your app's address: the back link, and the start of the sign-in addresses.                   | none                                              |
 | `--sign-in`, `--no-sign-in` | Whether people sign in through your app to post and vote. Without it the board is read-only. | `--sign-in`                                       |
 | `--jwks-url <url>`          | `host.jwksUrl`, where your app publishes its public keys.                                    | `<app-url>/.well-known/jwks.json`                 |
-| `--issuer <url>`            | `host.issuer`, the issuer your app signs into its tokens.                                    | `<app-url>`                                       |
+| `--issuer <issuer>`         | `host.issuer`, the issuer your app signs into its tokens. Any string, usually a URL.         | `<app-url>`                                       |
 | `--sign-in-url <url>`       | `host.signInUrl`, your app's sign-in route, with `{returnTo}`.                               | `<app-url>/feedback/sign-in?return_to={returnTo}` |
 | `--admin <id>`              | A host user ID that may moderate the board. Repeat it, or separate IDs with commas.          | none                                              |
 | `--yes`, `-y`               | Take the default for every answer you didn't pass, and ask nothing.                          |                                                   |

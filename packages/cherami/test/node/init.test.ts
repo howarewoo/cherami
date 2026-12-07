@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildBoard } from "../../src/cli/build";
-import { INIT_SCRIPTS, init, initFiles, type InitOptions } from "../../src/cli/init";
+import { INIT_PATHS, INIT_SCRIPTS, init, initFiles, type InitOptions } from "../../src/cli/init";
 
 let dir: string;
 let logs: string[];
@@ -36,14 +36,7 @@ function docBlocks(page: string) {
 describe("cherami init", () => {
   it("writes the Quick start's files from flags alone, with sign-in", async () => {
     const { files } = await run({ given: lantern });
-    expect(files).toEqual([
-      "src/worker.ts",
-      "wrangler.jsonc",
-      ".gitignore",
-      "cherami.config.ts",
-      "theme.css",
-      "logo.svg",
-    ]);
+    expect(files).toEqual(INIT_PATHS);
     const config = read("cherami.config.ts");
     expect(config).toContain(`origin: "http://localhost:8787",`);
     expect(config).toContain(`jwksUrl: "http://localhost:8788/.well-known/jwks.json",`);
@@ -142,6 +135,13 @@ describe("cherami init", () => {
     expect(existsSync(join(dir, "cherami.config.ts"))).toBe(false);
     expect(JSON.parse(read("package.json")).scripts.dev).toBe("vite");
 
+    // Interactively, it stops before the first question.
+    const asked: string[] = [];
+    await expect(run({ given: {}, yes: false, ask: async (question) => (asked.push(question), "x") })).rejects.toThrow(
+      "these already exist",
+    );
+    expect(asked).toEqual([]);
+
     await run({ given: lantern, force: true });
     expect(read("theme.css")).toContain("--ca-color-accent");
     expect(JSON.parse(read("package.json")).scripts.dev).toBe(INIT_SCRIPTS.dev);
@@ -162,6 +162,12 @@ describe("cherami init", () => {
       "must contain {returnTo}",
     );
     expect(existsSync(join(dir, "wrangler.jsonc"))).toBe(false);
+  });
+
+  it("takes any non-empty issuer, as host.issuer does", async () => {
+    await expect(run({ given: { ...lantern, issuer: " " } })).rejects.toThrow("--issuer can't be empty");
+    await run({ given: { ...lantern, issuer: "lantern" } });
+    expect(read("cherami.config.ts")).toContain(`issuer: "lantern",`);
   });
 
   it("asks for each answer not given, offering the defaults", async () => {
