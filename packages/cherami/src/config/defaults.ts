@@ -6,6 +6,7 @@ export const DEFAULT_LABELS: Labels = {
   allStatuses: "All",
   statusFilter: "Status",
   sortTop: "Top",
+  sortTrending: "Trending",
   sortNew: "New",
   sortLabel: "Sort posts",
   votes: { one: "vote", other: "votes" },

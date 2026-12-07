@@ -62,6 +62,12 @@ export interface Database {
 }
 
 export interface PostQuery {
+  /**
+   * `top`: most votes first. `new`: newest first. `trending`: most votes cast in the
+   * `TRENDING_WINDOW` (7 days) up to `now`, then more votes in all, then the newer post, then the
+   * higher id. A trending cursor pins the window: later pages count the same votes as the first
+   * page, whatever `now` they're given, so paging never skips or repeats a post as time passes.
+   */
   sort: Sort;
   status: Status | null;
   cursor: string | null;
@@ -78,7 +84,12 @@ export interface PostQuery {
    * pass at most `QUERY_MAX` (200) characters. Counts are never narrowed by it.
    */
   query?: string | null;
+  /** The current time (Unix epoch ms). Trending's first page counts votes in the 7 days up to it. */
+  now: number;
 }
+
+/** How far back Trending counts votes: 7 days, in milliseconds. */
+export const TRENDING_WINDOW = 7 * 24 * 60 * 60 * 1000;
 
 export interface SessionRecord {
   userId: number;

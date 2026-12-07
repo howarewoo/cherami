@@ -90,8 +90,40 @@ describe("GET /api/posts", () => {
     expect(ids).not.toContain(3);
   });
 
+  it("ranks Trending by votes in the last 7 days, with status filters and cursors", async () => {
+    // Post 1's three votes are 8 days old; post 4's one vote is from an hour ago.
+    const now = Date.now();
+    await env.DB.batch([
+      env.DB.prepare("UPDATE votes SET created_at = ? WHERE post_id = 1").bind(now - 8 * DAY),
+      env.DB.prepare("UPDATE votes SET created_at = ? WHERE post_id = 4").bind(now - DAY / 24),
+    ]);
+    expect((await json<PostPage>("/api/posts?sort=trending")).posts.map((p) => p.id)).toEqual([4, 1, 2]);
+    expect((await json<PostPage>("/api/posts?sort=top")).posts.map((p) => p.id)).toEqual([1, 4, 2]);
+    expect((await json<PostPage>("/api/posts?sort=trending&status=planned")).posts.map((p) => p.id)).toEqual([1]);
+    expect((await json<PostPage>("/api/posts?sort=trending&status=open")).posts.map((p) => p.id)).toEqual([2]);
+
+    await env.DB.batch(
+      Array.from({ length: 55 }, (_, i) =>
+        env.DB.prepare(
+          "INSERT INTO posts (title, status, author_id, created_at, updated_at) VALUES (?, 'open', 1, ?, ?)",
+        ).bind(`Filler ${i}`, T0 + i, T0 + i),
+      ),
+    );
+    const first = await json<PostPage>("/api/posts?sort=trending");
+    expect(first.posts[0]?.id).toBe(4);
+    const second = await json<PostPage>(
+      `/api/posts?sort=trending&cursor=${encodeURIComponent(first.nextCursor ?? "")}`,
+    );
+    const ids = [...first.posts, ...second.posts].map((p) => p.id);
+    expect(ids).toHaveLength(58);
+    expect(new Set(ids).size).toBe(58);
+    expect(second.nextCursor).toBeNull();
+  });
+
   it("rejects unknown sorts, statuses and cursors", async () => {
-    expect((await get("/api/posts?sort=hot")).status).toBe(400);
+    const unknown = await get("/api/posts?sort=hot");
+    expect(unknown.status).toBe(400);
+    expect(await unknown.json()).toEqual({ error: "sort must be top, trending or new" });
     expect((await get("/api/posts?status=archived")).status).toBe(400);
     expect((await get("/api/posts?cursor=nope")).status).toBe(400);
   });

@@ -171,7 +171,7 @@ export function createApp(adapters: Adapters = {}, boardConfig?: BoardConfig) {
     const status = c.req.query("status") ?? "all";
     const cursorParam = c.req.query("cursor");
     const hidden = c.req.query("hidden");
-    if (!isSort(sort)) return c.json({ error: "sort must be top or new" }, 400);
+    if (!isSort(sort)) return c.json({ error: "sort must be top, trending or new" }, 400);
     if (status !== "all" && !isStatus(status)) return c.json({ error: "unknown status" }, 400);
     if (hidden !== undefined && hidden !== "true") return c.json({ error: "hidden must be true" }, 400);
     if (hidden) {
@@ -187,6 +187,7 @@ export function createApp(adapters: Adapters = {}, boardConfig?: BoardConfig) {
         viewerId: viewerId(c.get("viewer")),
         hidden: Boolean(hidden),
         moderation: can(c.get("viewer"), "admin"),
+        now: Date.now(),
       });
       return c.json(page, 200, noStore);
     } catch (error) {

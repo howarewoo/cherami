@@ -6,7 +6,7 @@ export type { Adapters, Env } from "./worker/board";
 export { InvalidHandoff, SignInUnavailable } from "./worker/auth";
 export type { AuthAdapter, Handoff, VerifiedUser } from "./worker/auth";
 export { jwtAuth } from "./worker/handoff";
-export { InvalidCursor } from "./worker/database";
+export { InvalidCursor, TRENDING_WINDOW } from "./worker/database";
 export type { Database, PostQuery, SessionRecord } from "./worker/database";
 export { d1Database } from "./worker/d1";
 export type { ModerationChange, ModerationEvent, PostDetail, PostInput, PostPage, PostSummary } from "./worker/posts";

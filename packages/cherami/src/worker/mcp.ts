@@ -55,9 +55,14 @@ export function boardMcpServer(board: Board, origin: string): McpServer {
     {
       title: "List posts",
       description:
-        "One page of the board's posts, most votes first (top) or newest first (new), optionally one status or matching words. Each post has an excerpt of its details; get_post returns them in full. Pass nextCursor back as cursor for the next page.",
+        "One page of the board's posts: most votes first (top), most votes in the last 7 days (trending) or newest first (new), optionally one status or matching words. Each post has an excerpt of its details; get_post returns them in full. Pass nextCursor back as cursor for the next page.",
       inputSchema: {
-        sort: z.enum(SORTS).default("top").describe("top: most votes first. new: newest first."),
+        sort: z
+          .enum(SORTS)
+          .default("top")
+          .describe(
+            "top: most votes first. trending: most votes cast in the last 7 days first, then most votes in all. new: newest first.",
+          ),
         status: z
           .enum(["all", ...STATUSES])
           .default("all")
@@ -81,6 +86,7 @@ export function boardMcpServer(board: Board, origin: string): McpServer {
           query: query ?? null,
           cursor: cursor ?? null,
           limit: PAGE_SIZE,
+          now: Date.now(),
         });
         return result({ posts: page.posts.map(shape), nextCursor: page.nextCursor });
       } catch (error) {
@@ -114,7 +120,14 @@ export function boardMcpServer(board: Board, origin: string): McpServer {
       annotations,
     },
     async () => {
-      const { counts } = await db.listPosts({ ...read, sort: "top", status: null, cursor: null, limit: 1 });
+      const { counts } = await db.listPosts({
+        ...read,
+        sort: "top",
+        status: null,
+        cursor: null,
+        limit: 1,
+        now: Date.now(),
+      });
       return result({
         name: config.name,
         origin,

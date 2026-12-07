@@ -2,7 +2,8 @@
 export const STATUSES = ["open", "planned", "in_progress", "done", "declined"] as const;
 export type Status = (typeof STATUSES)[number];
 
-export const SORTS = ["top", "new"] as const;
+/** Top: most votes. Trending: most votes in the last 7 days. New: newest first. */
+export const SORTS = ["top", "trending", "new"] as const;
 export type Sort = (typeof SORTS)[number];
 
 /** Every visible string on the board. Any subset can be overridden in the brand config. */
@@ -13,6 +14,7 @@ export interface Labels {
   allStatuses: string;
   statusFilter: string;
   sortTop: string;
+  sortTrending: string;
   sortNew: string;
   sortLabel: string;
   votes: { one: string; other: string };

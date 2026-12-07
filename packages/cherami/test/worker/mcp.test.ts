@@ -112,6 +112,10 @@ beforeEach(async () => {
       env.DB.prepare("INSERT INTO votes (post_id, user_id) SELECT ?, id FROM users WHERE id <= ?").bind(i + 1, i % 4),
     ),
   );
+  // Some votes are this week's and some older, so Trending differs from Top.
+  await env.DB.prepare("UPDATE votes SET created_at = ? WHERE (post_id + user_id) % 3 = 0")
+    .bind(Date.now() - 30 * 86_400_000)
+    .run();
   const signIn = await fetchApp(`${ORIGIN}/api/session`, {
     method: "POST",
     headers: { origin: ORIGIN, "content-type": "application/json" },
@@ -126,6 +130,16 @@ afterEach(async () => {
 });
 
 describe("/mcp", () => {
+  it("explains each sort in list_posts, Trending included", async () => {
+    const { tools } = await (await connect()).listTools();
+    const list = tools.find((tool) => tool.name === "list_posts");
+    expect(list?.description).toContain("trending");
+    const properties = list?.inputSchema.properties as Record<string, { enum?: string[]; description?: string }>;
+    const sort = properties.sort;
+    expect(sort?.enum).toEqual(["top", "trending", "new"]);
+    expect(sort?.description).toMatch(/trending: most votes cast in the last 7 days/);
+  });
+
   it("lists exactly the three read-only tools to a client with no credentials", async () => {
     const client = await connect();
     const { tools } = await client.listTools();
@@ -144,6 +158,11 @@ describe("/mcp", () => {
         expect(ids.some((id) => (id - 1) % 6 === 0)).toBe(false);
       }
     }
+    // The seed's older votes make Trending a different order from Top.
+    const top = (await listAll(client, { sort: "top" })).posts.map((p) => p.id);
+    const trending = (await listAll(client, { sort: "trending" })).posts.map((p) => p.id);
+    expect(trending).not.toEqual(top);
+    expect(trending.toSorted()).toEqual(top.toSorted());
   });
 
   it("pages through the whole list with the cursor, without repeats", async () => {
