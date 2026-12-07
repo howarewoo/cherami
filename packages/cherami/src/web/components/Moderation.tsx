@@ -1,5 +1,5 @@
 import { Menu } from "@base-ui/react/menu";
-import { useCallback } from "react";
+import { useCallback, type MouseEvent } from "react";
 import { STATUSES, type Labels, type Status } from "../../config/types";
 import { ApiError, moderate, type ModerationChange, type PostDetail, type PostSummary } from "../api";
 import { useAuth } from "../auth";
@@ -79,6 +79,12 @@ export function PostMenu(props: {
   onStatus: (status: Status) => void;
   onEdit: () => void;
   onHidden: (hidden: boolean) => void;
+  /**
+   * On the board, the record is the menu's last item and opens the post page (where the full
+   * record shows), so keyboard and screen-reader users reach it like any other item. The post
+   * page shows the record itself, so its menu leaves it out.
+   */
+  openPost?: { href: string; navigate: (href: string) => void };
 }) {
   const { labels } = useConfig();
   const { post } = props;
@@ -121,11 +127,34 @@ export function PostMenu(props: {
               {post.hidden ? <Eye /> : <EyeOff />}
               {post.hidden ? labels.unhidePost : labels.hidePost}
             </Menu.Item>
-            <Menu.Separator className="ca-menu-separator" />
-            <ModerationRecord post={post} />
+            {props.openPost ? (
+              <>
+                <Menu.Separator className="ca-menu-separator" />
+                <RecordItem post={post} {...props.openPost} />
+              </>
+            ) : null}
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>
     </Menu.Root>
+  );
+}
+
+/** The record as a menu item that opens the post page; a plain click stays in the app. */
+function RecordItem(props: { post: ModeratedPost; href: string; navigate: (href: string) => void }) {
+  const { labels } = useConfig();
+  return (
+    <Menu.LinkItem
+      href={props.href}
+      data-ca="moderation-record"
+      closeOnClick
+      onClick={(event: MouseEvent<HTMLAnchorElement>) => {
+        if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        props.navigate(props.href);
+      }}
+    >
+      {recordText(labels, props.post)}
+    </Menu.LinkItem>
   );
 }

@@ -437,6 +437,7 @@ export function Board({ sort, status: requested, navigate, announce }: BoardProp
                           onStatus={(next) => void changeStatus(post, next)}
                           onEdit={() => void edit(post)}
                           onHidden={(hidden) => void setHidden(post, hidden)}
+                          openPost={{ href: `/posts/${post.id}`, navigate }}
                         />
                       </span>
                     ) : null}

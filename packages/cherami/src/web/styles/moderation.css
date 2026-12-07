@@ -84,8 +84,18 @@
     font-size: var(--ca-font-size-xs);
     font-weight: var(--ca-font-weight-medium);
   }
+  /* The record as the menu's last item: it opens the post page. */
   [data-ca="admin-menu"] [data-ca="moderation-record"] {
+    display: block;
     padding: var(--ca-space-2) var(--ca-space-3) var(--ca-space-1);
+    border-radius: var(--ca-radius-sm);
+    text-decoration: none;
+    cursor: pointer;
+    outline: none;
+  }
+  [data-ca="admin-menu"] [data-ca="moderation-record"][data-highlighted] {
+    background: var(--ca-color-accent-soft);
+    color: var(--ca-color-accent);
   }
 
   /* Who changed the status or visibility, and when. Admins only. */

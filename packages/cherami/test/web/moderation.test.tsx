@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { publicConfig, resolveConfig } from "../../src/config/resolve";
@@ -153,13 +153,21 @@ describe("the admin's More menu", () => {
     renderApp();
     const menu = await openMenu("Export as CSV");
     expect(within(menu).getByRole("menuitemradio", { name: "Planned" }).getAttribute("aria-checked")).toBe("true");
-    expect(within(menu).getByText("Planned since it was posted.")).toBeTruthy();
+    // The record is a menu item, so arrow keys and screen readers reach it.
+    expect(within(menu).getByRole("menuitem", { name: "Planned since it was posted." })).toBeTruthy();
     await userEvent.click(within(menu).getByRole("menuitemradio", { name: "Shipped" }));
     await vi.waitFor(() => expect(within(row("Export as CSV")).getByText("Shipped")).toBeTruthy());
     expect(server.patches).toEqual([{ id: 1, body: { status: "done" } }]);
 
     const again = await openMenu("Export as CSV");
-    expect(within(again).getByText(/Set to Shipped by Ada Admin on/)).toBeTruthy();
+    const record = within(again).getByRole("menuitem", { name: /Set to Shipped by Ada Admin on/ });
+    // It opens the post page, where the full record shows.
+    await userEvent.click(record);
+    expect(await screen.findByRole("heading", { level: 1, name: "Export as CSV" })).toBeTruthy();
+    expect(location.pathname).toBe("/posts/1");
+    expect(screen.getByText(/Set to Shipped by Ada Admin on/)).toBeTruthy();
+    const pageMenu = await openMenu("Export as CSV");
+    expect(within(pageMenu).queryByRole("menuitem", { name: /Set to/ })).toBeNull();
   });
 
   it("takes a post out of a status filter it no longer matches", async () => {
@@ -184,6 +192,31 @@ describe("the admin's More menu", () => {
     await vi.waitFor(() => expect(titles()).toEqual(["Sync with Health", "Export as CSV", "Widget for today"]));
     expect((await hiddenLink()).textContent).toBe("Hidden1");
     expect(server.patches.map((p) => p.body)).toEqual([{ hidden: true }, { hidden: false }]);
+  });
+
+  it("keeps the Undo toast while it has focus or the pointer, then lets it go", async () => {
+    renderApp();
+    const menu = await openMenu("Sync with Health");
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "Hide from the board" }));
+    const undo = await screen.findByRole("button", { name: "Undo" });
+    vi.useFakeTimers();
+    try {
+      act(() => undo.focus());
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(screen.getByRole("button", { name: "Undo" })).toBe(undo);
+      // Leaving restarts its time.
+      act(() => undo.blur());
+      act(() => vi.advanceTimersByTime(5_000));
+      expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+      act(() => undo.parentElement?.dispatchEvent(new MouseEvent("mouseover", { bubbles: true })));
+      act(() => vi.advanceTimersByTime(10_000));
+      expect(screen.getByRole("button", { name: "Undo" })).toBeTruthy();
+      act(() => undo.parentElement?.dispatchEvent(new MouseEvent("mouseout", { bubbles: true })));
+      act(() => vi.advanceTimersByTime(6_100));
+      expect(screen.queryByRole("button", { name: "Undo" })).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("lists hidden posts under Hidden with a badge and a read-only count, and unhides them", async () => {

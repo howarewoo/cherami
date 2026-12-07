@@ -146,15 +146,19 @@ export function AuthProvider(props: {
   const promptOpener = useRef<HTMLElement | null>(null);
   const started = useRef(false);
 
-  const toast = useCallback(
-    (text: string, action?: ToastAction) => setToast({ text, id: Date.now(), action: action ?? null }),
-    [],
-  );
+  // A toast waits while the pointer is over it or focus is inside it (so Undo can be reached),
+  // then gets its full time again once both have left.
+  const [toastHeld, setToastHeld] = useState({ hover: false, focus: false });
+  const toast = useCallback((text: string, action?: ToastAction) => {
+    setToast({ text, id: Date.now(), action: action ?? null });
+    setToastHeld({ hover: false, focus: false });
+  }, []);
+  const held = toastHeld.hover || toastHeld.focus;
   useEffect(() => {
-    if (!toastState) return;
+    if (!toastState || held) return;
     const timer = setTimeout(() => setToast(null), toastState.action ? 6000 : 4000);
     return () => clearTimeout(timer);
-  }, [toastState]);
+  }, [toastState, held]);
 
   const finishHandoff = useCallback(
     (outcome: HandoffOutcome, attempt: Handoff) => {
@@ -278,7 +282,15 @@ export function AuthProvider(props: {
       />
       <output data-ca="toast">
         {toastState ? (
-          <div key={toastState.id}>
+          <div
+            key={toastState.id}
+            onMouseEnter={() => setToastHeld((h) => ({ ...h, hover: true }))}
+            onMouseLeave={() => setToastHeld((h) => ({ ...h, hover: false }))}
+            onFocus={() => setToastHeld((h) => ({ ...h, focus: true }))}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setToastHeld((h) => ({ ...h, focus: false }));
+            }}
+          >
             {toastState.text}
             {toastState.action ? (
               <button
