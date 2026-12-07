@@ -1,0 +1,73 @@
+---
+title: Install and upgrade
+description: Install a Cher Ami release tag, including while the repository is private, and move a board to a newer version.
+---
+
+Cher Ami has no npm package. Each release is a git tag, such as `v1.2.3`, that you install straight from GitHub. The [releases reference](/docs/reference/releases/) explains what a tag holds and what counts as a breaking change.
+
+## Install a release
+
+In the board's folder, install the tag:
+
+```sh
+pnpm add github:howarewoo/cherami#v0.1.0
+```
+
+pnpm records the tag and its commit in your lockfile, so every install gets the same files. The package runs no install scripts, so pnpm 10 doesn't ask you to approve it.
+
+Install the same tag in your app's server too if it uses `cherami/host`.
+
+### While the repository is private
+
+`howarewoo/cherami` is private for now, so only GitHub accounts with access can install it. pnpm fetches it with git over HTTPS, using the credentials git already has for GitHub.
+
+If the install fails with an authentication error or a 404:
+
+1. Check that your GitHub account can open the repository in a browser.
+2. Let git use your GitHub CLI sign-in:
+
+   ```sh
+   gh auth login
+   gh auth setup-git
+   ```
+
+3. Run the install again.
+
+Any machine that installs the board, such as a CI runner or a build service, needs the same access, for example a token with read access to the repository in its git credentials.
+
+## Upgrade to a new version
+
+1. Read the new version's section in the [changelog](https://github.com/howarewoo/cherami/blob/main/CHANGELOG.md). It says what changed and anything you need to update.
+2. Install the new tag:
+
+   ```sh
+   pnpm add github:howarewoo/cherami#vX.Y.Z   # the new tag
+   ```
+
+3. Apply any new database migrations locally, and try the board:
+
+   ```sh
+   pnpm exec wrangler d1 migrations apply DB --local
+   pnpm exec wrangler dev
+   ```
+
+4. Apply them to the deployed database, then deploy:
+
+   ```sh
+   pnpm exec wrangler d1 migrations apply DB --remote
+   pnpm exec wrangler deploy
+   ```
+
+Always apply the migrations before you deploy. The new Worker expects the new tables, and a migration that's already applied is skipped, so running the command is safe even when a release adds none.
+
+Keep your app's `cherami/host` on the same tag as the board.
+
+**Check:** `pnpm exec wrangler d1 migrations list DB --remote` reports no migrations left to apply, and the deployed board loads.
+
+## Migrations
+
+The board's database schema comes with the package, in `node_modules/cherami/dist/migrations`. The quick start's `wrangler.jsonc` points `migrations_dir` there, so Wrangler finds a new release's migrations by itself. Wrangler remembers which ones it applied in a table in the database.
+
+Migrations only move forward. To go back to an older version after a release added migrations, restore the database with [D1 Time Travel](https://developers.cloudflare.com/d1/reference/time-travel/) to before you applied them, then deploy the older tag.
+
+If you use your own database adapter, its migrations are yours to ship and apply. See [Write a database adapter](/docs/guides/database-adapter/#ship-its-migrations).

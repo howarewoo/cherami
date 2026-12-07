@@ -1,0 +1,125 @@
+// The docs must name every config field and every sign-in failure message the code has, with the
+// same wording. These tests read the package's source, so a new field or message fails until the
+// docs mention it. (Labels and theme variables are generated into the docs, so they need no check.)
+import assert from "node:assert/strict";
+import { readFileSync, readdirSync } from "node:fs";
+import { describe, it } from "node:test";
+import { DEFAULT_LABELS } from "../../../packages/cherami/src/config/defaults.ts";
+import { withCurrentVersion } from "../build/install-version.ts";
+
+const pkg = (path: string) => readFileSync(new URL(`../../../packages/cherami/src/${path}`, import.meta.url), "utf8");
+const docsDir = new URL("../content/docs/", import.meta.url);
+const doc = (path: string) => readFileSync(new URL(path, docsDir), "utf8");
+
+// Compare text, not markup: no code backticks, MDX's escaped braces as braces, straight apostrophes.
+const plain = (text: string) =>
+  text
+    .replace(/`/g, "")
+    .replace(/\\([{}])/g, "$1")
+    .replace(/’/g, "'");
+const allDocs = plain(
+  readdirSync(docsDir, { recursive: true, encoding: "utf8" })
+    .filter((file) => file.endsWith(".mdx"))
+    .map(doc)
+    .join("\n"),
+);
+
+/** The fields of an interface in config/types.ts, by name. */
+function fields(source: string, name: string) {
+  const body = new RegExp(`export interface ${name}[^{]*\\{([\\s\\S]*?)\\n\\}`).exec(source)?.[1];
+  assert.ok(body, `no interface ${name}`);
+  return [...body.matchAll(/^ {2}(\w+)\??:/gm)].map((m) => m[1]!);
+}
+
+/** The literal messages passed to `new <Error>(…)` in a source file. Template parts become null. */
+function thrown(source: string, errors = "\\w*Error|InvalidHandoff") {
+  return [...source.matchAll(new RegExp(`new (?:${errors})\\(\\s*(["\`])((?:\\\\.|(?!\\1)[^\\\\])*)\\1`, "g"))].map(
+    (m) => m[2]!.replace(/\\(.)/g, "$1"),
+  );
+}
+
+/** Whether the docs hold a message: every literal part of it, in order of length, with `${…}` as a gap. */
+function documented(message: string) {
+  const parts = plain(message)
+    .split(/\$\{[^}]*\}/)
+    .map((part) => part.trim())
+    .filter((part) => part.length > 3);
+  return parts.every((part) => allDocs.includes(part));
+}
+
+describe("docs coverage", () => {
+  it("lists every config field in the configuration reference", () => {
+    const types = pkg("config/types.ts");
+    const reference = plain(doc("reference/configuration.mdx"));
+    const names = [
+      ...fields(types, "CheramiConfig"),
+      ...fields(types, "HostConfig").map((f) => `host.${f}`),
+      ...fields(types, "BrandAsset").map((f) => `logo.${f}`),
+      "logo.alt",
+      "backLink.label",
+      "backLink.href",
+    ];
+    assert.ok(names.length > 20);
+    const missing = names.filter((name) => !new RegExp(`\\| ${name.replace(".", "\\.")}\\s+\\|`).test(reference));
+    assert.deepEqual(missing, [], "config fields without a row in reference/configuration.mdx");
+  });
+
+  it("quotes every sign-in and admin notice the board shows", () => {
+    const keys = [...pkg("web/components/SignInNotice.tsx").matchAll(/labels\.(\w+(?:Title|Body))/g)].map((m) => m[1]!);
+    assert.ok(keys.includes("signInAgainTitle") && keys.includes("signInUnavailableBody"));
+    const labels = DEFAULT_LABELS as unknown as Record<string, string>;
+    const missing = keys.filter((key) => !documented(labels[key]!));
+    assert.deepEqual(missing, [], "notices missing from the docs");
+  });
+
+  it("names every sign-in failure the Worker logs or throws", () => {
+    const logged = [...pkg("worker/app.ts").matchAll(/console\.(?:warn|error)\("(cherami: [^"]*)"/g)]
+      .map((m) => m[1]!)
+      .filter((message) => /handoff|sign-in/.test(message))
+      .flatMap((message) => message.split(/(?<=handoff token:) /));
+    const messages = [...logged, ...thrown(pkg("worker/handoff.ts"), "InvalidHandoff")];
+    assert.ok(messages.includes("cherami: sign-in unavailable") && messages.includes("already used"));
+    assert.deepEqual(
+      messages.filter((m) => !documented(m)),
+      [],
+      "sign-in failures missing from the docs",
+    );
+  });
+
+  it("names every error the config, cherami build and cherami/host throw", () => {
+    const messages = [
+      ...thrown(pkg("config/resolve.ts")),
+      ...thrown(pkg("cli/build.ts")),
+      ...thrown(pkg("cli/brand-assets.ts")),
+      ...thrown(pkg("host/index.ts")),
+    ];
+    assert.ok(messages.length >= 15);
+    assert.deepEqual(
+      messages.filter((m) => !documented(m)),
+      [],
+      "errors missing from the docs",
+    );
+  });
+
+  it("has the auth adapter guide require every check the built-in adapter makes", () => {
+    const handoff = pkg("worker/handoff.ts");
+    assert.match(handoff, /audience: origin/);
+    const claims = /requiredClaims: \[([^\]]*)\]/.exec(handoff)?.[1]?.match(/\w+/g) ?? ([] as string[]);
+    assert.ok(claims.includes("nonce"));
+    const guide = doc("guides/auth-adapter.mdx");
+    const missing = ["aud", ...claims].filter((claim) => !guide.includes(`\`${claim}\``));
+    assert.deepEqual(missing, [], "claims the auth adapter guide doesn't name");
+    // The rule must be in the prose, not only in a code sample's comment.
+    const prose = plain(guide.replace(/^```[^\n]*\n[\s\S]*?^```$/gm, ""));
+    assert.match(prose, /throw InvalidHandoff unless the audience is exactly this board's origin/);
+  });
+
+  it("writes install lines that the build sets to the package version", () => {
+    const { version } = JSON.parse(
+      readFileSync(new URL("../../../packages/cherami/package.json", import.meta.url), "utf8"),
+    );
+    const lines = allDocs.match(/github:howarewoo\/cherami#v\d+\.\d+\.\d+/g) ?? [];
+    assert.ok(lines.length >= 3);
+    assert.deepEqual([...new Set(lines.map(withCurrentVersion))], [`github:howarewoo/cherami#v${version}`]);
+  });
+});

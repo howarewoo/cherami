@@ -1,0 +1,121 @@
+---
+title: Configuration
+description: Every field in cherami.config.ts, with its type, default and effect.
+---
+
+import LabelsTable from "../../../src/components/LabelsTable.astro";
+
+A board's settings live in `cherami.config.ts`, beside its `wrangler.jsonc`. The file default-exports a `defineConfig` call:
+
+```ts title="cherami.config.ts"
+import { defineConfig } from "cherami/config";
+
+export default defineConfig({
+  origin: "https://feedback.lantern.example",
+  name: "Lantern",
+  label: "Feedback",
+  logo: { src: "./logo.svg", srcDark: "./logo-dark.svg", alt: "" },
+  favicon: "./favicon.svg",
+  backLink: { label: "Back to Lantern", href: "https://lantern.example" },
+  theme: "./theme.css",
+  customCss: "./custom.css",
+  files: ["./fonts/lantern-sans.woff2"],
+  colorScheme: "system",
+  poweredBy: true,
+  labels: { statuses: { done: "Shipped" } },
+  host: {
+    name: "Lantern",
+    jwksUrl: "https://lantern.example/.well-known/jwks.json",
+    issuer: "https://lantern.example",
+    algorithms: ["RS256", "ES256"],
+    signInUrl: "https://lantern.example/feedback/sign-in?return_to={returnTo}",
+    adminUserIds: ["user_123"],
+  },
+});
+```
+
+The config is read twice: by `cherami build`, which copies the brand files, and by `createWorker` when the Worker starts. Both check it, so a mistake fails the build before it reaches a deploy.
+
+Local paths are relative to `cherami.config.ts`. Each local file is served from `/brand/` under its own file name, so two brand files can't share a name. An absolute URL (`https://…`) or a `data:` URL is used as it is.
+
+## Board
+
+| Field         | Type                              | Default    | Effect                                                                                                                                                                                                   |
+| ------------- | --------------------------------- | ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `origin`      | `string`                          | none       | The board's public origin, such as `https://feedback.lantern.example`. Required with `host`: it's the sign-in token's audience and the only place sign-in returns to. Writes must come from this origin. |
+| `name`        | `string`                          | required   | The product name in the header and the page title. Also the app name in "Sign in with \{app\}" unless `host.name` is set.                                                                                |
+| `label`       | `string`                          | none       | A quiet label beside the name, such as "Feedback". Also starts the page title.                                                                                                                           |
+| `colorScheme` | `"system"`, `"light"` or `"dark"` | `"system"` | `"system"` follows the visitor's setting. `"light"` or `"dark"` forces one.                                                                                                                              |
+| `poweredBy`   | `boolean`                         | `true`     | Shows the "Feedback board by Cher Ami" credit in the footer.                                                                                                                                             |
+| `backLink`    | `{ label, href }`                 | none       | A link back to your app in the header.                                                                                                                                                                   |
+| `labels`      | object                            | `{}`       | Changes any text on the board. See [Labels](#labels).                                                                                                                                                    |
+
+`backLink` has two fields:
+
+| Field            | Type     | Effect                                    |
+| ---------------- | -------- | ----------------------------------------- |
+| `backLink.label` | `string` | The link text, such as "Back to Lantern". |
+| `backLink.href`  | `string` | Where it goes.                            |
+
+## Brand files
+
+| Field       | Type                      | Default | Effect                                                                                                                                    |
+| ----------- | ------------------------- | ------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `logo`      | `{ src, srcDark?, alt? }` | none    | The logo in the header.                                                                                                                   |
+| `favicon`   | `string`                  | none    | The page's icon.                                                                                                                          |
+| `theme`     | `string`                  | none    | Your `theme.css`, which sets any `--ca-*` variable. It always wins over the defaults. See [Write a theme](/docs/guides/theme/).           |
+| `customCss` | `string`                  | none    | CSS loaded last, for changes the theme variables don't cover. It can target the [page parts](/docs/reference/page-parts/).                |
+| `files`     | `string[]`                | `[]`    | Other local files to serve beside the theme, such as fonts. The theme loads them by file name, for example `url("./lantern-sans.woff2")`. |
+
+`logo` has three fields:
+
+| Field          | Type     | Default  | Effect                                                                                                         |
+| -------------- | -------- | -------- | -------------------------------------------------------------------------------------------------------------- |
+| `logo.src`     | `string` | required | The logo image.                                                                                                |
+| `logo.srcDark` | `string` | none     | A version for dark mode. With `colorScheme: "system"`, the browser picks it when the visitor's system is dark. |
+| `logo.alt`     | `string` | `""`     | The image's alternative text. Leave it empty when the name beside it says the same thing.                      |
+
+## Sign-in
+
+`host` connects sign-in through your app. Without it the board is read-only: anyone can read it, and nobody can post or vote. [Connect sign-in](/docs/guides/sign-in/) explains what your app's server does.
+
+| Field               | Type       | Default              | Effect                                                                                                                                                      |
+| ------------------- | ---------- | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `host`              | object     | none                 | Turns on sign-in. Needs `origin`.                                                                                                                           |
+| `host.name`         | `string`   | the board's `name`   | The app name in "Sign in with \{app\}" and the other sign-in messages.                                                                                      |
+| `host.jwksUrl`      | `string`   | required             | Where your app publishes its public signing keys (a JSON Web Key Set). Must be a valid URL.                                                                 |
+| `host.issuer`       | `string`   | none                 | The `iss` claim tokens must carry. Recommended. Without it, any issuer is accepted.                                                                         |
+| `host.algorithms`   | `string[]` | `["RS256", "ES256"]` | The signing algorithms the board accepts. Public-key algorithms only (`RS*`, `PS*`, `ES*`, `EdDSA`, `Ed25519`); shared-secret `HS*` and `none` are refused. |
+| `host.signInUrl`    | `string`   | required             | Your app's sign-in address. Must contain `{returnTo}`, which the board replaces with the encoded URL to come back to.                                       |
+| `host.adminUserIds` | `string[]` | `[]`                 | Your app's user IDs (the token's `sub`) for the people who may moderate the board. See [Moderate the board](/docs/guides/moderation/).                      |
+
+## Labels
+
+`labels` changes any text on the board. Give only the keys you want to change; the rest keep their defaults. `labels.statuses` renames the five statuses and `labels.votes` the word after a vote count, each key by key:
+
+```ts
+labels: {
+  boardTitle: "Ideas for Lantern",
+  statuses: { done: "Shipped" },
+  votes: { one: "upvote", other: "upvotes" },
+},
+```
+
+In the defaults, `{app}` is the app's name (`host.name`, or the board's `name`). Other placeholders, such as `{name}`, `{status}` or `{n}`, are filled in where the text is used; keep them in your own wording.
+
+<LabelsTable />
+
+## Errors
+
+These messages stop `cherami build` or the Worker's start:
+
+| Message                                                                                  | Fix                                                                        |
+| ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------- |
+| cherami: `host` needs `origin`, the board's public URL (the token audience)              | Set `origin`.                                                              |
+| cherami: `host.signInUrl` must contain \{returnTo\}, where the board puts its return URL | Add `{returnTo}` to `host.signInUrl`.                                      |
+| cherami: `host.jwksUrl` is not a valid URL                                               | Use a full URL, such as `https://lantern.example/.well-known/jwks.json`.   |
+| cherami: `host.algorithms` accepts public-key algorithms only (got \{algorithms\})       | Remove `HS256` and other shared-secret algorithms from `host.algorithms`.  |
+| cherami: brand file not found: \{path\}                                                  | Check the path, relative to `cherami.config.ts`.                           |
+| cherami: two brand files share the name \{name\}                                         | Rename one: every brand file is served from `/brand/` under its file name. |
+| cherami: \{path\} has no default export (export default defineConfig(\{…\}))             | Export the config as the file's default export.                            |
+| cherami: can't load \{path\}: TypeScript configs need Node 22.18 or later                | Upgrade Node.                                                              |
