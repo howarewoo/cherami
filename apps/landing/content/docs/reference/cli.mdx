@@ -1,0 +1,191 @@
+---
+title: The cherami command
+description: Every cherami command and option, its exit codes, and exactly what cherami init writes.
+---
+
+The package installs a `cherami` command. Run it with `pnpm exec cherami` in the board's folder.
+
+| Command           | Does                                                                                         |
+| ----------------- | -------------------------------------------------------------------------------------------- |
+| `cherami init`    | Writes a new board's files into the current folder.                                          |
+| `cherami upgrade` | Moves the board to a newer release and prints what changed.                                  |
+| `cherami build`   | Copies the prebuilt board UI and your brand files into `dist/client`, for Wrangler's assets. |
+| `cherami theme`   | Writes `theme.css` from W3C Design Tokens. See [Write a theme](/docs/guides/theme/).         |
+
+## cherami init
+
+Run it in the board's folder after installing the package. It asks for each answer you don't pass as a flag:
+
+```sh
+pnpm exec cherami init
+```
+
+Pass every answer, or `--yes`, and it asks nothing, so a script or an agent can run it:
+
+```sh
+pnpm exec cherami init --name Lantern --origin https://feedback.lantern.example \
+  --app-url https://lantern.example --sign-in --admin user_123 --yes
+```
+
+| Option                      | Answer                                                                                       | Default                                           |
+| --------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `--name <name>`             | Your app's name, shown in the board's header and its back link.                              | none                                              |
+| `--origin <url>`            | The board's address, `origin` in the config.                                                 | `http://localhost:8787`                           |
+| `--app-url <url>`           | Your app's address: the back link, and the start of the sign-in addresses.                   | none                                              |
+| `--sign-in`, `--no-sign-in` | Whether people sign in through your app to post and vote. Without it the board is read-only. | `--sign-in`                                       |
+| `--jwks-url <url>`          | `host.jwksUrl`, where your app publishes its public keys.                                    | `<app-url>/.well-known/jwks.json`                 |
+| `--issuer <issuer>`         | `host.issuer`, the issuer your app signs into its tokens. Any string, usually a URL.         | `<app-url>`                                       |
+| `--sign-in-url <url>`       | `host.signInUrl`, your app's sign-in route, with `{returnTo}`.                               | `<app-url>/feedback/sign-in?return_to={returnTo}` |
+| `--admin <id>`              | A host user ID that may moderate the board. Repeat it, or separate IDs with commas.          | none                                              |
+| `--yes`, `-y`               | Take the default for every answer you didn't pass, and ask nothing.                          |                                                   |
+| `--force`                   | Replace files that already exist.                                                            |                                                   |
+
+`--name` and `--app-url` have no default. Without a terminal to ask in, such as in CI, `init` names the answers it's missing and stops rather than wait; pass them, or `--yes` for the ones with defaults.
+
+`init` never changes a file that's already there. If any file it writes exists, or `package.json` already has a different `dev` or `deploy` script or a `type` other than `module`, it lists them, writes nothing and exits with 1. Add `--force` to replace them.
+
+It doesn't change your app either. With sign-in, it prints the two routes your app's server needs, with the `cherami/host` code for them; [Connect sign-in](/docs/guides/sign-in/) explains them. Then it prints the next steps: run the board with `pnpm dev`, and before you deploy, create the D1 database, put its `database_id` in `wrangler.jsonc` and add the Custom Domain route.
+
+### What init writes
+
+These are the files for the [Quick start](/docs/quick-start/)'s answers: Lantern, with the board on `http://localhost:8787`, Lantern on `http://localhost:8788` and sign-in. Your answers change the names and addresses.
+
+```ts title="src/worker.ts"
+import { createWorker } from "cherami";
+import config from "../cherami.config";
+
+export default createWorker(config);
+```
+
+```jsonc title="wrangler.jsonc"
+{
+  "name": "lantern-feedback",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  // Copies the prebuilt UI and your brand files into dist/client before every dev and deploy.
+  "build": { "command": "cherami build" },
+  "assets": {
+    "directory": "dist/client",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/*", "!/assets/*", "!/brand/*"],
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "lantern-feedback",
+      // Local runs don't need a real ID. Before you deploy, use the one wrangler d1 create prints.
+      "database_id": "replace-on-deploy",
+      "migrations_dir": "node_modules/cherami/dist/migrations",
+    },
+  ],
+}
+```
+
+The Worker and the database are named after `--name`. `migrations_dir` is where the package keeps its migrations, so Wrangler finds a new release's by itself.
+
+```text title=".gitignore"
+node_modules/
+dist/
+.wrangler/
+.signing-key.json
+```
+
+```ts title="cherami.config.ts"
+import { defineConfig } from "cherami/config";
+
+export default defineConfig({
+  origin: "http://localhost:8787",
+  name: "Lantern",
+  label: "Feedback",
+  logo: { src: "./logo.svg", alt: "" },
+  backLink: { label: "Back to Lantern", href: "http://localhost:8788" },
+  theme: "./theme.css",
+  host: {
+    jwksUrl: "http://localhost:8788/.well-known/jwks.json",
+    issuer: "http://localhost:8788",
+    signInUrl: "http://localhost:8788/feedback/sign-in?return_to={returnTo}",
+  },
+});
+```
+
+With `--admin`, `host` also gets `adminUserIds`. With `--no-sign-in`, the board is read-only and the config has no `host`:
+
+```ts title="cherami.config.ts (--no-sign-in)"
+import { defineConfig } from "cherami/config";
+
+export default defineConfig({
+  origin: "http://localhost:8787",
+  name: "Lantern",
+  label: "Feedback",
+  logo: { src: "./logo.svg", alt: "" },
+  backLink: { label: "Back to Lantern", href: "http://localhost:8788" },
+  theme: "./theme.css",
+  // No host: a read-only board. Add one to let people sign in and post (see "Connect sign-in").
+});
+```
+
+```css title="theme.css"
+:root {
+  --ca-color-accent: light-dark(#a8660d, #f2c46b);
+  --ca-color-accent-soft: light-dark(#fbefdc, #3a2c14);
+  --ca-font-heading: Georgia, "Times New Roman", serif;
+  --ca-radius-md: 4px;
+}
+```
+
+```xml title="logo.svg"
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#a8660d"/></svg>
+```
+
+In `package.json`, it sets `"type": "module"`, so Node loads the TypeScript config, and adds two scripts that apply the migrations before the board runs:
+
+```json title="package.json (scripts)"
+"dev": "wrangler d1 migrations apply DB --local && wrangler dev",
+"deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy"
+```
+
+Run the deploy script with `pnpm run deploy`: `pnpm deploy` is a different pnpm command.
+
+## cherami upgrade
+
+Run it in the board's folder to move to the latest release:
+
+```sh
+pnpm exec cherami upgrade
+```
+
+It finds the newest `vX.Y.Z` tag of [howarewoo/cherami](https://github.com/howarewoo/cherami) with `git ls-remote`, which needs no token, and compares it with the installed version. If there's a newer one, it installs that tag with the folder's package manager, found from the lockfile here or in a folder above (pnpm, npm, Yarn or Bun). Then it prints the changelog sections between the two versions, from the newly installed `CHANGELOG.md`, with any breaking changes and new migrations called out.
+
+It never applies migrations or deploys. It prints those as the next steps: the `deploy` script if `init` added it, or the Wrangler commands.
+
+| Option        | Does                                                                                                        |
+| ------------- | ----------------------------------------------------------------------------------------------------------- |
+| `--to vX.Y.Z` | Moves to that release instead of the newest, including a pre-release or an older version.                   |
+| `--check`     | Only reports whether a newer release exists, and installs nothing. With `--to`, compares with that release. |
+
+Pre-releases such as `v1.0.0-rc.1` are skipped unless `--to` names one.
+
+| Exit code | Means                                                                                               |
+| --------- | --------------------------------------------------------------------------------------------------- |
+| 0         | Current, or upgraded. With `--check`: no newer release.                                             |
+| 1         | Something failed, such as no network or no lockfile. The message says what.                         |
+| 2         | With `--check`: a newer release is available, or with `--to`, that release isn't the installed one. |
+
+So a scheduled CI job can run `pnpm exec cherami upgrade --check` and flag a new release when it exits with 2.
+
+## cherami build
+
+```sh
+pnpm exec cherami build [--config cherami.config.ts] [--out dist/client]
+```
+
+Checks the config, then copies the prebuilt board UI and the config's local brand files into `--out`, the brand files under `brand/`. The `wrangler.jsonc` that `init` writes runs it before every dev and deploy. Its errors are in the [configuration reference](/docs/reference/configuration/).
+
+## cherami theme
+
+```sh
+pnpm exec cherami theme <tokens.json…> --map <mapping.json> [--out theme.css]
+```
+
+Writes `theme.css` from W3C Design Tokens and a mapping of `--ca-*` variables to tokens, or prints it without `--out`. See [Write a theme](/docs/guides/theme/).

@@ -19,32 +19,46 @@ Install the same tag in your app's server too if it uses `cherami/host`.
 
 ## Upgrade to a new version
 
-1. Read the new version's section in the [changelog](https://github.com/howarewoo/cherami/blob/main/CHANGELOG.md). It says what changed and anything you need to update.
-2. Install the new tag:
+1. In the board's folder, run:
 
    ```sh
-   pnpm add github:howarewoo/cherami#vX.Y.Z   # the new tag
+   pnpm exec cherami upgrade
    ```
 
-3. Apply any new database migrations locally, and try the board:
+   It finds the newest release tag, installs it with your folder's package manager, and prints the [changelog](https://github.com/howarewoo/cherami/blob/main/CHANGELOG.md) sections between your old version and the new one. Read them: they say what changed and anything you need to update, and `upgrade` calls out breaking changes and new migrations at the end. If you're already on the newest release, it says so and changes nothing.
+
+   To move to a particular version, add `--to vX.Y.Z`.
+
+2. Apply any new database migrations locally, and try the board. The `dev` script that `cherami init` added does both:
 
    ```sh
-   pnpm exec wrangler d1 migrations apply DB --local
-   pnpm exec wrangler dev
+   pnpm dev
    ```
 
-4. Apply them to the deployed database, then deploy:
+3. Apply them to the deployed database, then deploy. The `deploy` script does both, in that order:
+
+   ```sh
+   pnpm run deploy
+   ```
+
+   Without the scripts, run the Wrangler commands yourself:
 
    ```sh
    pnpm exec wrangler d1 migrations apply DB --remote
    pnpm exec wrangler deploy
    ```
 
-Always apply the migrations before you deploy. The new Worker expects the new tables, and a migration that's already applied is skipped, so running the command is safe even when a release adds none.
+`cherami upgrade` never applies migrations or deploys: those stay with you and your project's own deploy process. Always apply the migrations before you deploy. The new Worker expects the new tables, and a migration that's already applied is skipped, so running the command is safe even when a release adds none.
 
-Keep your app's `cherami/host` on the same tag as the board.
+Keep your app's `cherami/host` on the same tag as the board: run `cherami upgrade` there too, or install the tag `upgrade` printed.
 
 **Check:** `pnpm exec wrangler d1 migrations list DB --remote` reports no migrations left to apply, and the deployed board loads.
+
+## Find out about new releases
+
+Releases are git tags, so no package registry tells you about them. `pnpm exec cherami upgrade --check` only reports: it exits with 0 when you're on the newest release and 2 when there's a newer one, so a scheduled CI job can flag it. [The cherami command](/docs/reference/cli/#cherami-upgrade) has every option and exit code.
+
+To upgrade by hand instead, install the new tag with `pnpm add github:howarewoo/cherami#vX.Y.Z` and follow steps 2 and 3.
 
 ## Migrations
 
