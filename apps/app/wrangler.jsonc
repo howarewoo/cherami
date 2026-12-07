@@ -1,7 +1,7 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "cherami",
-  "main": "src/worker/index.ts",
+  "name": "cherami-app",
+  "main": "src/worker.ts",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },
   "assets": {
@@ -15,7 +15,8 @@
       "database_name": "cherami",
       // Replace with your database's id after `wrangler d1 create cherami`. Local dev ignores it.
       "database_id": "00000000-0000-0000-0000-000000000000",
-      "migrations_dir": "src/worker/d1/migrations",
+      // The library's migrations, the same ones hosts get in dist/migrations.
+      "migrations_dir": "../../packages/cherami/src/worker/d1/migrations",
     },
   ],
 }

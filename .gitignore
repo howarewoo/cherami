@@ -6,4 +6,5 @@ dist/
 .DS_Store
 coverage/
 .astro/
-apps/site/out/
+apps/landing/out/
+.turbo/

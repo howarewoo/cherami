@@ -3,7 +3,7 @@
   "private": true,
   "description": "Example host config with a non-default theme. Used by local development and tests.",
   "scripts": {
-    "dev:host": "node dev-host.mjs"
+    "dev": "node dev-host.mjs"
   },
   "dependencies": {
     "cherami": "workspace:*",

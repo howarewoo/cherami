@@ -11,9 +11,14 @@ export default defineConfig({
       {
         plugins: [
           cheramiConfig({ configPath: exampleConfig }),
+          // The library has no wrangler config of its own: the board app (apps/app) has the dev one.
           cloudflareTest(async () => ({
-            wrangler: { configPath: "./wrangler.jsonc" },
-            miniflare: { bindings: { TEST_MIGRATIONS: await readD1Migrations("./src/worker/d1/migrations") } },
+            main: "./src/worker/index.ts",
+            miniflare: {
+              compatibilityDate: "2026-12-01",
+              d1Databases: ["DB"],
+              bindings: { TEST_MIGRATIONS: await readD1Migrations("./src/worker/d1/migrations") },
+            },
           })),
         ],
         test: { name: "worker", include: ["test/worker/**/*.test.ts"], setupFiles: ["test/worker/setup.ts"] },

@@ -1,0 +1,29 @@
+{
+  "name": "cherami-app",
+  "private": true,
+  "description": "The board as a runnable app, built from the cherami library with the example host config. Local development only for now.",
+  "type": "module",
+  "scripts": {
+    "predev": "node scripts/dev-db.ts",
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite build && wrangler dev",
+    "db:migrate": "wrangler d1 migrations apply DB --local",
+    "db:seed": "wrangler d1 execute DB --local --file seed/seed.sql",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "dependencies": {
+    "cherami": "workspace:*",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.72.1",
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "@types/node": "^26.6.11",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.1",
+    "wrangler": "^4.171.0"
+  }
+}

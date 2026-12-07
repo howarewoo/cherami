@@ -2,11 +2,11 @@
 
 A self-hosted feedback board. Each project deploys its own board, usually at `feedback.<domain>`, as one Cloudflare Worker with one D1 database. Anyone can read the board. People already signed in to the host app arrive signed in, with no second login, and can post suggestions and vote; the board has no accounts of its own. Admins named in the config moderate it from the board itself.
 
-It has the public board (Top or New, filtered by status, which doubles as the roadmap), the post page, posting and voting through a sign-in handoff from the host app, and a theme contract that lets a host restyle everything from its own design system. The docs for host projects are in `apps/site/content/docs/`, served at `/docs/` on the project site.
+It has the public board (Top or New, filtered by status, which doubles as the roadmap), the post page, posting and voting through a sign-in handoff from the host app, and a theme contract that lets a host restyle everything from its own design system. The docs for host projects are in `apps/landing/content/docs/`, served at `/docs/` on the project site.
 
 ## Quick start
 
-The full walkthrough, with a check after each step, is the docs' [Quick start](apps/site/content/docs/quick-start.mdx) (served at `/docs/quick-start/` on the docs site). In short, for a host app called Lantern, with Node 22.18 or later and pnpm 10:
+The full walkthrough, with a check after each step, is the docs' [Quick start](apps/landing/content/docs/quick-start.mdx) (served at `/docs/quick-start/` on the docs site). In short, for a host app called Lantern, with Node 22.18 or later and pnpm 10:
 
 1. Install a release tag in its own folder. Releases are git tags; there's no npm package:
 
@@ -26,25 +26,27 @@ To upgrade, install the new tag, apply the migrations again (`--remote`), then d
 
 ## Develop
 
-Requirements: Node 22 or later and pnpm 10.
+Requirements: Node 22.18 or later and pnpm 10.
 
 ```sh
-pnpm install
-pnpm --filter cherami db:migrate   # create the local D1 database
-pnpm --filter cherami db:seed      # add sample posts, including one hidden post
-pnpm dev                           # http://localhost:5173
-pnpm dev:host                      # in a second terminal: a stand-in Lantern app to sign in with
+pnpm install && pnpm dev
 ```
 
-`pnpm dev` runs Vite with the Cloudflare plugin, so the Worker, the API and the web app run together against the local D1 database in `packages/cherami/.wrangler/`. To run the built Worker with Wrangler instead:
+`pnpm dev` runs `turbo run dev`, which starts three apps in one terminal, each line labelled with its package:
+
+- http://localhost:5173: the board (`apps/app`, `cherami-app`). Vite with the Cloudflare plugin runs the Worker, the API and the web app together against the local D1 database in `apps/app/.wrangler/`. The port is fixed: if 5173 is taken, it stops with an error rather than moving.
+- http://localhost:5174: the stand-in host (`examples/demo-host/dev-host.mjs`, `cherami-demo-host`). It plays the host app: it publishes a signing key, lets you pick who to sign in as, and sends you back to the board with a handoff token.
+- http://localhost:4321: the landing page and docs (`apps/landing`, `cherami-landing`).
+
+Before the board starts, `apps/app/scripts/dev-db.ts` gets the local database ready. A new database is migrated and seeded with sample posts (including one hidden post). An existing one only gets its pending migrations, so your local posts and votes stay. Ctrl-C stops all three.
+
+Each app also runs on its own with `pnpm --filter <name> dev` (`cherami-app`, `cherami-demo-host` or `cherami-landing`). To reset the sample data, run `pnpm --filter cherami-app db:seed`, which clears the tables first. To run the built Worker with Wrangler instead of Vite:
 
 ```sh
-pnpm --filter cherami preview      # vite build, then wrangler dev
+pnpm --filter cherami-app preview  # vite build, then wrangler dev
 ```
 
-`pnpm dev:host` (`examples/demo-host/dev-host.mjs`) plays the host app on http://localhost:5174: it publishes a signing key, lets you pick who to sign in as, and sends you back to the board with a handoff token.
-
-The board is built with the example host config in `examples/demo-host/`. Point `CHERAMI_CONFIG` at another `cherami.config.ts` to build with it.
+The board app runs the library from source, through its workspace-only `cherami/dev/*` exports (the Worker, the web app and the Vite plugin), with the example host config in `examples/demo-host/`. Point `CHERAMI_CONFIG` at another `cherami.config.ts` to build with it.
 
 To build the installable package (`dist/` at the repository root: the prebuilt UI, the JavaScript and types, the theme contract and the migrations), run `pnpm build:package`. Releases do this for you; see [Releasing](#releasing).
 
@@ -63,7 +65,7 @@ CI runs the same checks. For now the workflow only runs when started by hand (se
 ## Layout
 
 ```
-packages/cherami/
+packages/cherami/  the library that releases ship; it has no dev server of its own
   src/worker/      Hono API and the app shell (one Worker)
     board.ts       the one config loader: a request's board settings, adapters and bindings
     database.ts    the database adapter interface
@@ -79,10 +81,10 @@ packages/cherami/
   src/cli/         the cherami command: build (UI plus brand files) and theme (design tokens)
   src/index.ts     the package entry: createWorker, the adapters and their defaults
   build/           Vite plugin that reads cherami.config.ts at build time
-  seed/            local sample data
+apps/app/          the board as a runnable app with the example config: dev server, local D1, seed/
+apps/landing/      the project's landing page and docs (Astro, Fumadocs); see apps/landing/README.md
 examples/demo-host/  example host: config, theme.css, custom.css, logo, favicon, dev-host.mjs, tokens/
 scripts/release.ts   pnpm release
-apps/site/           the project's landing page and docs (Astro, Fumadocs); see apps/site/README.md
 docs/theming.md      theme contract, brand config and data attributes
 ```
 
@@ -145,7 +147,7 @@ The token is a JWT signed with a key published at `host.jwksUrl`, with a `kid` h
 | `jti`   | A unique ID; each token is accepted once                   |
 | `nonce` | The `cherami_state` from `returnTo`                        |
 
-Any other claim, such as an email, is ignored and never stored. An expired, reused, wrong-audience, wrong-state or badly signed token gets "Please sign in again". The host's keys are cached for their `max-age` (5 to 60 minutes; 10 by default) and refetched once for an unknown `kid`, so keys can rotate; if the host can't be reached, reading still works and sign-in says to try again. `cherami/host` mints these tokens and checks `returnTo` (see the docs' [Connect sign-in](apps/site/content/docs/guides/sign-in.mdx)).
+Any other claim, such as an email, is ignored and never stored. An expired, reused, wrong-audience, wrong-state or badly signed token gets "Please sign in again". The host's keys are cached for their `max-age` (5 to 60 minutes; 10 by default) and refetched once for an unknown `kid`, so keys can rotate; if the host can't be reached, reading still works and sign-in says to try again. `cherami/host` mints these tokens and checks `returnTo` (see the docs' [Connect sign-in](apps/landing/content/docs/guides/sign-in.mdx)).
 
 The session cookie is `__Host-cherami_session`: HttpOnly, Secure, SameSite=Lax, 30 days, renewed while in use. D1 stores only its SHA-256. Every write must carry the board's own `Origin`. Browsers accept Secure cookies on `http://localhost` (Chrome and Firefox; Safari may not), so local sign-in works there.
 
@@ -155,7 +157,7 @@ API: `GET`, `POST` and `DELETE /api/session`; `POST /api/posts` (a new post goes
 
 ## Moderation
 
-Admins are the signed-in users whose host user ID the auth adapter's `isAdmin` accepts; the built-in adapter checks `host.adminUserIds`. They get a More (⋯) menu on each post for its status, edits and hiding, and a Hidden filter. How to moderate is in the docs' [Moderate the board](apps/site/content/docs/guides/moderation.mdx). Every admin route asks `can(viewer, "admin")` on the server: a visitor gets 401 and a signed-in non-admin 403.
+Admins are the signed-in users whose host user ID the auth adapter's `isAdmin` accepts; the built-in adapter checks `host.adminUserIds`. They get a More (⋯) menu on each post for its status, edits and hiding, and a Hidden filter. How to moderate is in the docs' [Moderate the board](apps/landing/content/docs/guides/moderation.mdx). Every admin route asks `can(viewer, "admin")` on the server: a visitor gets 401 and a signed-in non-admin 403.
 
 - `PATCH /api/posts/:id` with any of `status` (one of the five), `hidden` (true or false), `title` and `details` (the posting limits) changes the post and records each real change with who made it and when, in one transaction. It answers the admin view of the post.
 - `GET /api/posts?hidden=true` lists hidden posts, with the usual sort and cursor.
@@ -204,13 +206,13 @@ Versions follow semver. Each release is a `vX.Y.Z` tag, a section in [CHANGELOG.
 **To release:**
 
 1. On a branch, set `version` in `packages/cherami/package.json`, rename `## [Unreleased]` in CHANGELOG.md to `## [X.Y.Z] - YYYY-MM-DD`, update the version in this README's quick start install line (the docs' install lines follow the package version), and merge that to main. The landing page reads the version from the package.
-2. On an up-to-date main, run `pnpm release`. It refuses a dirty tree, any branch but main, a main that differs from origin, and a tag that already exists here or on origin. Then it runs `pnpm check` and the site build, builds the package (`pnpm build:package`, which empties `dist/` first and lists what it built in `dist/files.json`), refuses if `dist/` holds anything else or is missing a listed file, commits the build on a detached release commit, tags it `vX.Y.Z` with the notes, pushes the tag, and runs `gh release create` with the changelog section.
+2. On an up-to-date main, run `pnpm release`. It refuses a dirty tree, any branch but main, a main that differs from origin, and a tag that already exists here or on origin. Then it runs `pnpm check` and the landing page build, builds the package (`pnpm build:package`, which empties `dist/` first and lists what it built in `dist/files.json`), refuses if `dist/` holds anything else or is missing a listed file, commits the build on a detached release commit, tags it `vX.Y.Z` with the notes, pushes the tag, and runs `gh release create` with the changelog section.
 
 `pnpm release --no-publish` stops after the local tag and pushes nothing (delete it with `git tag -d vX.Y.Z`). `pnpm release notes vX.Y.Z` prints a version's notes.
 
 **The workflow.** `.github/workflows/release.yml` runs on a pushed `v*.*.*` tag: it checks the tag is a release commit, runs the same checks on its source commit, rebuilds the package and compares it with the tagged `dist/`, and creates the GitHub release if `pnpm release` hasn't already. Like CI, it runs on the self-hosted `cherami-ci` runner, which doesn't exist yet, so for now `pnpm release` is how a release happens. `actionlint` validates both workflows (`.github/actionlint.yaml` names the runner label).
 
-**Indexing.** The site isn't indexed: set `INDEXABLE = true` in `apps/site/src/lib/site.ts` when it should be.
+**Indexing.** The site isn't indexed: set `INDEXABLE = true` in `apps/landing/src/lib/site.ts` when it should be.
 
 ## Data model
 

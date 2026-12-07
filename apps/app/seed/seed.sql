@@ -19,7 +19,7 @@ INSERT INTO users (id, host_user_id, display_name) VALUES
   (10, 'seed-rob', 'Rob M.'),
   (11, 'seed-nora', 'Nora B.'),
   (12, 'seed-spam', 'Spam account'),
-  -- The example config's admin (examples/demo-host: host.adminUserIds), as pnpm dev:host signs in.
+  -- The example config's admin (examples/demo-host: host.adminUserIds), as the stand-in host (dev-host.mjs) signs in.
   (13, 'lantern-admin', 'Ada Admin');
 
 -- 220 synthetic voters, ids 101 to 320.

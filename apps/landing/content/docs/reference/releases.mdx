@@ -55,7 +55,7 @@ For maintainers of the Cher Ami repository.
 
 `pnpm release` refuses a dirty working tree, any branch but `main`, a `main` that differs from `origin/main`, a tag that already exists here or on `origin`, and a changelog without a dated section for the version. It then:
 
-1. runs `pnpm install --frozen-lockfile`, `pnpm check` and the site build;
+1. runs `pnpm install --frozen-lockfile`, `pnpm check` and the landing page build;
 2. builds the package with `pnpm build:package`, which empties `dist/` first and lists what it built in `dist/files.json`, and refuses if `dist/` holds anything else or misses a listed file;
 3. commits the build on a detached release commit and tags it `vX.Y.Z`, with the changelog section as the tag message;
 4. pushes the tag and runs `gh release create` with the same notes.

@@ -16,7 +16,7 @@ const brands = new URL("../src/demo/themes/", import.meta.url);
  */
 export function boardThemes(): Plugin {
   return {
-    name: "cherami-site:board-themes",
+    name: "cherami-landing:board-themes",
     resolveId: (id) => (id === ID ? RESOLVED : undefined),
     async load(id) {
       if (id !== RESOLVED) return;
