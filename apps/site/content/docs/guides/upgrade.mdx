@@ -1,6 +1,6 @@
 ---
 title: Install and upgrade
-description: Install a Cher Ami release tag, including while the repository is private, and move a board to a newer version.
+description: Install a Cher Ami release tag and move a board to a newer version.
 ---
 
 Cher Ami has no npm package. Each release is a git tag, such as `v1.2.3`, that you install straight from GitHub. The [releases reference](/docs/reference/releases/) explains what a tag holds and what counts as a breaking change.
@@ -16,24 +16,6 @@ pnpm add github:howarewoo/cherami#v0.1.0
 pnpm records the tag and its commit in your lockfile, so every install gets the same files. The package runs no install scripts, so pnpm 10 doesn't ask you to approve it.
 
 Install the same tag in your app's server too if it uses `cherami/host`.
-
-### While the repository is private
-
-`howarewoo/cherami` is private for now, so only GitHub accounts with access can install it. pnpm fetches it with git over HTTPS, using the credentials git already has for GitHub.
-
-If the install fails with an authentication error or a 404:
-
-1. Check that your GitHub account can open the repository in a browser.
-2. Let git use your GitHub CLI sign-in:
-
-   ```sh
-   gh auth login
-   gh auth setup-git
-   ```
-
-3. Run the install again.
-
-Any machine that installs the board, such as a CI runner or a build service, needs the same access, for example a token with read access to the repository in its git credentials.
 
 ## Upgrade to a new version
 
