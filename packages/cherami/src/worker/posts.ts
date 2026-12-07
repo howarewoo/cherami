@@ -157,7 +157,9 @@ export type PostInput = { title: string; details: string };
 export type PostInputError = { field: "title" | "details"; error: "required" | "too_long"; max?: number };
 
 /** Validates and normalizes a new post: a one-line title of 1–120 characters, details up to 5,000. */
-export function parsePostInput(body: unknown): { ok: true; value: PostInput } | { ok: false; errors: PostInputError[] } {
+export function parsePostInput(
+  body: unknown,
+): { ok: true; value: PostInput } | { ok: false; errors: PostInputError[] } {
   const input = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
   const title = typeof input.title === "string" ? input.title.replace(/\s+/g, " ").trim() : "";
   const details = typeof input.details === "string" ? input.details.replace(/\r\n?/g, "\n").trim() : "";
@@ -177,7 +179,10 @@ export async function createPost(db: D1Database, authorId: number, input: PostIn
     .bind(input.title, input.details, authorId, now, now)
     .first<{ id: number }>();
   if (!row) throw new Error("insert returned no row");
-  await db.prepare("INSERT INTO votes (post_id, user_id, created_at) VALUES (?, ?, ?)").bind(row.id, authorId, now).run();
+  await db
+    .prepare("INSERT INTO votes (post_id, user_id, created_at) VALUES (?, ?, ?)")
+    .bind(row.id, authorId, now)
+    .run();
   const post = await getPost(db, row.id, authorId);
   if (!post) throw new Error("new post not found");
   return post;

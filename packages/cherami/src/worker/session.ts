@@ -49,7 +49,11 @@ export async function newSession(userId: number, now = Date.now()) {
   return { token, idHash, userId, expiresAt: now + SESSION_TTL };
 }
 
-export function insertSession(db: D1Database, session: { idHash: string; userId: number; expiresAt: number }, now = Date.now()) {
+export function insertSession(
+  db: D1Database,
+  session: { idHash: string; userId: number; expiresAt: number },
+  now = Date.now(),
+) {
   return db
     .prepare("INSERT INTO sessions (id_hash, user_id, created_at, expires_at) VALUES (?, ?, ?, ?)")
     .bind(session.idHash, session.userId, now, session.expiresAt);

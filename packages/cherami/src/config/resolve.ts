@@ -49,11 +49,13 @@ function resolveHost(host: HostConfig, origin: string | null): ResolvedHost {
   if (!host.signInUrl.includes("{returnTo}")) {
     throw new Error("cherami: `host.signInUrl` must contain {returnTo}, where the board puts its return URL");
   }
-  new URL(host.jwksUrl); // throws on a malformed URL
+  if (!URL.canParse(host.jwksUrl)) throw new Error("cherami: `host.jwksUrl` is not a valid URL");
   const algorithms = host.algorithms ?? DEFAULT_ALGORITHMS;
   const unsafe = algorithms.filter((alg) => !ASYMMETRIC.test(alg));
   if (algorithms.length === 0 || unsafe.length > 0) {
-    throw new Error(`cherami: \`host.algorithms\` accepts public-key algorithms only (got ${unsafe.join(", ") || "none"})`);
+    throw new Error(
+      `cherami: \`host.algorithms\` accepts public-key algorithms only (got ${unsafe.join(", ") || "none"})`,
+    );
   }
   return { jwksUrl: host.jwksUrl, issuer: host.issuer ?? null, algorithms, adminUserIds: host.adminUserIds ?? [] };
 }

@@ -26,10 +26,7 @@ const codePoints = (text: string) => [...text];
 
 /** Display names are stored as given, with whitespace collapsed, at most 80 characters. */
 export function normalizeDisplayName(name: string) {
-  return codePoints(name.normalize("NFC").replace(/\s+/g, " ").trim())
-    .slice(0, MAX_NAME_LENGTH)
-    .join("")
-    .trim();
+  return codePoints(name.normalize("NFC").replace(/\s+/g, " ").trim()).slice(0, MAX_NAME_LENGTH).join("").trim();
 }
 
 const isId = (value: unknown): value is string =>

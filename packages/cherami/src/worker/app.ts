@@ -136,7 +136,9 @@ app.post("/api/session", async (c) => {
     ...(previous ? [deleteSession(db, await sha256(previous))] : []),
     // Housekeeping: drop what has expired, a bounded number of rows at a time.
     db
-      .prepare("DELETE FROM handoff_tokens WHERE jti IN (SELECT jti FROM handoff_tokens WHERE expires_at < ? LIMIT 100)")
+      .prepare(
+        "DELETE FROM handoff_tokens WHERE jti IN (SELECT jti FROM handoff_tokens WHERE expires_at < ? LIMIT 100)",
+      )
       .bind(now),
     db
       .prepare("DELETE FROM sessions WHERE id_hash IN (SELECT id_hash FROM sessions WHERE expires_at < ? LIMIT 100)")

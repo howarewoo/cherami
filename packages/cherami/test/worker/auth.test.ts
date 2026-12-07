@@ -44,11 +44,11 @@ beforeEach(async () => {
     return Response.json({ keys: published }, { headers: { "cache-control": "max-age=600" } });
   });
   await env.DB.batch(
-    ["votes", "posts", "sessions", "handoff_tokens", "rate_limits", "users"].map((t) => env.DB.prepare(`DELETE FROM ${t}`)),
+    ["votes", "posts", "sessions", "handoff_tokens", "rate_limits", "users"].map((t) =>
+      env.DB.prepare(`DELETE FROM ${t}`),
+    ),
   );
-  await env.DB.prepare(
-    "INSERT INTO users (id, host_user_id, display_name) VALUES (1, 'author', 'Author'); ",
-  ).run();
+  await env.DB.prepare("INSERT INTO users (id, host_user_id, display_name) VALUES (1, 'author', 'Author'); ").run();
   await env.DB.prepare(
     "INSERT INTO posts (id, title, details, status, hidden, author_id) VALUES (1, 'Visible', '', 'open', 0, 1), (2, 'Hidden', '', 'open', 1, 1)",
   ).run();
@@ -87,7 +87,8 @@ function call(method: string, path: string, options: { body?: unknown; cookie?: 
   );
 }
 
-const exchange = (token: string, cookie?: string) => call("POST", "/api/session", { body: { token }, ...(cookie ? { cookie } : {}) });
+const exchange = (token: string, cookie?: string) =>
+  call("POST", "/api/session", { body: { token }, ...(cookie ? { cookie } : {}) });
 
 async function signIn(claims: Record<string, unknown> = {}) {
   const response = await exchange(await mint(claims));
@@ -147,29 +148,43 @@ describe("token exchange", () => {
     ["a token signed with an unpublished key", async () => mint({}, { key: await makeKey("key-a") })],
     ["a token that lives longer than two minutes", () => mint({}, { lifetime: 600 })],
     ["a token without a display name", () => mint({ name: " " })],
-    ["a token signed with an algorithm the board doesn't accept", async () => mint({}, { key: await makeKey("key-a", "ES384"), alg: "ES384" })],
-    ["a tampered token", async () => {
-      const [header, , signature] = (await mint()).split(".");
-      const payload = btoa(JSON.stringify({ sub: "someone-else", aud: ORIGIN, iss: HOST.issuer, name: "X", jti: "x", iat: 1, exp: 4e9 }))
-        .replace(/=+$/, "")
-        .replace(/\+/g, "-")
-        .replace(/\//g, "_");
-      return `${header}.${payload}.${signature}`;
-    }],
-    ["an unsigned token", async () => {
-      const [, payload] = (await mint()).split(".");
-      return `${btoa(JSON.stringify({ alg: "none" })).replace(/=+$/, "")}.${payload}.`;
-    }],
-    ["a shared-secret (HS256) token", () =>
-      new SignJWT({ name: "X" })
-        .setProtectedHeader({ alg: "HS256", kid: "key-a" })
-        .setSubject("x")
-        .setAudience(ORIGIN)
-        .setIssuer(String(HOST.issuer))
-        .setIssuedAt()
-        .setExpirationTime("1m")
-        .setJti("hs")
-        .sign(new TextEncoder().encode("secret"))],
+    [
+      "a token signed with an algorithm the board doesn't accept",
+      async () => mint({}, { key: await makeKey("key-a", "ES384"), alg: "ES384" }),
+    ],
+    [
+      "a tampered token",
+      async () => {
+        const [header, , signature] = (await mint()).split(".");
+        const payload = btoa(
+          JSON.stringify({ sub: "someone-else", aud: ORIGIN, iss: HOST.issuer, name: "X", jti: "x", iat: 1, exp: 4e9 }),
+        )
+          .replace(/=+$/, "")
+          .replace(/\+/g, "-")
+          .replace(/\//g, "_");
+        return `${header}.${payload}.${signature}`;
+      },
+    ],
+    [
+      "an unsigned token",
+      async () => {
+        const [, payload] = (await mint()).split(".");
+        return `${btoa(JSON.stringify({ alg: "none" })).replace(/=+$/, "")}.${payload}.`;
+      },
+    ],
+    [
+      "a shared-secret (HS256) token",
+      () =>
+        new SignJWT({ name: "X" })
+          .setProtectedHeader({ alg: "HS256", kid: "key-a" })
+          .setSubject("x")
+          .setAudience(ORIGIN)
+          .setIssuer(String(HOST.issuer))
+          .setIssuedAt()
+          .setExpirationTime("1m")
+          .setJti("hs")
+          .sign(new TextEncoder().encode("secret")),
+    ],
   ];
   for (const [name, token] of rejected) {
     it(`rejects ${name} with "sign in again" and no session`, async () => {
@@ -183,7 +198,9 @@ describe("token exchange", () => {
 
   it("rejects a missing token and requests from other origins", async () => {
     expect((await call("POST", "/api/session", { body: {} })).status).toBe(400);
-    expect((await call("POST", "/api/session", { body: { token: await mint() }, origin: "https://evil.example" })).status).toBe(403);
+    expect(
+      (await call("POST", "/api/session", { body: { token: await mint() }, origin: "https://evil.example" })).status,
+    ).toBe(403);
     expect((await call("POST", "/api/session", { body: { token: await mint() }, origin: null })).status).toBe(403);
   });
 
@@ -241,12 +258,16 @@ describe("sessions", () => {
   it("renews a session past half its life, and ignores an expired one", async () => {
     const { cookie } = await signIn();
     const day = 86_400_000;
-    await env.DB.prepare("UPDATE sessions SET expires_at = ?").bind(Date.now() + 10 * day).run();
+    await env.DB.prepare("UPDATE sessions SET expires_at = ?")
+      .bind(Date.now() + 10 * day)
+      .run();
     const renewed = await call("GET", "/api/session", { cookie });
     expect(renewed.headers.get("set-cookie")).toContain("Max-Age=2592000");
     const fresh = await call("GET", "/api/session", { cookie });
     expect(fresh.headers.get("set-cookie")).toBeNull();
-    await env.DB.prepare("UPDATE sessions SET expires_at = ?").bind(Date.now() - 1).run();
+    await env.DB.prepare("UPDATE sessions SET expires_at = ?")
+      .bind(Date.now() - 1)
+      .run();
     expect(await (await call("GET", "/api/session", { cookie })).json()).toEqual({ viewer: null });
   });
 });
@@ -260,10 +281,20 @@ describe("posting", () => {
 
   it("goes live at once with the author's vote", async () => {
     const { cookie } = await signIn();
-    const response = await call("POST", "/api/posts", { body: { title: "  Weekly\nsummary  ", details: " Every Monday.\r\n\r\nPlease. " }, cookie });
+    const response = await call("POST", "/api/posts", {
+      body: { title: "  Weekly\nsummary  ", details: " Every Monday.\r\n\r\nPlease. " },
+      cookie,
+    });
     expect(response.status).toBe(201);
     const { post } = (await response.json()) as { post: PostDetail };
-    expect(post).toMatchObject({ title: "Weekly summary", details: "Every Monday.\n\nPlease.", status: "open", voteCount: 1, voted: true, author: { displayName: "Maya R." } });
+    expect(post).toMatchObject({
+      title: "Weekly summary",
+      details: "Every Monday.\n\nPlease.",
+      status: "open",
+      voteCount: 1,
+      voted: true,
+      author: { displayName: "Maya R." },
+    });
     const page = (await (await call("GET", "/api/posts?sort=new")).json()) as PostPage;
     expect(page.posts[0]).toMatchObject({ id: post.id, voteCount: 1 });
     expect(page.posts[0]).not.toHaveProperty("voted");
@@ -272,7 +303,10 @@ describe("posting", () => {
   it("enforces length limits in characters", async () => {
     const { cookie } = await signIn();
     const post = (body: unknown) => call("POST", "/api/posts", { body, cookie });
-    expect(await (await post({ title: "" })).json()).toEqual({ error: "invalid", fields: [{ field: "title", error: "required" }] });
+    expect(await (await post({ title: "" })).json()).toEqual({
+      error: "invalid",
+      fields: [{ field: "title", error: "required" }],
+    });
     expect((await post({ title: "x".repeat(121) })).status).toBe(400);
     expect((await post({ title: "é".repeat(120), details: "😀".repeat(5000) })).status).toBe(201);
     expect(await (await post({ title: "ok", details: "x".repeat(5001) })).json()).toEqual({
@@ -283,7 +317,8 @@ describe("posting", () => {
 
   it("limits posts per user: 5 in 10 minutes", async () => {
     const { cookie } = await signIn();
-    for (let i = 0; i < 5; i++) expect((await call("POST", "/api/posts", { body: { title: `Idea ${i}` }, cookie })).status).toBe(201);
+    for (let i = 0; i < 5; i++)
+      expect((await call("POST", "/api/posts", { body: { title: `Idea ${i}` }, cookie })).status).toBe(201);
     const response = await call("POST", "/api/posts", { body: { title: "One more" }, cookie });
     expect(response.status).toBe(429);
     const body = (await response.json()) as { retryAfter: number };
@@ -294,7 +329,11 @@ describe("posting", () => {
   it("rejects writes that aren't JSON", async () => {
     const { cookie } = await signIn();
     const response = await exports.default.fetch(
-      new Request(`${ORIGIN}/api/posts`, { method: "POST", headers: { origin: ORIGIN, cookie, "content-type": "text/plain" }, body: "title=x" }),
+      new Request(`${ORIGIN}/api/posts`, {
+        method: "POST",
+        headers: { origin: ORIGIN, cookie, "content-type": "text/plain" },
+        body: "title=x",
+      }),
     );
     expect(response.status).toBe(415);
   });

@@ -221,6 +221,35 @@
     /* Edge of the sort control, selects and menus. */
     --ca-control-border: var(--ca-color-border);
 
+    /* Sign-in, posting and voting */
+
+    /* Field errors and an over-limit character count. */
+    --ca-color-error: light-dark(#a3342b, #f2a49a);
+    /* Behind the New post and sign-in sheets. */
+    --ca-color-backdrop: light-dark(rgb(20 20 22 / 28%), rgb(0 0 0 / 56%));
+    /* Vote button fill once the viewer has voted. */
+    --ca-vote-current-surface: var(--ca-color-accent-soft);
+    /* Vote button text and arrow once voted. */
+    --ca-vote-current-text: var(--ca-color-accent);
+    /* Vote button edge once voted. */
+    --ca-vote-current-border: var(--ca-color-accent);
+    /* Fill of New post, Post and "Sign in with <app>". */
+    --ca-button-primary-surface: var(--ca-color-accent);
+    /* Text on those buttons. */
+    --ca-button-primary-text: var(--ca-color-accent-contrast);
+    /* Fill of the title and details fields. */
+    --ca-field-surface: var(--ca-color-surface);
+    /* Edge of the title and details fields. */
+    --ca-field-border: var(--ca-control-border);
+    /* Size of the signed-in indicator's initials. */
+    --ca-size-avatar: 24px;
+    /* Fill behind the initials. */
+    --ca-avatar-surface: var(--ca-color-surface-muted);
+    /* Colour of the initials. */
+    --ca-avatar-text: var(--ca-color-text);
+    /* Width of a sheet on wide screens; phones use the full width. */
+    --ca-dialog-width: 560px;
+
     /* Shadows */
 
     /* Soft shadow under the post list. */
@@ -237,11 +266,11 @@
     /* Gap between an element and its focus ring. */
     --ca-focus-ring-offset: 2px;
 
-    /* Motion: data changes only (sort, filter). Reduced motion makes them instant. */
+    /* Motion: data changes only (sort, filter, votes, new posts, sheets). Reduced motion makes them instant. */
 
-    /* Length of sort and filter animations. Reduced motion makes them instant. */
+    /* Length of data-change animations: rows after a sort or filter, vote counts, a new post, sheets. Reduced motion makes them instant. */
     --ca-motion-duration: 200ms;
-    /* Easing for sort and filter animations. */
+    /* Easing for those animations. */
     --ca-motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   }
 

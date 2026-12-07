@@ -34,6 +34,54 @@ export interface Labels {
   statusPrefix: string;
   poweredBy: string;
   statuses: Record<Status, string>;
+  // Sign-in, posting and voting. {app} is the host app's name; other {placeholders} are noted.
+  signIn: string;
+  signInWith: string;
+  signInToVote: string;
+  signInToPost: string;
+  signInPromptBody: string;
+  notNow: string;
+  account: string;
+  /** The account menu's caption above the display name. */
+  signedInWith: string;
+  signOut: string;
+  /** {name} is the display name. */
+  signedIn: string;
+  signedOut: string;
+  signingIn: string;
+  signInAgainTitle: string;
+  signInAgainBody: string;
+  signInUnavailableTitle: string;
+  signInUnavailableBody: string;
+  dismiss: string;
+  newPost: string;
+  newPostTitle: string;
+  titleLabel: string;
+  titlePlaceholder: string;
+  detailsLabel: string;
+  detailsPlaceholder: string;
+  optional: string;
+  /** {name} is the display name. */
+  postingAs: string;
+  post: string;
+  posting: string;
+  cancel: string;
+  posted: string;
+  titleRequired: string;
+  /** {max} is the limit and {n} the current length. */
+  titleTooLong: string;
+  /** {max} is the limit and {n} the current length. */
+  detailsTooLong: string;
+  /** {wait} is a duration such as "9 minutes". */
+  postRateLimited: string;
+  voteRateLimited: string;
+  voteFailed: string;
+  postFailed: string;
+  voteFor: string;
+  /** {n} is the new count. */
+  voted: string;
+  /** {n} is the new count. */
+  unvoted: string;
 }
 
 export interface BrandAsset {

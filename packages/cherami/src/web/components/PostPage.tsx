@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
 import { fetchPost, NotFoundError, type PostDetail } from "../api";
+import { useAuth } from "../auth";
 import { useConfig } from "../config-context";
 import { formatDate } from "../format";
 import { ChevronLeft } from "./icons";
 import { Link } from "./Link";
-import { StatusBadge, VoteCount } from "./parts";
+import { StatusBadge } from "./parts";
+import { VoteButton } from "./Vote";
 
 type State = { kind: "loading" } | { kind: "missing" } | { kind: "error" } | { kind: "ready"; post: PostDetail };
 
@@ -18,10 +20,14 @@ export function PostPage({
   navigate: (href: string) => void;
 }) {
   const { labels } = useConfig();
+  const { generation } = useAuth();
   const [attempt, setAttempt] = useState(0);
-  const request = `${id} ${attempt}`;
+  const request = `${id} ${attempt} ${generation}`;
   const [result, setResult] = useState<{ request: string; state: State }>({ request: "", state: { kind: "loading" } });
-  const state: State = result.request === request ? result.state : { kind: "loading" };
+  // Signing in or out reloads the post in place (for the viewer's vote) without a loading flash.
+  const sameId = result.request.split(" ")[0] === String(id);
+  const state: State =
+    result.request === request || (sameId && result.state.kind === "ready") ? result.state : { kind: "loading" };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -70,14 +76,14 @@ export function PostPage({
     <div className="ca-page">
       <article data-ca="post" data-status={post.status}>
         {back}
-        <div className="ca-post-grid">
+        <div className="ca-post-grid" data-vote="trail">
           <div className="ca-post-main">
             <div className="ca-post-headline">
               <StatusBadge status={post.status} />
               <h1 tabIndex={-1}>{post.title}</h1>
               <div data-ca="post-meta">
                 <span className="ca-post-votes-inline">
-                  <VoteCount count={post.voteCount} size="inline" />
+                  <VoteButton post={post} size="pill" />
                 </span>
                 <span>
                   <span className="ca-visually-hidden">{labels.postedBy} </span>
@@ -94,7 +100,7 @@ export function PostPage({
               </div>
             ) : null}
           </div>
-          <VoteCount count={post.voteCount} />
+          <VoteButton post={post} withWord />
         </div>
       </article>
     </div>

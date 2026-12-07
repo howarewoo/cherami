@@ -1,13 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PublicConfig } from "../config/types";
+import { AuthProvider } from "./auth";
+import { Account } from "./components/Account";
 import { Board } from "./components/Board";
 import { ChevronLeft } from "./components/icons";
 import { Link } from "./components/Link";
 import { NotFound, PostPage } from "./components/PostPage";
+import { SignInNotice } from "./components/SignInNotice";
 import { ConfigContext } from "./config-context";
 import { boardHref, useRoute } from "./router";
 
-export function App({ config }: { config: PublicConfig }) {
+export function App({ config, handoffToken = null }: { config: PublicConfig; handoffToken?: string | null }) {
   const [route, navigate] = useRoute();
   const [message, setMessage] = useState("");
   const { labels } = config;
@@ -34,37 +37,43 @@ export function App({ config }: { config: PublicConfig }) {
 
   return (
     <ConfigContext.Provider value={config}>
-      <a data-ca="skip-link" href="#main">
-        {labels.skipToPosts}
-      </a>
-      <header data-ca="header">
-        <div className="ca-bar">
-          <Link data-ca="brand" href="/" navigate={navigate}>
-            {config.logo ? <Logo logo={config.logo} scheme={config.colorScheme} /> : null}
-            <span data-ca="brand-name">{config.name}</span>
-            {config.label ? <span data-ca="brand-label">{config.label}</span> : null}
-          </Link>
-          {config.backLink ? (
-            <a data-ca="back-link" href={config.backLink.href}>
-              <ChevronLeft />
-              {config.backLink.label}
-            </a>
-          ) : null}
-        </div>
-      </header>
-      <main id="main" data-ca="main" tabIndex={-1}>
-        {route.page === "board" ? (
-          <Board sort={route.sort} status={route.status} navigate={navigate} announce={announce} />
-        ) : route.page === "post" ? (
-          <PostPage id={route.id} backHref={home} navigate={navigate} />
-        ) : (
-          <NotFound backHref={home} navigate={navigate} />
-        )}
-      </main>
-      {config.poweredBy ? <footer data-ca="footer">{labels.poweredBy}</footer> : null}
-      <output className="ca-visually-hidden" aria-live="polite">
-        {message}
-      </output>
+      <AuthProvider announce={announce} handoffToken={handoffToken}>
+        <a data-ca="skip-link" href="#main">
+          {labels.skipToPosts}
+        </a>
+        <header data-ca="header">
+          <div className="ca-bar">
+            <Link data-ca="brand" href="/" navigate={navigate}>
+              {config.logo ? <Logo logo={config.logo} scheme={config.colorScheme} /> : null}
+              <span data-ca="brand-name">{config.name}</span>
+              {config.label ? <span data-ca="brand-label">{config.label}</span> : null}
+            </Link>
+            <div className="ca-bar-actions">
+              {config.backLink ? (
+                <a data-ca="back-link" href={config.backLink.href}>
+                  <ChevronLeft />
+                  <span className="ca-back-text">{config.backLink.label}</span>
+                </a>
+              ) : null}
+              <Account />
+            </div>
+          </div>
+        </header>
+        <main id="main" data-ca="main" tabIndex={-1}>
+          <SignInNotice />
+          {route.page === "board" ? (
+            <Board sort={route.sort} status={route.status} navigate={navigate} announce={announce} />
+          ) : route.page === "post" ? (
+            <PostPage id={route.id} backHref={home} navigate={navigate} />
+          ) : (
+            <NotFound backHref={home} navigate={navigate} />
+          )}
+        </main>
+        {config.poweredBy ? <footer data-ca="footer">{labels.poweredBy}</footer> : null}
+        <output className="ca-visually-hidden" aria-live="polite">
+          {message}
+        </output>
+      </AuthProvider>
     </ConfigContext.Provider>
   );
 }
