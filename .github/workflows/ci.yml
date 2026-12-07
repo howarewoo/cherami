@@ -12,9 +12,9 @@ permissions:
 jobs:
   check:
     name: Lint, typecheck and test
-    # Placeholder: set this once the self-hosted cherami-ci runner exists, then add a
-    # pull_request trigger above.
-    # runs-on: [self-hosted, cherami-ci]
+    # The self-hosted cherami-ci runner doesn't exist yet, so a manual run would wait for it.
+    # Add a pull_request trigger above once it is registered.
+    runs-on: [self-hosted, cherami-ci]
     steps:
       - uses: actions/checkout@v5
       - uses: pnpm/action-setup@v4
