@@ -1,0 +1,47 @@
+/*
+  Example host theme ("Paper"): a deliberately different system from the defaults, set only
+  through the Cher Ami theme contract. Serif headings, square corners, roomier spacing, warm
+  surfaces, a green accent and tinted statuses. No component CSS is touched.
+*/
+:root {
+  --ca-color-canvas: light-dark(#f3efe6, #1a1814);
+  --ca-color-surface: light-dark(#fbf9f4, #22201b);
+  --ca-color-surface-muted: light-dark(#ebe6da, #2b2822);
+  --ca-color-surface-hover: light-dark(#f1ece1, #2f2c25);
+  --ca-color-text: light-dark(#2a2722, #ebe5d8);
+  --ca-color-text-muted: light-dark(#6a6457, #aaa392);
+  --ca-color-border: light-dark(#ddd6c6, #3a362d);
+  --ca-color-border-strong: light-dark(#b9b09c, #575144);
+  --ca-color-accent: light-dark(#3e6b4f, #8fc0a0);
+  --ca-color-accent-contrast: light-dark(#fbf9f4, #1a1814);
+  --ca-color-accent-soft: light-dark(#e3ebdf, #26332a);
+  --ca-color-selection: light-dark(#d5e3d6, #34473a);
+
+  --ca-color-status-open: light-dark(#5d584c, #c2bba9);
+  --ca-color-status-planned: light-dark(#6b4e8a, #c7b2e0);
+  --ca-color-status-planned-surface: light-dark(#ece6f2, #2e2836);
+  --ca-color-status-progress: light-dark(#8a5a12, #e6c07c);
+  --ca-color-status-progress-surface: light-dark(#f4ead6, #352c1c);
+  --ca-color-status-done: light-dark(#3e6b4f, #8fc0a0);
+  --ca-color-status-done-surface: light-dark(#e3ebdf, #26332a);
+
+  --ca-font-body: "Avenir Next", "Segoe UI", "Helvetica Neue", system-ui, sans-serif;
+  --ca-font-heading: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --ca-font-brand: var(--ca-font-heading);
+  --ca-font-size-md: 1.0625rem;
+  --ca-font-size-xl: 1.5rem;
+  --ca-font-size-2xl: 2rem;
+  --ca-font-size-heading: 2rem;
+  --ca-letter-spacing-heading: 0;
+
+  --ca-radius-sm: 0;
+  --ca-radius-md: 0;
+  --ca-radius-lg: 0;
+  --ca-radius-pill: 0;
+
+  --ca-space-unit: 5px;
+  --ca-content-width: 760px;
+  --ca-shadow-sm: none;
+  --ca-shadow-md: none;
+  --ca-focus-ring-width: 3px;
+}

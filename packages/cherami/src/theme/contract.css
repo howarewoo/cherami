@@ -1,0 +1,141 @@
+/*
+  Cher Ami theme contract: every custom property a host can set, with its default.
+
+  Components read only these properties (Stylelint enforces it). A host's theme.css sets any
+  subset on :root and wins over these defaults whatever the load order, because the defaults
+  live in a cascade layer and host CSS does not. Colours use light-dark(), so one declaration
+  covers both schemes. See docs/theming.md for the full reference.
+*/
+@layer cherami.theme, cherami.components;
+
+@layer cherami.theme {
+  :root {
+    color-scheme: light dark;
+
+    /* Colour roles */
+    --ca-color-canvas: light-dark(#f7f7f5, #141516);
+    --ca-color-surface: light-dark(#ffffff, #1b1c1e);
+    --ca-color-surface-muted: light-dark(#f0f0ed, #222326);
+    --ca-color-surface-hover: light-dark(#f4f4f1, #26272a);
+    --ca-color-text: light-dark(#1d1e20, #e8e8e6);
+    --ca-color-text-muted: light-dark(#5f6166, #a3a5aa);
+    --ca-color-border: light-dark(#e3e3df, #2c2d31);
+    --ca-color-border-strong: light-dark(#c9c9c4, #44464b);
+    --ca-color-accent: light-dark(#3f5d78, #9dbad3);
+    --ca-color-accent-contrast: light-dark(#ffffff, #141516);
+    --ca-color-accent-soft: light-dark(#e9eef3, #232c35);
+    --ca-color-link: var(--ca-color-text);
+    --ca-link-underline-offset: 0.2em;
+    --ca-color-selection: light-dark(#d6e1ea, #33475a);
+    --ca-color-selection-text: inherit;
+    --ca-color-floating: var(--ca-color-surface); /* menus and popovers */
+
+    /* Status roles: neutral by default; a host may tint them. */
+    --ca-color-status-text: var(--ca-color-text-muted);
+    --ca-color-status-surface: var(--ca-color-surface-muted);
+    --ca-color-status-open: var(--ca-color-status-text);
+    --ca-color-status-open-surface: var(--ca-color-status-surface);
+    --ca-color-status-planned: var(--ca-color-status-text);
+    --ca-color-status-planned-surface: var(--ca-color-status-surface);
+    --ca-color-status-progress: var(--ca-color-accent);
+    --ca-color-status-progress-surface: var(--ca-color-accent-soft);
+    --ca-color-status-done: var(--ca-color-status-text);
+    --ca-color-status-done-surface: var(--ca-color-status-surface);
+    --ca-color-status-declined: var(--ca-color-status-text);
+    --ca-color-status-declined-surface: transparent;
+    /* Badge outlines: none by default except Declined. */
+    --ca-color-status-border: transparent;
+    --ca-color-status-open-border: var(--ca-color-status-border);
+    --ca-color-status-planned-border: var(--ca-color-status-border);
+    --ca-color-status-progress-border: var(--ca-color-status-border);
+    --ca-color-status-done-border: var(--ca-color-status-border);
+    --ca-color-status-declined-border: var(--ca-color-border);
+
+    /* Type */
+    --ca-font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    --ca-font-heading: var(--ca-font-body);
+    --ca-font-numeric: var(--ca-font-body);
+    --ca-font-title: var(--ca-font-heading); /* post titles in lists and on the post page */
+    --ca-font-brand: var(--ca-font-body); /* the product name in the header */
+    --ca-font-weight-regular: 400;
+    --ca-font-weight-medium: 500;
+    --ca-font-weight-strong: 600;
+    --ca-font-size-xs: 0.8125rem;
+    --ca-font-size-sm: 0.875rem;
+    --ca-font-size-md: 1rem;
+    --ca-font-size-lg: 1.125rem;
+    --ca-font-size-xl: 1.375rem;
+    --ca-font-size-2xl: 1.75rem;
+    --ca-line-height-tight: 1.25;
+    --ca-line-height-body: 1.5;
+    --ca-letter-spacing-heading: -0.01em;
+    --ca-font-weight-heading: var(--ca-font-weight-strong);
+    --ca-text-transform-heading: none; /* board heading only; post titles never transform */
+    --ca-font-size-heading: var(--ca-font-size-2xl);
+    --ca-font-weight-brand: var(--ca-font-weight-strong);
+    --ca-font-size-brand: var(--ca-font-size-md);
+    --ca-text-transform-brand: none;
+
+    /* Shape */
+    --ca-radius-sm: 6px;
+    --ca-radius-md: 8px;
+    --ca-radius-lg: 12px;
+    --ca-radius-pill: 999px;
+    --ca-border-width: 1px;
+
+    /* Space: one unit drives the whole scale. */
+    --ca-space-unit: 4px;
+    --ca-space-1: calc(var(--ca-space-unit) * 1);
+    --ca-space-2: calc(var(--ca-space-unit) * 2);
+    --ca-space-3: calc(var(--ca-space-unit) * 3);
+    --ca-space-4: calc(var(--ca-space-unit) * 4);
+    --ca-space-5: calc(var(--ca-space-unit) * 5);
+    --ca-space-6: calc(var(--ca-space-unit) * 6);
+    --ca-space-8: calc(var(--ca-space-unit) * 8);
+    --ca-space-10: calc(var(--ca-space-unit) * 10);
+    --ca-space-12: calc(var(--ca-space-unit) * 12);
+
+    /* Sizes and layout */
+    --ca-size-control: 36px;
+    --ca-size-target: 44px;
+    --ca-size-icon: 16px;
+    --ca-size-logo: 24px;
+    --ca-size-vote: 56px;
+    --ca-content-width: 720px;
+
+    /* Component recipes built from the roles above. A host can restyle a part without new CSS. */
+    --ca-size-header: 56px;
+    --ca-filter-gap: var(--ca-space-1);
+    --ca-filter-padding: var(--ca-space-3);
+    --ca-filter-radius: var(--ca-radius-pill);
+    --ca-filter-rule: transparent; /* line under the status row */
+    --ca-filter-current-surface: var(--ca-color-accent-soft);
+    --ca-filter-current-text: var(--ca-color-accent);
+    --ca-filter-current-indicator: none; /* e.g. an underline as an inset shadow */
+    --ca-filter-current-weight: var(--ca-font-weight-medium);
+    --ca-badge-radius: var(--ca-radius-pill);
+    --ca-badge-padding: 0 var(--ca-space-2);
+    --ca-control-border: var(--ca-color-border); /* functional edge of sort, select and menu */
+
+    /* Elevation */
+    --ca-shadow-sm: 0 1px 2px light-dark(rgb(20 20 22 / 6%), rgb(0 0 0 / 30%));
+    --ca-shadow-md: 0 6px 20px light-dark(rgb(20 20 22 / 8%), rgb(0 0 0 / 40%));
+
+    /* Focus ring */
+    --ca-focus-ring-color: var(--ca-color-accent);
+    --ca-focus-ring-width: 2px;
+    --ca-focus-ring-offset: 2px;
+
+    /* Motion: data changes only (sort, filter). Reduced motion makes them instant. */
+    --ca-motion-duration: 200ms;
+    --ca-motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+
+  /* The brand config's colorScheme: "system" follows the visitor's setting. */
+  :root[data-ca-scheme="light"] {
+    color-scheme: light;
+  }
+  :root[data-ca-scheme="dark"] {
+    color-scheme: dark;
+  }
+}

@@ -1,0 +1,45 @@
+{
+  "name": "cherami",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Cher Ami: a self-hosted feedback board on one Cloudflare Worker and D1 database.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "exports": {
+    "./config": "./src/config/index.ts"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite build && wrangler dev",
+    "db:migrate": "wrangler d1 migrations apply DB --local",
+    "db:seed": "wrangler d1 execute DB --local --file seed/seed.sql",
+    "lint:css": "stylelint \"src/**/*.css\"",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "@base-ui/react": "^1.9.0",
+    "hono": "^4.13.23",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^1.72.1",
+    "@cloudflare/vitest-plugin": "^1.10.3",
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "@testing-library/react": "^16.3.3",
+    "@testing-library/user-event": "^14.6.14",
+    "@types/node": "^26.6.11",
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "happy-dom": "^21.0.4",
+    "stylelint": "^18.2.0",
+    "stylelint-declaration-strict-value": "^1.13.0",
+    "typescript": "^5.9.3",
+    "vite": "^8.4.1",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.171.0"
+  }
+}

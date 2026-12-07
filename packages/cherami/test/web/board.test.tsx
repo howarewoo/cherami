@@ -1,0 +1,154 @@
+import { act, render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { resolveConfig, publicConfig } from "../../src/config/resolve";
+import type { CheramiConfig, Status } from "../../src/config/types";
+import type { PostPage, PostSummary } from "../../src/worker/posts";
+import { App } from "../../src/web/App";
+import example from "../../../../examples/demo-host/cherami.config";
+
+const post = (id: number, title: string, status: Status, voteCount: number, createdAt: string): PostSummary => ({
+  id,
+  title,
+  excerpt: `${title} details.`,
+  status,
+  voteCount,
+  author: { displayName: "Maya R." },
+  createdAt,
+});
+
+const POSTS = [
+  post(1, "Export as CSV", "planned", 128, "2026-10-02T00:00:00Z"),
+  post(2, "Sync with Health", "in_progress", 214, "2026-08-19T00:00:00Z"),
+  post(3, "Widget for today", "open", 39, "2026-12-01T00:00:00Z"),
+];
+
+let board = POSTS;
+const requests: string[] = [];
+
+function respond(url: string): Response {
+  requests.push(url);
+  const { pathname, searchParams } = new URL(url, location.origin);
+  const one = /^\/api\/posts\/(\d+)$/.exec(pathname);
+  if (one) {
+    const found = board.find((p) => p.id === Number(one[1]));
+    if (!found) return Response.json({ error: "not found" }, { status: 404 });
+    return Response.json({
+      post: { ...found, details: "First paragraph.\n\nSecond paragraph.", updatedAt: found.createdAt },
+    });
+  }
+  const sort = searchParams.get("sort");
+  const status = searchParams.get("status");
+  const posts = board
+    .filter((p) => status === "all" || p.status === status)
+    .sort((a, b) => (sort === "new" ? b.createdAt.localeCompare(a.createdAt) : b.voteCount - a.voteCount));
+  const counts = { all: board.length, open: 0, planned: 0, in_progress: 0, done: 0, declined: 0 };
+  for (const p of board) counts[p.status] += 1;
+  return Response.json({ posts, nextCursor: null, counts } satisfies PostPage);
+}
+
+const renderApp = (config: CheramiConfig = { name: "Acme", label: "Feedback" }) =>
+  render(<App config={publicConfig(resolveConfig(config))} />);
+
+const titles = () =>
+  within(screen.getByRole("list"))
+    .getAllByRole("heading", { level: 2 })
+    .map((h) => h.textContent);
+
+beforeEach(() => {
+  board = POSTS;
+  requests.length = 0;
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (url: string) => respond(url)),
+  );
+});
+
+describe("board list", () => {
+  it("shows posts sorted by votes, and by date after choosing New", async () => {
+    renderApp();
+    expect(await screen.findByText("Sync with Health")).toBeTruthy();
+    expect(titles()).toEqual(["Sync with Health", "Export as CSV", "Widget for today"]);
+
+    await userEvent.click(screen.getByRole("button", { name: "New" }));
+    await vi.waitFor(() => expect(titles()).toEqual(["Widget for today", "Export as CSV", "Sync with Health"]));
+    expect(location.search).toBe("?sort=new");
+    expect(screen.getByRole("button", { name: "New" }).getAttribute("aria-pressed")).toBe("true");
+  });
+
+  it("filters by status from the URL-backed tabs", async () => {
+    renderApp();
+    await screen.findByText("Sync with Health");
+    const nav = screen.getByRole("navigation", { name: "Status" });
+    await userEvent.click(within(nav).getByRole("link", { name: "Planned" }));
+    await vi.waitFor(() => expect(titles()).toEqual(["Export as CSV"]));
+    expect(location.search).toBe("?status=planned");
+    expect(within(nav).getByRole("link", { name: "Planned" }).getAttribute("aria-current")).toBe("page");
+    expect(requests.at(-1)).toContain("status=planned");
+  });
+
+  it("shows only the empty state when the board has no posts", async () => {
+    board = [];
+    renderApp();
+    expect(await screen.findByText("No feedback yet")).toBeTruthy();
+    expect(screen.queryByRole("navigation", { name: "Status" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Top" })).toBeNull();
+  });
+
+  it("links each post to its page, with title, status and votes readable in order", async () => {
+    renderApp();
+    const link = await screen.findByRole("link", { name: "Export as CSV" });
+    expect(link.getAttribute("href")).toBe("/posts/1");
+    const row = link.closest("li");
+    expect(row?.textContent).toMatch(/Export as CSV.*Status: Planned.*Maya R\..*128 votes/);
+  });
+});
+
+describe("post page", () => {
+  it("shows the post's details and a way back to the board", async () => {
+    history.replaceState(null, "", "/posts/1");
+    renderApp();
+    expect(await screen.findByRole("heading", { level: 1, name: "Export as CSV" })).toBeTruthy();
+    expect(screen.getByText("Second paragraph.")).toBeTruthy();
+    expect(screen.getByRole("link", { name: "All feedback" }).getAttribute("href")).toBe("/");
+  });
+
+  it("shows not found for a hidden or missing post", async () => {
+    history.replaceState(null, "", "/posts/99");
+    renderApp();
+    expect(await screen.findByRole("heading", { level: 1, name: "This post isn’t here" })).toBeTruthy();
+  });
+
+  it("opens from the list without a reload", async () => {
+    renderApp();
+    await userEvent.click(await screen.findByRole("link", { name: "Sync with Health" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Sync with Health" })).toBeTruthy();
+    expect(location.pathname).toBe("/posts/2");
+    await act(async () => history.back());
+  });
+});
+
+describe("brand config", () => {
+  it("changes the name, logo, back link, labels and footer", async () => {
+    const back = example.backLink ?? { label: "missing", href: "missing" };
+    renderApp({ ...example, poweredBy: false, labels: { ...example.labels, sortTop: "Most wanted" } });
+    expect(await screen.findByRole("heading", { level: 1, name: "Feedback" })).toBeTruthy();
+    expect(await screen.findByRole("button", { name: "Most wanted" })).toBeTruthy();
+    expect(
+      screen
+        .getByRole("link", { name: /^Lantern/ })
+        .querySelector("img")
+        ?.getAttribute("src"),
+    ).toBe(example.logo?.src);
+    expect(screen.getByRole("link", { name: back.label }).getAttribute("href")).toBe(back.href);
+    expect(
+      within(screen.getByRole("navigation", { name: "Status" })).getByRole("link", { name: "Shipped" }),
+    ).toBeTruthy();
+    expect(screen.queryByText("Feedback board by Cher Ami")).toBeNull();
+  });
+
+  it("shows the footer credit by default", async () => {
+    renderApp();
+    expect(await screen.findByText("Feedback board by Cher Ami")).toBeTruthy();
+  });
+});

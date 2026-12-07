@@ -1,0 +1,249 @@
+import { Select } from "@base-ui/react/select";
+import { Toggle } from "@base-ui/react/toggle";
+import { ToggleGroup } from "@base-ui/react/toggle-group";
+import { useEffect, useRef, useState } from "react";
+import { STATUSES, type Sort, type Status } from "../../config/types";
+import { fetchPosts, type PostPage, type PostSummary } from "../api";
+import { useConfig } from "../config-context";
+import { formatDate } from "../format";
+import { boardHref } from "../router";
+import { useFlip } from "../use-flip";
+import { Check, ChevronDown } from "./icons";
+import { Link } from "./Link";
+import { StatusBadge, VoteCount } from "./parts";
+
+type Filter = Status | "all";
+const FILTERS: Filter[] = ["all", ...STATUSES];
+
+interface BoardProps {
+  sort: Sort;
+  status: Filter;
+  navigate: (href: string, options?: { replace?: boolean }) => void;
+  announce: (message: string) => void;
+}
+
+type State =
+  | { kind: "loading" }
+  | { kind: "error" }
+  | { kind: "ready"; posts: PostSummary[]; counts: PostPage["counts"]; nextCursor: string | null };
+
+export function Board({ sort, status, navigate, announce }: BoardProps) {
+  const { labels } = useConfig();
+  const [attempt, setAttempt] = useState(0);
+  const request = `${sort} ${status} ${attempt}`;
+  const [result, setResult] = useState<{ request: string; state: State }>({ request: "", state: { kind: "loading" } });
+  const [loadingMore, setLoadingMore] = useState(false);
+  const userChange = useRef(false);
+  // While a new sort or filter loads, the previous list stays on screen, marked busy.
+  const state = result.state;
+  const busy = result.request !== request;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchPosts({ sort, status }, controller.signal)
+      .then((page) => {
+        setResult({ request, state: { kind: "ready", ...page } });
+        if (userChange.current) {
+          userChange.current = false;
+          const n = page.posts.length;
+          const which = status === "all" ? labels.allStatuses : labels.statuses[status];
+          announce(`${n} ${n === 1 ? "post" : "posts"}, ${which}, ${sort === "top" ? labels.sortTop : labels.sortNew}`);
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setResult({ request, state: { kind: "error" } });
+      });
+    return () => controller.abort();
+  }, [request, sort, status, labels, announce]);
+
+  const listRef = useRef<HTMLOListElement>(null);
+  const posts = state.kind === "ready" ? state.posts : [];
+  const animateNextChange = useFlip(listRef, posts);
+
+  const go = (nextSort: Sort, nextStatus: Filter) => {
+    userChange.current = true;
+    animateNextChange();
+    navigate(boardHref(nextSort, nextStatus), { replace: true });
+  };
+
+  const showMore = async () => {
+    if (state.kind !== "ready" || !state.nextCursor) return;
+    setLoadingMore(true);
+    try {
+      const page = await fetchPosts({ sort, status, cursor: state.nextCursor });
+      setResult({ request, state: { ...state, posts: [...state.posts, ...page.posts], nextCursor: page.nextCursor } });
+    } catch {
+      announce(labels.loadErrorTitle);
+    } finally {
+      setLoadingMore(false);
+    }
+  };
+
+  const head = (
+    <div className="ca-board-head">
+      <h1 data-ca="board-title" tabIndex={-1}>
+        {labels.boardTitle}
+      </h1>
+      <p data-ca="board-intro">{labels.boardIntro}</p>
+    </div>
+  );
+
+  if (state.kind === "error") {
+    return (
+      <div className="ca-page" data-ca="board">
+        {head}
+        <div data-ca="load-error" role="alert">
+          <h2>{labels.loadErrorTitle}</h2>
+          <p>{labels.loadErrorBody}</p>
+          <button type="button" className="ca-button" onClick={() => setAttempt((n) => n + 1)}>
+            {labels.retry}
+          </button>
+        </div>
+      </div>
+    );
+  }
+
+  if (state.kind === "loading") {
+    return (
+      <div className="ca-page" data-ca="board">
+        {head}
+        <output data-ca="loading">{labels.loading}</output>
+      </div>
+    );
+  }
+
+  // An empty board has nothing to sort or filter: just the heading and the empty state.
+  if (state.counts.all === 0) {
+    return (
+      <div className="ca-page" data-ca="board">
+        {head}
+        <div data-ca="empty">
+          <h2>{labels.emptyTitle}</h2>
+          <p>{labels.emptyBody}</p>
+        </div>
+      </div>
+    );
+  }
+
+  const label = (filter: Filter) => (filter === "all" ? labels.allStatuses : labels.statuses[filter]);
+
+  return (
+    <div className="ca-page" data-ca="board">
+      {head}
+      <div data-ca="board-controls">
+        <nav data-ca="status-filter" aria-label={labels.statusFilter}>
+          {FILTERS.map((filter) => (
+            <Link
+              key={filter}
+              href={boardHref(sort, filter)}
+              aria-current={filter === status ? "page" : undefined}
+              navigate={() => go(sort, filter)}
+            >
+              {label(filter)}
+            </Link>
+          ))}
+        </nav>
+        <StatusMenu value={status} counts={state.counts} label={label} onChange={(next) => go(sort, next)} />
+        <ToggleGroup
+          data-ca="sort"
+          aria-label={labels.sortLabel}
+          value={[sort]}
+          onValueChange={(value: string[]) => {
+            const next = value[0];
+            if (next === "top" || next === "new") go(next, status);
+          }}
+        >
+          <Toggle value="top">{labels.sortTop}</Toggle>
+          <Toggle value="new">{labels.sortNew}</Toggle>
+        </ToggleGroup>
+      </div>
+
+      {posts.length === 0 ? (
+        <div data-ca="empty">
+          <h2>{labels.filterEmptyTitle.replace("{status}", label(status))}</h2>
+          <p>
+            <button type="button" className="ca-link-button" onClick={() => go(sort, "all")}>
+              {labels.filterEmptyAction}
+            </button>
+          </p>
+        </div>
+      ) : (
+        <ol data-ca="post-list" ref={listRef} aria-busy={busy || undefined}>
+          {posts.map((post) => (
+            <li key={post.id} data-ca="post-item" data-post-id={post.id} data-status={post.status}>
+              <article className="ca-row">
+                <div className="ca-row-body">
+                  <h2 data-ca="post-title">
+                    <Link href={`/posts/${post.id}`} navigate={navigate}>
+                      {post.title}
+                    </Link>
+                  </h2>
+                  {post.excerpt ? <p data-ca="post-excerpt">{post.excerpt}</p> : null}
+                  <div data-ca="post-meta">
+                    <StatusBadge status={post.status} />
+                    <span>{post.author.displayName}</span>
+                    <time dateTime={post.createdAt}>{formatDate(post.createdAt)}</time>
+                  </div>
+                </div>
+                <VoteCount count={post.voteCount} />
+              </article>
+            </li>
+          ))}
+        </ol>
+      )}
+
+      {state.nextCursor ? (
+        <div data-ca="show-more">
+          <button type="button" className="ca-button" onClick={showMore} disabled={loadingMore}>
+            {labels.showMore}
+          </button>
+        </div>
+      ) : null}
+    </div>
+  );
+}
+
+/** Phone status filter: a compact button opening a themed list with counts (Base UI Select). */
+function StatusMenu(props: {
+  value: Filter;
+  counts: PostPage["counts"];
+  label: (filter: Filter) => string;
+  onChange: (filter: Filter) => void;
+}) {
+  const { labels } = useConfig();
+  return (
+    <div data-ca="status-menu">
+      <Select.Root
+        value={props.value}
+        modal={false}
+        onValueChange={(value: Filter | null) => {
+          if (value) props.onChange(value);
+        }}
+      >
+        <Select.Label className="ca-visually-hidden">{labels.statusFilter}</Select.Label>
+        <Select.Trigger data-ca="status-menu-button">
+          <span>{props.label(props.value)}</span>
+          <span className="ca-count">{props.counts[props.value]}</span>
+          <Select.Icon render={<ChevronDown />} />
+        </Select.Trigger>
+        <Select.Portal>
+          <Select.Positioner className="ca-menu-positioner" alignItemWithTrigger={false} sideOffset={4} align="start">
+            <Select.Popup data-ca="status-menu-list">
+              <Select.List>
+                {FILTERS.map((filter) => (
+                  <Select.Item key={filter} value={filter} data-ca="status-menu-option">
+                    <Select.ItemText>{props.label(filter)}</Select.ItemText>
+                    <span className="ca-count">{props.counts[filter]}</span>
+                    <span>
+                      <Select.ItemIndicator render={<Check />} />
+                    </span>
+                  </Select.Item>
+                ))}
+              </Select.List>
+            </Select.Popup>
+          </Select.Positioner>
+        </Select.Portal>
+      </Select.Root>
+    </div>
+  );
+}

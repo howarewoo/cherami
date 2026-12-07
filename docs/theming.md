@@ -1,0 +1,213 @@
+# Theming Cher Ami
+
+Every part of the board is styled through one contract: the `--ca-*` custom properties below. A host supplies one `theme.css` that sets any of them, and the board changes everywhere with no component edits. Stylelint enforces the contract: component CSS can only read these properties, never raw colours, lengths or fonts.
+
+## How a theme loads
+
+1. The contract defaults (`packages/cherami/src/theme/contract.css`), in the `cherami.theme` cascade layer.
+2. The component styles, in the `cherami.components` layer.
+3. The host's `theme.css` (brand config `theme`), not in a layer, so it always wins over the defaults whatever the load order.
+4. The optional custom CSS (brand config `customCss`), loaded last, for changes the contract doesn't cover.
+
+A theme sets properties on `:root`:
+
+```css
+:root {
+  --ca-color-accent: light-dark(#3e6b4f, #8fc0a0);
+  --ca-font-heading: Georgia, serif;
+  --ca-radius-md: 0;
+  --ca-space-unit: 5px;
+}
+```
+
+`examples/demo-host/theme.css` is a complete example.
+
+## Light and dark
+
+The page follows the visitor's system setting by default (`color-scheme: light dark`). Write each colour once with `light-dark(<light>, <dark>)`. The brand config's `colorScheme` can force `"light"` or `"dark"`. To support higher contrast, a theme can add its own `@media (prefers-contrast: more)` block that sets stronger values.
+
+## Fonts
+
+Set font stacks through `--ca-font-body`, `--ca-font-heading`, `--ca-font-title`, `--ca-font-numeric` and `--ca-font-brand`. A theme can load its own faces with `@font-face` using absolute URLs. Bundling font files from a host's config directory arrives with packaging (#4).
+
+## Properties
+
+### Colour roles
+
+| Property                     | Default                        | Use                                                                    |
+| ---------------------------- | ------------------------------ | ---------------------------------------------------------------------- |
+| `--ca-color-canvas`          | `light-dark(#f7f7f5, #141516)` | Page background                                                        |
+| `--ca-color-surface`         | `light-dark(#ffffff, #1b1c1e)` | Header, post list and other raised surfaces                            |
+| `--ca-color-surface-muted`   | `light-dark(#f0f0ed, #222326)` | Subtle fills: pressed sort option, default status badges               |
+| `--ca-color-surface-hover`   | `light-dark(#f4f4f1, #26272a)` | Row hover                                                              |
+| `--ca-color-text`            | `light-dark(#1d1e20, #e8e8e6)` | Primary text                                                           |
+| `--ca-color-text-muted`      | `light-dark(#5f6166, #a3a5aa)` | Secondary text: intro, excerpts, meta, counts                          |
+| `--ca-color-border`          | `light-dark(#e3e3df, #2c2d31)` | Decorative separators and the post list edge                           |
+| `--ca-color-border-strong`   | `light-dark(#c9c9c4, #44464b)` | Stronger boundary: empty-state outline                                 |
+| `--ca-color-accent`          | `light-dark(#3f5d78, #9dbad3)` | The one accent: current filter text, In progress, focus ring           |
+| `--ca-color-accent-contrast` | `light-dark(#ffffff, #141516)` | Text on a filled accent (reserved for the vote and post buttons in #2) |
+| `--ca-color-accent-soft`     | `light-dark(#e9eef3, #232c35)` | Selected fills: current filter, highlighted menu option                |
+| `--ca-color-link`            | `var(--ca-color-text)`         | Link text                                                              |
+| `--ca-link-underline-offset` | `0.2em`                        | Underline offset for links                                             |
+| `--ca-color-selection`       | `light-dark(#d6e1ea, #33475a)` | Text selection background                                              |
+| `--ca-color-selection-text`  | `inherit`                      | Text selection colour                                                  |
+| `--ca-color-floating`        | `var(--ca-color-surface)`      | Menus and popovers (the phone status menu)                             |
+
+### Status colours
+
+| Property                             | Default                          | Use                                    |
+| ------------------------------------ | -------------------------------- | -------------------------------------- |
+| `--ca-color-status-text`             | `var(--ca-color-text-muted)`     | Default text for every status badge    |
+| `--ca-color-status-surface`          | `var(--ca-color-surface-muted)`  | Default fill for every status badge    |
+| `--ca-color-status-open`             | `var(--ca-color-status-text)`    | Open badge text                        |
+| `--ca-color-status-open-surface`     | `var(--ca-color-status-surface)` | Open badge fill                        |
+| `--ca-color-status-planned`          | `var(--ca-color-status-text)`    | Planned badge text                     |
+| `--ca-color-status-planned-surface`  | `var(--ca-color-status-surface)` | Planned badge fill                     |
+| `--ca-color-status-progress`         | `var(--ca-color-accent)`         | In progress badge text                 |
+| `--ca-color-status-progress-surface` | `var(--ca-color-accent-soft)`    | In progress badge fill                 |
+| `--ca-color-status-done`             | `var(--ca-color-status-text)`    | Done badge text                        |
+| `--ca-color-status-done-surface`     | `var(--ca-color-status-surface)` | Done badge fill                        |
+| `--ca-color-status-declined`         | `var(--ca-color-status-text)`    | Declined badge text                    |
+| `--ca-color-status-declined-surface` | `transparent`                    | Declined badge fill                    |
+| `--ca-color-status-border`           | `transparent`                    | Default outline for every status badge |
+| `--ca-color-status-open-border`      | `var(--ca-color-status-border)`  | Open badge outline                     |
+| `--ca-color-status-planned-border`   | `var(--ca-color-status-border)`  | Planned badge outline                  |
+| `--ca-color-status-progress-border`  | `var(--ca-color-status-border)`  | In progress badge outline              |
+| `--ca-color-status-done-border`      | `var(--ca-color-status-border)`  | Done badge outline                     |
+| `--ca-color-status-declined-border`  | `var(--ca-color-border)`         | Declined badge outline                 |
+
+### Type
+
+| Property                      | Default                                                    | Use                                                                     |
+| ----------------------------- | ---------------------------------------------------------- | ----------------------------------------------------------------------- |
+| `--ca-font-body`              | `system-ui, -apple-system, "Segoe UI", Roboto, sans-serif` | Interface text                                                          |
+| `--ca-font-heading`           | `var(--ca-font-body)`                                      | The board heading and other headings                                    |
+| `--ca-font-numeric`           | `var(--ca-font-body)`                                      | Vote counts and filter counts (key figures)                             |
+| `--ca-font-title`             | `var(--ca-font-heading)`                                   | Post titles in the list and on the post page                            |
+| `--ca-font-brand`             | `var(--ca-font-body)`                                      | Product name in the header                                              |
+| `--ca-font-weight-regular`    | `400`                                                      | Regular weight                                                          |
+| `--ca-font-weight-medium`     | `500`                                                      | Medium weight: filter labels, badges                                    |
+| `--ca-font-weight-strong`     | `600`                                                      | Strong weight: headings, vote counts                                    |
+| `--ca-font-size-xs`           | `0.8125rem`                                                | Meta, badges, footer                                                    |
+| `--ca-font-size-sm`           | `0.875rem`                                                 | Excerpts, controls, back links                                          |
+| `--ca-font-size-md`           | `1rem`                                                     | Body and post titles in the list                                        |
+| `--ca-font-size-lg`           | `1.125rem`                                                 | Vote counts, empty-state headings                                       |
+| `--ca-font-size-xl`           | `1.375rem`                                                 | Post page title on phones                                               |
+| `--ca-font-size-2xl`          | `1.75rem`                                                  | Post page title                                                         |
+| `--ca-line-height-tight`      | `1.25`                                                     | Headings and figures                                                    |
+| `--ca-line-height-body`       | `1.5`                                                      | Body text                                                               |
+| `--ca-letter-spacing-heading` | `-0.01em`                                                  | Heading tracking                                                        |
+| `--ca-font-weight-heading`    | `var(--ca-font-weight-strong)`                             | Board heading weight                                                    |
+| `--ca-text-transform-heading` | `none`                                                     | Board heading case (for example uppercase). Post titles never transform |
+| `--ca-font-size-heading`      | `var(--ca-font-size-2xl)`                                  | Board heading size                                                      |
+| `--ca-font-weight-brand`      | `var(--ca-font-weight-strong)`                             | Product name weight                                                     |
+| `--ca-font-size-brand`        | `var(--ca-font-size-md)`                                   | Product name size                                                       |
+| `--ca-text-transform-brand`   | `none`                                                     | Product name case                                                       |
+
+### Shape
+
+| Property            | Default | Use                                         |
+| ------------------- | ------- | ------------------------------------------- |
+| `--ca-radius-sm`    | `6px`   | Small corners: inner controls, menu options |
+| `--ca-radius-md`    | `8px`   | Controls: sort, menu button, vote box       |
+| `--ca-radius-lg`    | `12px`  | Post list and empty states                  |
+| `--ca-radius-pill`  | `999px` | Pill shapes                                 |
+| `--ca-border-width` | `1px`   | Every border and outline width              |
+
+### Space
+
+| Property          | Default                           | Use                                                                                     |
+| ----------------- | --------------------------------- | --------------------------------------------------------------------------------------- |
+| `--ca-space-unit` | `4px`                             | The spacing unit. Every --ca-space-N is N times this, so one value rescales all spacing |
+| `--ca-space-1`    | `calc(var(--ca-space-unit) * 1)`  | 1 × the spacing unit                                                                    |
+| `--ca-space-2`    | `calc(var(--ca-space-unit) * 2)`  | 2 × the spacing unit                                                                    |
+| `--ca-space-3`    | `calc(var(--ca-space-unit) * 3)`  | 3 × the spacing unit                                                                    |
+| `--ca-space-4`    | `calc(var(--ca-space-unit) * 4)`  | 4 × the spacing unit                                                                    |
+| `--ca-space-5`    | `calc(var(--ca-space-unit) * 5)`  | 5 × the spacing unit                                                                    |
+| `--ca-space-6`    | `calc(var(--ca-space-unit) * 6)`  | 6 × the spacing unit                                                                    |
+| `--ca-space-8`    | `calc(var(--ca-space-unit) * 8)`  | 8 × the spacing unit                                                                    |
+| `--ca-space-10`   | `calc(var(--ca-space-unit) * 10)` | 10 × the spacing unit                                                                   |
+| `--ca-space-12`   | `calc(var(--ca-space-unit) * 12)` | 12 × the spacing unit                                                                   |
+
+### Sizes and layout
+
+| Property             | Default | Use                                              |
+| -------------------- | ------- | ------------------------------------------------ |
+| `--ca-size-control`  | `36px`  | Control height: filter tabs, sort, menu button   |
+| `--ca-size-target`   | `44px`  | Minimum touch target: header links, menu options |
+| `--ca-size-icon`     | `16px`  | Icons                                            |
+| `--ca-size-logo`     | `24px`  | Logo height and width                            |
+| `--ca-size-vote`     | `56px`  | Vote box width and height                        |
+| `--ca-content-width` | `720px` | Width of the content column                      |
+| `--ca-size-header`   | `56px`  | Header height                                    |
+
+### Component recipes
+
+| Property                        | Default                        | Use                                                                                          |
+| ------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------- |
+| `--ca-filter-gap`               | `var(--ca-space-1)`            | Gap between status filter tabs                                                               |
+| `--ca-filter-padding`           | `var(--ca-space-3)`            | Inline padding of each tab                                                                   |
+| `--ca-filter-radius`            | `var(--ca-radius-pill)`        | Tab corners                                                                                  |
+| `--ca-filter-rule`              | `transparent`                  | Line under the tab row (transparent for none)                                                |
+| `--ca-filter-current-surface`   | `var(--ca-color-accent-soft)`  | Current tab fill                                                                             |
+| `--ca-filter-current-text`      | `var(--ca-color-accent)`       | Current tab text                                                                             |
+| `--ca-filter-current-indicator` | `none`                         | Current tab indicator as a box-shadow, for example an underline: inset 0 -2px 0 currentColor |
+| `--ca-filter-current-weight`    | `var(--ca-font-weight-medium)` | Current tab weight                                                                           |
+| `--ca-badge-radius`             | `var(--ca-radius-pill)`        | Status badge corners                                                                         |
+| `--ca-badge-padding`            | `0 var(--ca-space-2)`          | Status badge padding                                                                         |
+| `--ca-control-border`           | `var(--ca-color-border)`       | Functional edge of the sort control, menu button and menu                                    |
+
+### Elevation, focus and motion
+
+| Property                 | Default                                                       | Use                                                                                    |
+| ------------------------ | ------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `--ca-shadow-sm`         | `0 1px 2px light-dark(rgb(20 20 22 / 6%), rgb(0 0 0 / 30%))`  | Post list shadow                                                                       |
+| `--ca-shadow-md`         | `0 6px 20px light-dark(rgb(20 20 22 / 8%), rgb(0 0 0 / 40%))` | Menu shadow                                                                            |
+| `--ca-focus-ring-color`  | `var(--ca-color-accent)`                                      | Keyboard focus ring colour                                                             |
+| `--ca-focus-ring-width`  | `2px`                                                         | Focus ring width                                                                       |
+| `--ca-focus-ring-offset` | `2px`                                                         | Focus ring offset                                                                      |
+| `--ca-motion-duration`   | `200ms`                                                       | How long rows take to move after a sort or filter change. Instant under reduced motion |
+| `--ca-motion-ease`       | `cubic-bezier(0.2, 0.8, 0.2, 1)`                              | Easing for that movement                                                               |
+
+## Stable data attributes
+
+Each main part of the page carries a `data-ca` attribute that custom CSS can target. These names are a public interface; renaming one is a breaking change.
+
+| Attribute                      | Part                                                            |
+| ------------------------------ | --------------------------------------------------------------- |
+| `data-ca="skip-link"`          | Skip link                                                       |
+| `data-ca="header"`             | Page header                                                     |
+| `data-ca="brand"`              | Logo, product name and label (links to the board)               |
+| `data-ca="logo"`               | Logo image                                                      |
+| `data-ca="brand-name"`         | Product name                                                    |
+| `data-ca="brand-label"`        | Label beside the name                                           |
+| `data-ca="back-link"`          | "Back to <app>" link                                            |
+| `data-ca="main"`               | Main content                                                    |
+| `data-ca="board"`              | Board page                                                      |
+| `data-ca="board-title"`        | Board heading                                                   |
+| `data-ca="board-intro"`        | Board introduction                                              |
+| `data-ca="board-controls"`     | Filter and sort row                                             |
+| `data-ca="status-filter"`      | Status tabs (wider screens)                                     |
+| `data-ca="status-menu"`        | Status menu (phones)                                            |
+| `data-ca="status-menu-button"` | Status menu button                                              |
+| `data-ca="status-menu-list"`   | Status menu list                                                |
+| `data-ca="status-menu-option"` | One status option                                               |
+| `data-ca="sort"`               | Top and New                                                     |
+| `data-ca="post-list"`          | Post list                                                       |
+| `data-ca="post-item"`          | One post in the list; also has `data-status` and `data-post-id` |
+| `data-ca="post-title"`         | Post title                                                      |
+| `data-ca="post-excerpt"`       | Post excerpt                                                    |
+| `data-ca="post-meta"`          | Status, author and date                                         |
+| `data-ca="vote-count"`         | Vote count; `data-size="inline"` on the compact form            |
+| `data-ca="status-badge"`       | Status badge; also has `data-status`                            |
+| `data-ca="show-more"`          | Show more button row                                            |
+| `data-ca="loading"`            | Loading message                                                 |
+| `data-ca="empty"`              | Empty board, or a filter with no posts                          |
+| `data-ca="load-error"`         | Load error with Try again                                       |
+| `data-ca="post"`               | Post page; also has `data-status`                               |
+| `data-ca="post-back"`          | Link back to the board                                          |
+| `data-ca="post-details"`       | Post details                                                    |
+| `data-ca="not-found"`          | Missing or hidden post                                          |
+| `data-ca="footer"`             | Footer credit                                                   |
+
+`data-status` values are `open`, `planned`, `in_progress`, `done` and `declined`.

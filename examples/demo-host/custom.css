@@ -1,0 +1,7 @@
+/*
+  Optional custom CSS, loaded last. Use it for deeper changes the theme contract doesn't cover,
+  targeting the documented data-ca attributes. Prefer contract properties where they exist.
+*/
+[data-ca="footer"] {
+  border-block-start: var(--ca-border-width) solid var(--ca-color-border);
+}

@@ -1,0 +1,29 @@
+name: CI
+
+# Runs only when started by hand for now: GitHub-hosted runners aren't available for this
+# repository yet, and a pull_request trigger would leave checks queued with no runner.
+# Local checks on the pushed head are the gate until a runner exists.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Lint, typecheck and test
+    # Placeholder: set this once the self-hosted cherami-ci runner exists, then add a
+    # pull_request trigger above.
+    # runs-on: [self-hosted, cherami-ci]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      - run: pnpm format:check
+      - run: pnpm typecheck
+      - run: pnpm test

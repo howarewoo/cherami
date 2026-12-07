@@ -1,0 +1,9 @@
+.bad-color {
+  color: #ff0000;
+}
+.bad-length {
+  padding: 12px;
+}
+.bad-font {
+  font-family: Georgia, serif;
+}

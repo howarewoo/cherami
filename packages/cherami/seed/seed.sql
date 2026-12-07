@@ -1,0 +1,83 @@
+-- Local development seed: a dozen posts across every status, one hidden post, and votes from
+-- synthetic voters so Top sorting has something to sort. Safe to re-run: it clears the tables first.
+DELETE FROM votes;
+DELETE FROM posts;
+DELETE FROM users;
+
+INSERT INTO users (id, host_user_id, display_name) VALUES
+  (1, 'seed-maya', 'Maya R.'),
+  (2, 'seed-jonas', 'Jonas P.'),
+  (3, 'seed-priya', 'Priya S.'),
+  (4, 'seed-tom', 'Tom W.'),
+  (5, 'seed-ana', 'Ana L.'),
+  (6, 'seed-chris', 'Chris D.'),
+  (7, 'seed-lena', 'Lena K.'),
+  (8, 'seed-sam', 'Sam O.'),
+  (9, 'seed-ivy', 'Ivy C.'),
+  (10, 'seed-rob', 'Rob M.'),
+  (11, 'seed-nora', 'Nora B.'),
+  (12, 'seed-spam', 'Spam account');
+
+-- 220 synthetic voters, ids 101 to 320.
+WITH RECURSIVE n(i) AS (SELECT 101 UNION ALL SELECT i + 1 FROM n WHERE i < 320)
+INSERT INTO users (id, host_user_id, display_name)
+SELECT i, 'seed-voter-' || i, 'Voter ' || i FROM n;
+
+INSERT INTO posts (id, title, details, status, hidden, author_id, created_at, updated_at) VALUES
+  (1, 'Export history as CSV',
+   'I keep a spreadsheet going back years. An export of everything I have logged, with dates, would let me keep it in sync.
+
+A per-category export would be enough to start.',
+   'planned', 0, 1, 1790985600000, 1790985600000),
+  (2, 'Sync with Apple Health',
+   'Sessions logged here should show up in Apple Health, so I do not have to log them twice.
+
+Reading body weight back from Health would be a bonus.
+
+Update from the team: the first version writes completed sessions to Health. Reading weight back comes after.',
+   'in_progress', 0, 2, 1787184000000, 1787184000000),
+  (3, 'Keep the timer running when the screen locks',
+   'When my phone locks the timer pauses, so I lose track of time.
+
+Shipped in 2.4: the timer now runs in the background and notifies you when it is done.',
+   'done', 0, 3, 1781222400000, 1781222400000),
+  (4, 'Calculator for common conversions',
+   'A small calculator for the conversions I look up every week.',
+   'open', 0, 4, 1795305600000, 1795305600000),
+  (5, 'Group two items together',
+   'Let me link two items so they are handled as one step.',
+   'planned', 0, 5, 1790812800000, 1790812800000),
+  (6, 'Dark mode follows the system setting',
+   'The app should switch to dark when my phone does, instead of a separate toggle.
+
+Shipped in 2.2.',
+   'done', 0, 6, 1777939200000, 1777939200000),
+  (7, 'Share a list with a friend',
+   'A link that opens my list in their app, so we can follow the same plan.',
+   'open', 0, 7, 1795910400000, 1795910400000),
+  (8, 'Home screen widget for today',
+   'A small widget showing what is planned for today.',
+   'open', 0, 8, 1796169600000, 1796169600000),
+  (9, 'Track measurements beyond weight',
+   'Waist, hips, arms and so on, with a simple chart for each over time.',
+   'in_progress', 0, 9, 1792108800000, 1792108800000),
+  (10, 'Public feed of what friends are doing',
+   'A feed of what friends did today.
+
+Not planned: we want to keep the app private and focused on your own record.',
+   'declined', 0, 10, 1783555200000, 1783555200000),
+  (11, 'Choose units per item',
+   'Some of my things are measured in pounds and some in kilograms. A per-item unit would fix my logs.',
+   'open', 0, 11, 1796342400000, 1796342400000),
+  (12, 'Buy cheap followers now',
+   'Spam that an admin hid. It must never appear on the public board.',
+   'open', 1, 12, 1796428800000, 1796428800000);
+
+-- Votes: the first N synthetic voters vote for each post.
+WITH targets(post_id, n) AS (
+  VALUES (1, 128), (2, 214), (3, 96), (4, 73), (5, 61), (6, 158),
+         (7, 44), (8, 39), (9, 52), (10, 12), (11, 27), (12, 3)
+),
+voters(i) AS (SELECT id FROM users WHERE id BETWEEN 101 AND 320)
+INSERT INTO votes (post_id, user_id)
+SELECT t.post_id, v.i FROM targets t JOIN voters v ON v.i < 101 + t.n;

@@ -1,0 +1,92 @@
+/** The five fixed post statuses. Hosts rename them through `labels.statuses`. */
+export const STATUSES = ["open", "planned", "in_progress", "done", "declined"] as const;
+export type Status = (typeof STATUSES)[number];
+
+export const SORTS = ["top", "new"] as const;
+export type Sort = (typeof SORTS)[number];
+
+/** Every visible string on the board. Any subset can be overridden in the brand config. */
+export interface Labels {
+  boardTitle: string;
+  boardIntro: string;
+  /** Status filter option for every status. */
+  allStatuses: string;
+  statusFilter: string;
+  sortTop: string;
+  sortNew: string;
+  sortLabel: string;
+  votes: { one: string; other: string };
+  backToBoard: string;
+  showMore: string;
+  loading: string;
+  emptyTitle: string;
+  emptyBody: string;
+  /** Shown when a status filter matches nothing. `{status}` is replaced with the status name. */
+  filterEmptyTitle: string;
+  filterEmptyAction: string;
+  notFoundTitle: string;
+  notFoundBody: string;
+  loadErrorTitle: string;
+  loadErrorBody: string;
+  retry: string;
+  skipToPosts: string;
+  postedBy: string;
+  statusPrefix: string;
+  poweredBy: string;
+  statuses: Record<Status, string>;
+}
+
+export interface BrandAsset {
+  /** Path relative to the config file, or an absolute URL. */
+  src: string;
+  /** Optional variant for dark mode. */
+  srcDark?: string;
+}
+
+/** What a host writes in `cherami.config.ts`. */
+export interface CheramiConfig {
+  /**
+   * Public origin of this board, for example "https://feedback.example.com". Nothing in Cher Ami
+   * assumes a fixed domain; absolute links and the sign-in handoff (#2) read it from here.
+   */
+  origin?: string;
+  /** Product name in the header, for example "Acme". */
+  name: string;
+  /** Quiet label beside the name, for example "Feedback". */
+  label?: string;
+  logo?: BrandAsset & { alt?: string };
+  favicon?: string;
+  /** The "back to <app>" link in the header. */
+  backLink?: { label: string; href: string };
+  /** The host's theme.css: sets any of the --ca-* custom properties. Loaded after the defaults. */
+  theme?: string;
+  /** Optional CSS loaded last, for deeper overrides through the data-ca attributes. */
+  customCss?: string;
+  /** "system" (default) follows the visitor's setting. */
+  colorScheme?: "system" | "light" | "dark";
+  /** Show the "Feedback board by Cher Ami" footer credit. Defaults to true. */
+  poweredBy?: boolean;
+  labels?: Partial<Omit<Labels, "statuses" | "votes">> & {
+    statuses?: Partial<Record<Status, string>>;
+    votes?: Partial<Labels["votes"]>;
+  };
+}
+
+/** What the web app receives. Asset paths are public URLs. */
+export interface PublicConfig {
+  name: string;
+  label: string | null;
+  logo: { src: string; srcDark: string | null; alt: string } | null;
+  favicon: string | null;
+  backLink: { label: string; href: string } | null;
+  colorScheme: "system" | "light" | "dark";
+  poweredBy: boolean;
+  labels: Labels;
+}
+
+/** Everything the Worker knows about one board: the public config plus its stylesheets. */
+export interface BoardConfig extends PublicConfig {
+  origin: string | null;
+  theme: string | null;
+  customCss: string | null;
+}

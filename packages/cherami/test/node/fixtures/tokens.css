@@ -1,0 +1,10 @@
+.good {
+  color: var(--ca-color-text);
+  padding: var(--ca-space-3);
+  font-family: var(--ca-font-body);
+}
+@media (max-width: 40em) {
+  .good {
+    padding: 0;
+  }
+}
