@@ -203,7 +203,7 @@ Versions follow semver. Each release is a `vX.Y.Z` tag, a section in [CHANGELOG.
 
 **To release:**
 
-1. On a branch, set `version` in `packages/cherami/package.json`, rename `## [Unreleased]` in CHANGELOG.md to `## [X.Y.Z] - YYYY-MM-DD`, update the version in the install lines of this README's quick start and the docs (`apps/site/content/docs/`), and merge that to main. The landing page reads the version from the package.
+1. On a branch, set `version` in `packages/cherami/package.json`, rename `## [Unreleased]` in CHANGELOG.md to `## [X.Y.Z] - YYYY-MM-DD`, update the version in this README's quick start install line (the docs' install lines follow the package version), and merge that to main. The landing page reads the version from the package.
 2. On an up-to-date main, run `pnpm release`. It refuses a dirty tree, any branch but main, a main that differs from origin, and a tag that already exists here or on origin. Then it runs `pnpm check` and the site build, builds the package (`pnpm build:package`, which empties `dist/` first and lists what it built in `dist/files.json`), refuses if `dist/` holds anything else or is missing a listed file, commits the build on a detached release commit, tags it `vX.Y.Z` with the notes, pushes the tag, and runs `gh release create` with the changelog section.
 
 `pnpm release --no-publish` stops after the local tag and pushes nothing (delete it with `git tag -d vX.Y.Z`). `pnpm release notes vX.Y.Z` prints a version's notes.

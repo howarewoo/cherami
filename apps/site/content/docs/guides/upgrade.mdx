@@ -3,7 +3,7 @@ title: Install and upgrade
 description: Install a Cher Ami release tag, including while the repository is private, and move a board to a newer version.
 ---
 
-Cher Ami has no npm package. Each release is a git tag, such as `v0.1.0`, that you install straight from GitHub. The [releases reference](/docs/reference/releases/) explains what a tag holds and what counts as a breaking change.
+Cher Ami has no npm package. Each release is a git tag, such as `v1.2.3`, that you install straight from GitHub. The [releases reference](/docs/reference/releases/) explains what a tag holds and what counts as a breaking change.
 
 ## Install a release
 
@@ -41,7 +41,7 @@ Any machine that installs the board, such as a CI runner or a build service, nee
 2. Install the new tag:
 
    ```sh
-   pnpm add github:howarewoo/cherami#v0.2.0
+   pnpm add github:howarewoo/cherami#vX.Y.Z   # the new tag
    ```
 
 3. Apply any new database migrations locally, and try the board:

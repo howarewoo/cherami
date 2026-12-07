@@ -16,19 +16,33 @@ Your adapter replaces only the check of the credential and the admin question. T
 3. The board passes the credential to your adapter's `verifyHandoff`, and checks that the state it returns matches the tab that started the sign-in.
 4. The board records the credential's ID so it works once, stores the user and starts the session.
 
-So your credential must carry the sign-in state, a unique ID and an expiry, and your app must still check that `returnTo` is on the board's origin. `checkReturnTo` from `cherami/host` does that check for any credential.
+So your credential must carry what the built-in adapter checks in its JWT, and `verifyHandoff` must check each one:
+
+| The credential must carry           | In the built-in JWT | If you leave it out                                                             |
+| ----------------------------------- | ------------------- | ------------------------------------------------------------------------------- |
+| This board's origin as its audience | `aud`               | A credential minted for another board signs the same person in here. See below. |
+| A signature your adapter can check  | the JWT signature   | Anyone can forge a credential for any user.                                     |
+| Who the person is                   | `sub` and `name`    | The board has no user to sign in.                                               |
+| An expiry, a few minutes at most    | `exp` and `iat`     | A leaked credential works for as long as it says.                               |
+| A unique ID                         | `jti`               | The board can't make the credential work only once.                             |
+| The sign-in state from `returnTo`   | `nonce`             | Someone can sign a person in as somebody else with a link (login CSRF).         |
+
+**Bind every credential to this board's origin.** Put the board's `origin` in the credential as its audience when your app mints it, and in `verifyHandoff`, throw `InvalidHandoff` unless the audience is exactly this board's `origin`. A signature alone isn't enough when one identity provider serves several boards, or your app's other services. Without the audience check, a credential minted for a different board, which that board's operator can see, signs the same person in on yours as that person, including as an admin. The built-in adapter refuses such a token with `unexpected "aud" claim value`.
+
+Your app must also still check that `returnTo` is on the board's origin. `checkReturnTo` from `cherami/host` does that check for any credential.
 
 ## 1. Implement verifyHandoff and isAdmin
 
 ```ts title="src/my-auth.ts"
 import { InvalidHandoff, SignInUnavailable, type AuthAdapter } from "cherami";
 
-export function myAuth(options: { admins: string[] }): AuthAdapter {
+export function myAuth(options: { origin: string; admins: string[] }): AuthAdapter {
   return {
     async verifyHandoff(credential, now) {
       let claims;
       try {
-        claims = await checkWithMyProvider(credential, now);
+        // Checks the signature, the expiry and that the audience is exactly this board's origin.
+        claims = await checkWithMyProvider(credential, { audience: options.origin, now });
       } catch (error) {
         if (isNetworkError(error)) throw new SignInUnavailable("provider unreachable", { cause: error });
         throw new InvalidHandoff("credential rejected", { cause: error });
@@ -49,7 +63,7 @@ export function myAuth(options: { admins: string[] }): AuthAdapter {
 
 `checkWithMyProvider` and `isNetworkError` stand for your own code.
 
-- Throw `InvalidHandoff` for a credential that's expired, forged or malformed. The person sees "Please sign in again".
+- Throw `InvalidHandoff` for a credential that's expired, forged, malformed or minted for another audience. The person sees "Please sign in again".
 - Throw `SignInUnavailable` when you can't check it right now, for example when your provider is down. The person sees "Sign-in isn't available right now", reading keeps working, and **Try again** sends the same credential once more.
 - Keep credentials short-lived. The built-in adapter accepts at most 2 minutes.
 - Return only the user ID and a display name. The board stores nothing else about the person.
@@ -66,7 +80,7 @@ import config from "../cherami.config";
 import { myAuth } from "./my-auth";
 
 export default createWorker(config, {
-  auth: (env, board) => myAuth({ admins: board.host?.adminUserIds ?? [] }),
+  auth: (env, board) => myAuth({ origin: board.origin!, admins: board.host?.adminUserIds ?? [] }),
 });
 ```
 
@@ -82,4 +96,5 @@ There's no shared contract suite for auth adapters. Test that your `verifyHandof
 
 - returns the user, a unique `tokenId`, an `expiresAt` in milliseconds and the `state` for a good credential;
 - throws `InvalidHandoff` for an expired, tampered or malformed one;
+- throws `InvalidHandoff` for an otherwise good credential minted for another board's origin;
 - throws `SignInUnavailable`, not `InvalidHandoff`, when your provider can't be reached.

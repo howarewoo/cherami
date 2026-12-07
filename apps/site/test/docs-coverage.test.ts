@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { describe, it } from "node:test";
 import { DEFAULT_LABELS } from "../../../packages/cherami/src/config/defaults.ts";
+import { withCurrentVersion } from "../build/install-version.ts";
 
 const pkg = (path: string) => readFileSync(new URL(`../../../packages/cherami/src/${path}`, import.meta.url), "utf8");
 const docsDir = new URL("../content/docs/", import.meta.url);
@@ -98,5 +99,25 @@ describe("docs coverage", () => {
       [],
       "errors missing from the docs",
     );
+  });
+
+  it("has the auth adapter guide require every check the built-in adapter makes", () => {
+    const handoff = pkg("worker/handoff.ts");
+    assert.match(handoff, /audience: origin/);
+    const claims = /requiredClaims: \[([^\]]*)\]/.exec(handoff)?.[1]?.match(/\w+/g) ?? ([] as string[]);
+    assert.ok(claims.includes("nonce"));
+    const guide = doc("guides/auth-adapter.mdx");
+    const missing = ["aud", ...claims].filter((claim) => !guide.includes(`\`${claim}\``));
+    assert.deepEqual(missing, [], "claims the auth adapter guide doesn't name");
+    assert.match(plain(guide), /audience is exactly this board's origin/);
+  });
+
+  it("writes install lines that the build sets to the package version", () => {
+    const { version } = JSON.parse(
+      readFileSync(new URL("../../../packages/cherami/package.json", import.meta.url), "utf8"),
+    );
+    const lines = allDocs.match(/github:howarewoo\/cherami#v\d+\.\d+\.\d+/g) ?? [];
+    assert.ok(lines.length >= 3);
+    assert.deepEqual([...new Set(lines.map(withCurrentVersion))], [`github:howarewoo/cherami#v${version}`]);
   });
 });

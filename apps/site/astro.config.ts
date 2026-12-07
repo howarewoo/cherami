@@ -3,6 +3,7 @@ import fumadocs from "@fumadocs/astro";
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "astro/config";
 import { boardThemes } from "./build/board-themes.ts";
+import { installVersion } from "./build/install-version.ts";
 import { readOrigins } from "./origins.ts";
 
 // The root host's origin, for canonical and social image URLs (SITE_ORIGIN, see origins.ts).
@@ -15,7 +16,14 @@ export default defineConfig({
   outDir: "./out/site",
   trailingSlash: "always",
   build: { format: "directory" },
-  integrations: [react(), fumadocs({ components: "./src/components/mdx.tsx" })],
+  integrations: [
+    react(),
+    fumadocs({
+      components: "./src/components/mdx.tsx",
+      // Install lines in the docs follow the package version (build/install-version.ts).
+      mdastPlugins: (plugins) => [...plugins, installVersion()],
+    }),
+  ],
   vite: {
     plugins: [tailwindcss(), boardThemes()],
   },
