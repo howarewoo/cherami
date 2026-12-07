@@ -1,0 +1,20 @@
+import { env } from "cloudflare:test";
+import { describe, expect, it } from "vitest";
+import example from "../../../../examples/demo-host/cherami.config";
+import { createWorker } from "../../src/worker/factory";
+
+const ctx = { waitUntil: () => {}, passThroughOnException: () => {}, props: {} } as unknown as ExecutionContext;
+
+describe("createWorker", () => {
+  it("serves a board from the host's config", async () => {
+    const worker = createWorker(example);
+    const response = await worker.fetch!(new Request(`${example.origin}/api/posts`) as never, env, ctx);
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ posts: expect.any(Array) });
+  });
+
+  it("checks the config when the Worker starts", () => {
+    const { origin: _origin, ...withoutOrigin } = example;
+    expect(() => createWorker(withoutOrigin)).toThrow(/needs `origin`/);
+  });
+});

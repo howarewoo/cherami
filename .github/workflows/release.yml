@@ -1,0 +1,65 @@
+name: Release
+
+# Runs when a version tag is pushed. Tags come from `pnpm release`, which commits the built
+# package (dist/) on the tag; this checks that build against its source and creates the GitHub
+# release with the changelog's notes. While no runner exists, `pnpm release` does all of it
+# locally (see README, "Releasing").
+on:
+  push:
+    tags: ["v*.*.*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Check and release
+    # The self-hosted cherami-ci runner doesn't exist yet, so a tag push would wait for it.
+    runs-on: [self-hosted, cherami-ci]
+    env:
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2
+
+      - name: Check the tag is a release commit
+        run: |
+          version="${TAG#v}"
+          test "$(node -p 'require("./package.json").name')" = cherami
+          test "$(node -p 'require("./package.json").version')" = "$version"
+          test -f dist/lib/index.js -a -f dist/client/index.html
+          mkdir -p "$RUNNER_TEMP/tagged"
+          git archive HEAD dist | tar -x -C "$RUNNER_TEMP/tagged"
+
+      # The rest runs on the released main commit, the release commit's parent.
+      - name: Check out the source commit
+        run: git checkout --quiet HEAD^
+
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm check
+      - run: pnpm --filter cherami-site build
+      - run: pnpm build:package
+
+      - name: Compare the build with the tagged dist/
+        run: diff -r "$RUNNER_TEMP/tagged/dist" dist
+
+      - name: Create the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "The release for $TAG exists already (pnpm release created it)."
+            exit 0
+          fi
+          node scripts/release.ts notes "$TAG" > "$RUNNER_TEMP/notes.md"
+          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"

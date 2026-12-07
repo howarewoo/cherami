@@ -4,6 +4,32 @@ import type { BoardConfig, CheramiConfig, HostConfig, PublicConfig, ResolvedHost
 const DEFAULT_ALGORITHMS = ["RS256", "ES256"];
 const ASYMMETRIC = /^(RS|PS|ES)(256|384|512)$|^EdDSA$|^Ed25519$/;
 
+const isUrl = (path: string) => /^(https?:)?\/\//.test(path) || path.startsWith("data:");
+
+/** Where brand files are served from: local files in the config's folder are copied here. */
+const BRAND_PREFIX = "/brand/";
+
+/**
+ * The public URL of a brand asset in the config: an absolute URL stays as it is, and a local file
+ * is served from /brand/ under its file name (the build copies it there).
+ */
+export function brandUrl(path: string): string {
+  return isUrl(path) ? path : `${BRAND_PREFIX}${path.split(/[\\/]/).pop()}`;
+}
+
+/** The local files a config asks to serve from /brand/: logo, favicon, theme, custom CSS and `files`. */
+export function brandFiles(config: CheramiConfig): string[] {
+  const paths = [
+    config.logo?.src,
+    config.logo?.srcDark,
+    config.favicon,
+    config.theme,
+    config.customCss,
+    ...(config.files ?? []),
+  ];
+  return paths.filter((path): path is string => typeof path === "string" && !isUrl(path));
+}
+
 /** Type helper for `cherami.config.ts`. */
 export function defineConfig(config: CheramiConfig): CheramiConfig {
   return config;

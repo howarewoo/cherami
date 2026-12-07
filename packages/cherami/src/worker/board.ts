@@ -31,11 +31,13 @@ function defaultAuth(config: BoardConfig): AuthAdapter | null {
 
 /**
  * The one place a request's board is resolved: its settings, its adapters and its bindings.
- * Nothing else reads `env`. Today a deploy serves one board whose config is bundled at build
- * time; a hosted version could resolve the board from the request here without touching routes.
+ * Nothing else reads `env`. Today a deploy serves one board: the config a host passes to
+ * `createWorker`, or in this repo's dev build the one bundled at build time. A hosted version
+ * could resolve the board from the request here without touching routes.
  */
-export function loadBoard(env: Env, _request: Request, adapters: Adapters = {}): Board {
-  const config = bundledConfig;
+export function loadBoard(env: Env, _request: Request, adapters: Adapters = {}, hostConfig?: BoardConfig): Board {
+  const config = hostConfig ?? bundledConfig;
+  if (!config) throw new Error("cherami: no board config; pass your cherami.config to createWorker");
   return {
     config,
     db: adapters.database ? adapters.database(env, config) : d1Database(env.DB),

@@ -1,0 +1,151 @@
+// `cherami/host`: what a host app's server needs to sign its users in to a board. It checks the
+// board's return URL, mints the handoff token the board verifies (src/worker/handoff.ts), and
+// publishes the host's public keys. Built on jose and Web APIs, so it runs in Workers and Node.
+import { exportJWK, importJWK, SignJWT, type CryptoKey, type JSONWebKeySet, type JWK, type KeyObject } from "jose";
+
+/** Longest lifetime a handoff token may have, in seconds. The board rejects longer ones. */
+export const MAX_TOKEN_LIFETIME = 120;
+/** The query parameter carrying the board's sign-in state in the return URL. */
+export const STATE_PARAM = "cherami_state";
+
+const MAX_ID_LENGTH = 255;
+// Public-key algorithms only, the same list the board accepts.
+const ASYMMETRIC = /^(RS|PS|ES)(256|384|512)$|^EdDSA$|^Ed25519$/;
+const PRIVATE_MEMBERS = ["d", "p", "q", "dp", "dq", "qi", "oth", "k"] as const;
+
+/** A key the host signs tokens with, and the ID the board looks it up by in the JWKS. */
+export interface SigningKey {
+  /** The private key: a CryptoKey, a Node KeyObject, or a private JWK. */
+  privateKey: CryptoKey | KeyObject | JWK;
+  /** The `kid` published with the public key in the host's JWKS. */
+  kid: string;
+  /** The signing algorithm, for example "ES256" or "RS256". Public-key algorithms only. */
+  alg: string;
+}
+
+/** The signed-in host user. Only these two fields reach the board. */
+export interface HostUser {
+  /** The host's stable user ID (the token's `sub`), up to 255 characters. */
+  id: string;
+  /** The name shown on the user's posts (the token's `name`). */
+  name: string;
+}
+
+export interface MintOptions {
+  /** The board's `origin` from its config, for example "https://feedback.example.com". */
+  boardOrigin: string;
+  user: HostUser;
+  /** The sign-in state from the return URL (`checkReturnTo` reads it). It becomes the `nonce` claim. */
+  state: string;
+  key: SigningKey;
+  /** The board's `host.issuer`, when it sets one. */
+  issuer?: string;
+  /** Seconds until the token expires: 1 to 120, 120 by default. */
+  expiresIn?: number;
+}
+
+// CryptoKeys and Node KeyObjects have a `type`; a JWK has `kty`.
+const isJwk = (key: CryptoKey | KeyObject | JWK): key is JWK => "kty" in key && !("type" in key);
+
+const isId = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0 && value.length <= MAX_ID_LENGTH;
+
+function originOf(boardOrigin: string) {
+  if (!URL.canParse(boardOrigin)) throw new TypeError("cherami/host: boardOrigin is not a URL");
+  return new URL(boardOrigin).origin;
+}
+
+/**
+ * Checks a sign-in request's return URL. It must be on exactly the board's origin (scheme, host
+ * and port; a string prefix isn't enough) and carry the board's sign-in state. Returns the URL
+ * and the state, or null: then stop, and never mint a token or redirect anywhere.
+ */
+export function checkReturnTo(
+  returnTo: string | null | undefined,
+  boardOrigin: string,
+): { returnTo: string; state: string } | null {
+  if (typeof returnTo !== "string" || !URL.canParse(returnTo)) return null;
+  const url = new URL(returnTo);
+  if (url.origin !== originOf(boardOrigin)) return null;
+  const state = url.searchParams.get(STATE_PARAM);
+  if (!isId(state)) return null;
+  url.hash = "";
+  return { returnTo: url.href, state };
+}
+
+async function signingKey(key: SigningKey) {
+  if (!ASYMMETRIC.test(key.alg)) {
+    throw new TypeError(`cherami/host: ${key.alg} isn't accepted; use a public-key algorithm such as ES256`);
+  }
+  if (!isId(key.kid)) throw new TypeError("cherami/host: the signing key needs a kid");
+  return isJwk(key.privateKey) ? importJWK(key.privateKey, key.alg) : key.privateKey;
+}
+
+/**
+ * Mints the handoff token for a signed-in user: `aud` is the board's origin, `exp` at most two
+ * minutes after `iat`, a unique `jti` (the board accepts each once), and `nonce` set to the
+ * sign-in state. Check the return URL with `checkReturnTo` first, or use `handoffRedirect`.
+ */
+export async function mintHandoffToken(options: MintOptions): Promise<string> {
+  const { user, state, key, issuer } = options;
+  const expiresIn = options.expiresIn ?? MAX_TOKEN_LIFETIME;
+  if (!Number.isInteger(expiresIn) || expiresIn < 1 || expiresIn > MAX_TOKEN_LIFETIME) {
+    throw new RangeError(`cherami/host: expiresIn must be 1 to ${MAX_TOKEN_LIFETIME} seconds`);
+  }
+  if (!isId(user.id)) throw new TypeError("cherami/host: user.id must be 1 to 255 characters");
+  if (typeof user.name !== "string" || !user.name.trim()) throw new TypeError("cherami/host: user.name is empty");
+  if (!isId(state)) throw new TypeError("cherami/host: state must be 1 to 255 characters");
+  const audience = originOf(options.boardOrigin);
+  const now = Math.floor(Date.now() / 1000);
+  const jwt = new SignJWT({ name: user.name, nonce: state })
+    .setProtectedHeader({ alg: key.alg, kid: key.kid, typ: "JWT" })
+    .setSubject(user.id)
+    .setAudience(audience)
+    .setIssuedAt(now)
+    .setExpirationTime(now + expiresIn)
+    .setJti(crypto.randomUUID());
+  if (issuer) jwt.setIssuer(issuer);
+  return jwt.sign(await signingKey(key));
+}
+
+/**
+ * The whole host side of a sign-in: checks `returnTo`, mints the token and returns the URL to
+ * redirect the user to (`<returnTo>#token=<jwt>`), or null when `returnTo` isn't a board URL
+ * with a sign-in state. On null, answer with an error and redirect nowhere.
+ */
+export async function handoffRedirect(
+  options: Omit<MintOptions, "state"> & { returnTo: string | null | undefined },
+): Promise<string | null> {
+  const { returnTo, ...mint } = options;
+  const back = checkReturnTo(returnTo, mint.boardOrigin);
+  if (!back) return null;
+  const token = await mintHandoffToken({ ...mint, state: back.state });
+  const url = new URL(back.returnTo);
+  url.hash = `token=${token}`;
+  return url.href;
+}
+
+/**
+ * The host's JSON Web Key Set: the public half of each key, with its `kid`, `alg` and `use`.
+ * Accepts public or private keys; private members are never included.
+ */
+export async function publicJwks(keys: Array<{ key: CryptoKey | KeyObject | JWK; kid: string; alg: string }>) {
+  const jwks: JSONWebKeySet = { keys: [] };
+  for (const { key, kid, alg } of keys) {
+    const jwk: JWK = isJwk(key) ? { ...key } : await exportJWK(key);
+    for (const member of PRIVATE_MEMBERS) delete jwk[member];
+    if (jwk.kty === "oct") throw new TypeError("cherami/host: shared-secret keys can't be published");
+    jwks.keys.push({ ...jwk, kid, alg, use: "sig" });
+  }
+  return jwks;
+}
+
+/**
+ * A response serving the key set, for the host's `host.jwksUrl` route. The board caches it for
+ * `maxAge` seconds (clamped to 5 to 60 minutes; 10 by default).
+ */
+export function jwksResponse(jwks: JSONWebKeySet, options: { maxAge?: number } = {}): Response {
+  return Response.json(jwks, {
+    headers: { "cache-control": `public, max-age=${options.maxAge ?? 600}` },
+  });
+}

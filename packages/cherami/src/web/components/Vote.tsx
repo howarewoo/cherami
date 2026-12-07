@@ -24,7 +24,7 @@ function RollingNumber({ value }: { value: number }) {
     if (from === value || !element || typeof element.animate !== "function") return;
     if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     const style = getComputedStyle(element);
-    const duration = durationMs(style.getPropertyValue("--ca-motion-duration"));
+    const duration = durationMs(style.getPropertyValue("--ca-motion-duration-count"));
     if (duration <= 0) return;
     const easing = style.getPropertyValue("--ca-motion-ease").trim() || "ease-out";
     const direction = value > from ? 1 : -1;

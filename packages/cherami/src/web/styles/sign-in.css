@@ -492,7 +492,7 @@
     [data-ca="sheet"],
     [data-ca="sheet-backdrop"] {
       transition-property: opacity, transform;
-      transition-duration: var(--ca-motion-duration);
+      transition-duration: var(--ca-motion-duration-sheet);
       transition-timing-function: var(--ca-motion-ease);
     }
     [data-ca="sheet"][data-starting-style],
@@ -505,17 +505,17 @@
       opacity: 0;
     }
     [data-ca="toast"] > div {
-      animation: ca-rise var(--ca-motion-duration) var(--ca-motion-ease);
+      animation: ca-rise var(--ca-motion-duration-feedback) var(--ca-motion-ease);
     }
     [data-ca="notice"] {
-      animation: ca-fade var(--ca-motion-duration) var(--ca-motion-ease);
+      animation: ca-fade var(--ca-motion-duration-feedback) var(--ca-motion-ease);
     }
     [data-ca="post-item"][data-fresh] {
-      animation: ca-fresh calc(var(--ca-motion-duration) * 6) var(--ca-motion-ease);
+      animation: ca-fresh var(--ca-motion-duration-highlight) var(--ca-motion-ease);
     }
     [data-ca="vote"] {
       transition-property: background-color, border-color, color;
-      transition-duration: var(--ca-motion-duration);
+      transition-duration: var(--ca-motion-duration-feedback);
       transition-timing-function: var(--ca-motion-ease);
     }
   }

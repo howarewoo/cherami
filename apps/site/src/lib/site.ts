@@ -4,5 +4,10 @@
  */
 export const INDEXABLE = false;
 
+import cherami from "cherami/package.json" with { type: "json" };
+
 export const SITE_NAME = "Cher Ami";
 export const REPO_URL = "https://github.com/howarewoo/cherami";
+
+/** How a project installs the current release: a git tag, never npm. Follows the package's version. */
+export const INSTALL_COMMAND = `pnpm add github:howarewoo/cherami#v${cherami.version}`;

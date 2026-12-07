@@ -3,7 +3,7 @@ import { durationMs } from "./format";
 
 /**
  * Moves list rows from their old places to their new ones when the rows change after a sort or
- * filter change, over --ca-motion-duration. Instant under prefers-reduced-motion. Animates
+ * filter change, over --ca-motion-duration-list. Instant under prefers-reduced-motion. Animates
  * transform and opacity only. Returns a function to call when the visitor starts such a change.
  */
 export function useFlip(list: RefObject<HTMLElement | null>, rows: readonly { id: number }[]) {
@@ -19,7 +19,7 @@ export function useFlip(list: RefObject<HTMLElement | null>, rows: readonly { id
       return;
     }
     const style = getComputedStyle(element);
-    const duration = durationMs(style.getPropertyValue("--ca-motion-duration"));
+    const duration = durationMs(style.getPropertyValue("--ca-motion-duration-list"));
     const easing = style.getPropertyValue("--ca-motion-ease").trim() || "ease-out";
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const base = element.getBoundingClientRect();

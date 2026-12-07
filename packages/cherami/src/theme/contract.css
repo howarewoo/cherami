@@ -220,6 +220,14 @@
     --ca-badge-padding: 0 var(--ca-space-2);
     /* Edge of the sort control, selects and menus. */
     --ca-control-border: var(--ca-color-border);
+    /* Corners of the Top and New sort control. Use the pill radius with the option radius for a pill. */
+    --ca-segmented-radius: var(--ca-radius-md);
+    /* Space between the sort control's edge and its options. */
+    --ca-segmented-padding: var(--ca-space-1);
+    /* Corners of each sort option, including the pressed one. */
+    --ca-segmented-option-radius: var(--ca-radius-sm);
+    /* Side padding inside each sort option. */
+    --ca-segmented-option-padding: var(--ca-space-3);
 
     /* Sign-in, posting and voting */
 
@@ -272,6 +280,16 @@
     --ca-motion-duration: 200ms;
     /* Easing for those animations. */
     --ca-motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    /* How long rows take to move after a sort or filter change. */
+    --ca-motion-duration-list: var(--ca-motion-duration);
+    /* How long a vote count takes to roll to its new number. */
+    --ca-motion-duration-count: var(--ca-motion-duration);
+    /* How long the New post and sign-in sheets take to open and close. */
+    --ca-motion-duration-sheet: var(--ca-motion-duration);
+    /* How long toasts and the sign-in notice take to appear, and the vote button to change colour. */
+    --ca-motion-duration-feedback: var(--ca-motion-duration);
+    /* How long a new post stays highlighted in the list. */
+    --ca-motion-duration-highlight: calc(var(--ca-motion-duration) * 6);
   }
 
   /* The brand config's colorScheme: "system" follows the visitor's setting. */
