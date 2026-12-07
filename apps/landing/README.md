@@ -81,7 +81,7 @@ One-time setup in the Cloudflare dashboard:
 | Build variable (later)       | `APP_ORIGIN`, only once an app host exists                                                                   |
 | Build watch paths (optional) | include `apps/landing/*`, `packages/cherami/*`, `pnpm-lock.yaml`                                             |
 
-The build output is `apps/landing/dist`: `dist/assets/` (site files) and `dist/worker/wrangler.jsonc` (the deploy config). No output setting is needed. The Worker has no bindings besides its assets: no D1 until there's an app host. pnpm's version comes from `packageManager` in the root `package.json`, and Node from the build image default (24). `SITE_ORIGIN` must match the hostname the Worker is reached on, or every request gets a 404.
+The build output is `apps/landing/dist`: `dist/assets/` (site files) and `dist/worker/wrangler.jsonc` (the deploy config). No output setting is needed. The Worker has no bindings besides its assets: no D1 until there's an app host. pnpm's version comes from `packageManager` in the root `package.json`, and Node from the build image default (24). `SITE_ORIGIN` must match the hostname the Worker is reached on, or every request gets a 404. A Workers Builds build (`WORKERS_CI` set) fails when `SITE_ORIGIN` is missing; a local or GitHub CI build falls back to `http://site.localhost:8787`.
 
 Preview URLs are off in the generated config. Each preview gets its own hostname, which the Worker would reject as unknown. If previews are wanted later, they need their own origin config, as woostack's guide describes.
 
