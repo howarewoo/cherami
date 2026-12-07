@@ -1,0 +1,131 @@
+import { Menu } from "@base-ui/react/menu";
+import { useCallback } from "react";
+import { STATUSES, type Labels, type Status } from "../../config/types";
+import { ApiError, moderate, type ModerationChange, type PostDetail, type PostSummary } from "../api";
+import { useAuth } from "../auth";
+import { useConfig } from "../config-context";
+import { fill, formatDate } from "../format";
+import { Check, Eye, EyeOff, More, Pencil } from "./icons";
+
+/** What the admin controls need to know about a post: a list row or the post page's post. */
+export type ModeratedPost = Pick<PostSummary, "id" | "title" | "status" | "hidden" | "moderation"> & {
+  history?: PostDetail["history"];
+};
+
+/**
+ * Sends an admin's change. Answers the post as the server now has it, or null when it wasn't
+ * saved: a 401 ends the session, a 403 means the viewer isn't an admin any more (the controls go
+ * away with a notice), anything else says the change couldn't be saved.
+ */
+export function useModerate() {
+  const { labels } = useConfig();
+  const auth = useAuth();
+  return useCallback(
+    async (id: number, change: ModerationChange): Promise<PostDetail | null> => {
+      try {
+        return await moderate(id, change);
+      } catch (error) {
+        if (error instanceof ApiError && error.status === 401) auth.sessionEnded();
+        else if (error instanceof ApiError && error.status === 403) auth.adminRefused();
+        else auth.toast(labels.moderationFailed);
+        return null;
+      }
+    },
+    [auth, labels],
+  );
+}
+
+/** "Set to Planned by Rae T. on Nov 12. Hidden by Jules M. on Dec 5." */
+export function recordText(labels: Labels, post: ModeratedPost, { edited = false } = {}) {
+  const parts: string[] = [];
+  const status = post.moderation?.status;
+  const name = labels.statuses[post.status];
+  parts.push(
+    status
+      ? fill(labels.recordStatus, { status: name, name: status.by.displayName, date: formatDate(status.at) })
+      : fill(labels.recordOpen, { status: name }),
+  );
+  const visibility = post.moderation?.visibility;
+  if (visibility) {
+    const template = visibility.kind === "hidden" ? labels.recordHidden : labels.recordUnhidden;
+    parts.push(fill(template, { name: visibility.by.displayName, date: formatDate(visibility.at) }));
+  }
+  const edit = edited ? post.history?.find((event) => event.kind === "edited") : undefined;
+  if (edit) parts.push(fill(labels.recordEdited, { name: edit.by.displayName, date: formatDate(edit.at) }));
+  return parts.join(" ");
+}
+
+export function ModerationRecord({ post, edited = false }: { post: ModeratedPost; edited?: boolean }) {
+  const { labels } = useConfig();
+  return <p data-ca="moderation-record">{recordText(labels, post, { edited })}</p>;
+}
+
+export function HiddenBadge() {
+  const { labels } = useConfig();
+  return (
+    <span data-ca="hidden-badge">
+      <EyeOff />
+      {labels.hidden}
+    </span>
+  );
+}
+
+/**
+ * The admin's More (⋯) menu for one post: its status (applied at once), Edit post…, Hide or
+ * Unhide, and who last changed it. Rendered only for admins; the server checks every action.
+ */
+export function PostMenu(props: {
+  post: ModeratedPost;
+  onStatus: (status: Status) => void;
+  onEdit: () => void;
+  onHidden: (hidden: boolean) => void;
+}) {
+  const { labels } = useConfig();
+  const { post } = props;
+  return (
+    <Menu.Root modal={false}>
+      <Menu.Trigger
+        className="ca-row-action"
+        aria-label={fill(labels.moreFor, { title: post.title })}
+        title={fill(labels.moreFor, { title: post.title })}
+      >
+        <More />
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Positioner className="ca-menu-positioner" align="end" sideOffset={4}>
+          <Menu.Popup data-ca="admin-menu">
+            <Menu.Group>
+              <Menu.GroupLabel className="ca-menu-label">{labels.statusPrefix}</Menu.GroupLabel>
+              <Menu.RadioGroup
+                value={post.status}
+                onValueChange={(value: Status) => {
+                  if (value !== post.status) props.onStatus(value);
+                }}
+              >
+                {STATUSES.map((status) => (
+                  <Menu.RadioItem key={status} value={status} closeOnClick data-ca="admin-menu-item">
+                    <span>
+                      <Menu.RadioItemIndicator render={<Check />} />
+                    </span>
+                    {labels.statuses[status]}
+                  </Menu.RadioItem>
+                ))}
+              </Menu.RadioGroup>
+            </Menu.Group>
+            <Menu.Separator className="ca-menu-separator" />
+            <Menu.Item data-ca="admin-menu-item" onClick={props.onEdit}>
+              <Pencil />
+              {labels.editPostAction}
+            </Menu.Item>
+            <Menu.Item data-ca="admin-menu-item" onClick={() => props.onHidden(!post.hidden)}>
+              {post.hidden ? <Eye /> : <EyeOff />}
+              {post.hidden ? labels.unhidePost : labels.hidePost}
+            </Menu.Item>
+            <Menu.Separator className="ca-menu-separator" />
+            <ModerationRecord post={post} />
+          </Menu.Popup>
+        </Menu.Positioner>
+      </Menu.Portal>
+    </Menu.Root>
+  );
+}

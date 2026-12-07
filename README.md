@@ -86,10 +86,12 @@ export default defineConfig({
     jwksUrl: "https://lantern.example/.well-known/jwks.json",
     issuer: "https://lantern.example",
     signInUrl: "https://lantern.example/feedback/sign-in?return_to={returnTo}",
-    adminUserIds: ["user_123"],
+    adminUserIds: ["user_123"], // who may moderate: host user IDs (the token's sub)
   },
 });
 ```
+
+`host.adminUserIds` lists the people who may moderate the board: their host user IDs, the same `sub` the host puts in its sign-in tokens. Signed in, they get a More (⋯) menu on each post to set its status, edit its title and details, and hide or unhide it, plus a Hidden filter. There are no separate admin accounts; see [Moderation](#moderation).
 
 Write `theme.css` by hand ([docs/theming.md](docs/theming.md)), or generate it from your design tokens:
 

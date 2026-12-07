@@ -1,11 +1,14 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type { Status } from "../../config/types";
 import { fetchPost, NotFoundError, type PostDetail } from "../api";
 import { useAuth } from "../auth";
 import { useConfig } from "../config-context";
-import { formatDate } from "../format";
-import { ChevronLeft } from "./icons";
+import { fill, formatDate, votesWord } from "../format";
+import { ChevronLeft, Eye } from "./icons";
 import { Link } from "./Link";
+import { ModerationRecord, PostMenu, useModerate } from "./Moderation";
 import { StatusBadge } from "./parts";
+import { PostSheet } from "./PostSheet";
 import { VoteButton } from "./Vote";
 
 type State = { kind: "loading" } | { kind: "missing" } | { kind: "error" } | { kind: "ready"; post: PostDetail };
@@ -20,7 +23,13 @@ export function PostPage({
   navigate: (href: string) => void;
 }) {
   const { labels } = useConfig();
-  const { generation } = useAuth();
+  const auth = useAuth();
+  const { generation } = auth;
+  const admin = auth.viewer?.admin === true;
+  const moderate = useModerate();
+  const [changed, setChanged] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
+  const moreButton = useRef<HTMLDivElement>(null);
   const [attempt, setAttempt] = useState(0);
   const request = `${id} ${attempt} ${generation}`;
   const [result, setResult] = useState<{ request: string; state: State }>({ request: "", state: { kind: "loading" } });
@@ -72,10 +81,60 @@ export function PostPage({
   }
 
   const { post } = state;
+  // A hidden post stays here for an admin, with a notice; anyone else would get "not found".
+  const update = (next: typeof post) => {
+    setResult((current) => ({ ...current, state: { kind: "ready", post: next } }));
+    setChanged(true);
+    setTimeout(() => setChanged(false), 1600);
+  };
+  const changeStatus = async (next: Status) => {
+    const updated = await moderate(post.id, { status: next });
+    if (!updated) return;
+    update(updated);
+    auth.announce(fill(labels.statusChanged, { status: labels.statuses[next] }));
+  };
+  const setHidden = async (hidden: boolean): Promise<void> => {
+    const updated = await moderate(post.id, { hidden });
+    if (!updated) return;
+    update(updated);
+    if (hidden) auth.toast(labels.hiddenToast, { label: labels.undo, run: () => void setHidden(false) });
+    else auth.toast(labels.unhiddenToast);
+    auth.announce(hidden ? labels.hiddenToast : labels.unhiddenToast);
+  };
+
   return (
     <div className="ca-page">
-      <article data-ca="post" data-status={post.status}>
-        {back}
+      <article data-ca="post" data-status={post.status} data-changed={changed || undefined}>
+        {admin ? (
+          <div className="ca-post-top" ref={moreButton}>
+            {back}
+            <PostMenu
+              post={post}
+              onStatus={(next) => void changeStatus(next)}
+              onEdit={() => setEditOpen(true)}
+              onHidden={(hidden) => void setHidden(hidden)}
+            />
+          </div>
+        ) : (
+          back
+        )}
+        {admin && post.hidden ? (
+          <output data-ca="notice" data-tone="hidden">
+            <h2>{labels.hiddenNoticeTitle}</h2>
+            <p>
+              {fill(labels.hiddenNoticeBody, {
+                n: post.voteCount.toLocaleString(),
+                votes: votesWord(labels, post.voteCount),
+              })}
+            </p>
+            <div className="ca-notice-actions">
+              <button type="button" className="ca-button" onClick={() => void setHidden(false)}>
+                <Eye />
+                {labels.unhidePost}
+              </button>
+            </div>
+          </output>
+        ) : null}
         <div className="ca-post-grid" data-vote="trail">
           <div className="ca-post-main">
             <div className="ca-post-headline">
@@ -91,6 +150,7 @@ export function PostPage({
                 </span>
                 <time dateTime={post.createdAt}>{formatDate(post.createdAt)}</time>
               </div>
+              {admin ? <ModerationRecord post={post} edited /> : null}
             </div>
             {post.details ? (
               <div data-ca="post-details">
@@ -103,6 +163,19 @@ export function PostPage({
           <VoteButton post={post} withWord />
         </div>
       </article>
+      {admin ? (
+        <PostSheet
+          open={editOpen}
+          editing={post}
+          onClose={() => setEditOpen(false)}
+          onPosted={(updated) => {
+            setEditOpen(false);
+            update(updated);
+            auth.toast(labels.saved);
+          }}
+          returnFocus={() => moreButton.current?.querySelector<HTMLElement>(".ca-row-action") ?? null}
+        />
+      ) : null}
     </div>
   );
 }

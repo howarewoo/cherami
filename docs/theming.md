@@ -246,6 +246,19 @@ pnpm exec cherami theme tokens.json --map theme.map.json --out theme.css
 | `--ca-avatar-text`            | `var(--ca-color-text)`                              | Initials text                                           |
 | `--ca-dialog-width`           | `560px`                                             | Sheet width on wide screens (phones use the full width) |
 
+### Moderation
+
+Seen only by admins.
+
+| Property                    | Default                         | Use                                                 |
+| --------------------------- | ------------------------------- | --------------------------------------------------- |
+| `--ca-admin-surface`        | `var(--ca-color-surface-muted)` | Admin-only notices, such as on a hidden post's page |
+| `--ca-hidden-text`          | `var(--ca-color-text-muted)`    | A hidden post's title and excerpt in the admin list |
+| `--ca-hidden-badge-text`    | `var(--ca-color-text-muted)`    | Hidden badge text and icon                          |
+| `--ca-hidden-badge-surface` | `transparent`                   | Hidden badge fill                                   |
+| `--ca-hidden-badge-border`  | `var(--ca-color-border-strong)` | Dashed edge of the Hidden badge and hidden notice   |
+| `--ca-changed-surface`      | `var(--ca-color-accent-soft)`   | Brief wash on a post an admin just changed          |
+
 ### Elevation, focus and motion
 
 | Property                         | Default                                                       | Use                                                                                                                           |
@@ -267,55 +280,60 @@ pnpm exec cherami theme tokens.json --map theme.map.json --out theme.css
 
 Each main part of the page carries a `data-ca` attribute that custom CSS can target. These names are a public interface; renaming one is a breaking change.
 
-| Attribute                      | Part                                                                            |
-| ------------------------------ | ------------------------------------------------------------------------------- |
-| `data-ca="skip-link"`          | Skip link                                                                       |
-| `data-ca="header"`             | Page header                                                                     |
-| `data-ca="brand"`              | Logo, product name and label (links to the board)                               |
-| `data-ca="logo"`               | Logo image                                                                      |
-| `data-ca="brand-name"`         | Product name                                                                    |
-| `data-ca="brand-label"`        | Label beside the name                                                           |
-| `data-ca="back-link"`          | "Back to <app>" link                                                            |
-| `data-ca="main"`               | Main content                                                                    |
-| `data-ca="board"`              | Board page                                                                      |
-| `data-ca="board-title"`        | Board heading                                                                   |
-| `data-ca="board-intro"`        | Board introduction                                                              |
-| `data-ca="board-controls"`     | Filter and sort row                                                             |
-| `data-ca="status-filter"`      | Status tabs (wider screens)                                                     |
-| `data-ca="status-menu"`        | Status menu (phones)                                                            |
-| `data-ca="status-menu-button"` | Status menu button                                                              |
-| `data-ca="status-menu-list"`   | Status menu list                                                                |
-| `data-ca="status-menu-option"` | One status option                                                               |
-| `data-ca="sort"`               | Top and New                                                                     |
-| `data-ca="post-list"`          | Post list                                                                       |
-| `data-ca="post-item"`          | One post in the list; also has `data-status` and `data-post-id`                 |
-| `data-ca="post-title"`         | Post title                                                                      |
-| `data-ca="post-excerpt"`       | Post excerpt                                                                    |
-| `data-ca="post-meta"`          | Status, author and date                                                         |
-| `data-ca="vote-count"`         | Vote count; `data-size="inline"` on the compact form                            |
-| `data-ca="status-badge"`       | Status badge; also has `data-status`                                            |
-| `data-ca="show-more"`          | Show more button row                                                            |
-| `data-ca="loading"`            | Loading message                                                                 |
-| `data-ca="empty"`              | Empty board, or a filter with no posts                                          |
-| `data-ca="load-error"`         | Load error with Try again                                                       |
-| `data-ca="post"`               | Post page; also has `data-status`                                               |
-| `data-ca="post-back"`          | Link back to the board                                                          |
-| `data-ca="post-details"`       | Post details                                                                    |
-| `data-ca="not-found"`          | Missing or hidden post                                                          |
-| `data-ca="footer"`             | Footer credit                                                                   |
-| `data-ca="sign-in-link"`       | "Sign in" in the header, for visitors                                           |
-| `data-ca="account"`            | Signed-in indicator                                                             |
-| `data-ca="account-button"`     | Its button (initials and display name)                                          |
-| `data-ca="account-menu"`       | Its menu, with Sign out                                                         |
-| `data-ca="sign-out"`           | Sign out                                                                        |
-| `data-ca="notice"`             | Page-top sign-in message; `data-tone="progress"` while signing in               |
-| `data-ca="toast"`              | Short confirmations and refusals near the bottom of the page                    |
-| `data-ca="vote"`               | Vote button; `aria-pressed` once voted, `data-size="pill"` on phones' post page |
-| `data-ca="new-post-button"`    | New post                                                                        |
-| `data-ca="sheet"`              | The New post and sign-in sheets (a dialog on wide screens)                      |
-| `data-ca="sheet-backdrop"`     | Behind a sheet                                                                  |
-| `data-ca="sign-in-prompt"`     | "Sign in to vote" or "Sign in to post" content                                  |
-| `data-ca="sign-in-button"`     | "Sign in with <app>"                                                            |
-| `data-ca="post-form"`          | New post form                                                                   |
+| Attribute                      | Part                                                                                   |
+| ------------------------------ | -------------------------------------------------------------------------------------- |
+| `data-ca="skip-link"`          | Skip link                                                                              |
+| `data-ca="header"`             | Page header                                                                            |
+| `data-ca="brand"`              | Logo, product name and label (links to the board)                                      |
+| `data-ca="logo"`               | Logo image                                                                             |
+| `data-ca="brand-name"`         | Product name                                                                           |
+| `data-ca="brand-label"`        | Label beside the name                                                                  |
+| `data-ca="back-link"`          | "Back to <app>" link                                                                   |
+| `data-ca="main"`               | Main content                                                                           |
+| `data-ca="board"`              | Board page                                                                             |
+| `data-ca="board-title"`        | Board heading                                                                          |
+| `data-ca="board-intro"`        | Board introduction                                                                     |
+| `data-ca="board-controls"`     | Filter and sort row                                                                    |
+| `data-ca="status-filter"`      | Status tabs (wider screens)                                                            |
+| `data-ca="status-menu"`        | Status menu (phones)                                                                   |
+| `data-ca="status-menu-button"` | Status menu button                                                                     |
+| `data-ca="status-menu-list"`   | Status menu list                                                                       |
+| `data-ca="status-menu-option"` | One status option                                                                      |
+| `data-ca="sort"`               | Top and New                                                                            |
+| `data-ca="post-list"`          | Post list                                                                              |
+| `data-ca="post-item"`          | One post in the list; also has `data-status` and `data-post-id`                        |
+| `data-ca="post-title"`         | Post title                                                                             |
+| `data-ca="post-excerpt"`       | Post excerpt                                                                           |
+| `data-ca="post-meta"`          | Status, author and date                                                                |
+| `data-ca="vote-count"`         | Vote count; `data-size="inline"` on the compact form                                   |
+| `data-ca="status-badge"`       | Status badge; also has `data-status`                                                   |
+| `data-ca="show-more"`          | Show more button row                                                                   |
+| `data-ca="loading"`            | Loading message                                                                        |
+| `data-ca="empty"`              | Empty board, or a filter with no posts                                                 |
+| `data-ca="load-error"`         | Load error with Try again                                                              |
+| `data-ca="post"`               | Post page; also has `data-status`                                                      |
+| `data-ca="post-back"`          | Link back to the board                                                                 |
+| `data-ca="post-details"`       | Post details                                                                           |
+| `data-ca="not-found"`          | Missing or hidden post                                                                 |
+| `data-ca="footer"`             | Footer credit                                                                          |
+| `data-ca="sign-in-link"`       | "Sign in" in the header, for visitors                                                  |
+| `data-ca="account"`            | Signed-in indicator                                                                    |
+| `data-ca="account-button"`     | Its button (initials and display name)                                                 |
+| `data-ca="account-menu"`       | Its menu, with Sign out                                                                |
+| `data-ca="sign-out"`           | Sign out                                                                               |
+| `data-ca="notice"`             | Page-top message; `data-tone="progress"` while signing in, `"hidden"` on a hidden post |
+| `data-ca="toast"`              | Short confirmations and refusals near the bottom of the page                           |
+| `data-ca="vote"`               | Vote button; `aria-pressed` once voted, `data-size="pill"` on phones' post page        |
+| `data-ca="new-post-button"`    | New post                                                                               |
+| `data-ca="sheet"`              | The New post and sign-in sheets (a dialog on wide screens)                             |
+| `data-ca="sheet-backdrop"`     | Behind a sheet                                                                         |
+| `data-ca="sign-in-prompt"`     | "Sign in to vote" or "Sign in to post" content                                         |
+| `data-ca="sign-in-button"`     | "Sign in with <app>"                                                                   |
+| `data-ca="post-form"`          | New post form, and the admin's Edit post form                                          |
+| `data-ca="row-admin"`          | An admin's More button in a post's meta line                                           |
+| `data-ca="admin-menu"`         | The More menu: status, Edit post, Hide or Unhide, and the record                       |
+| `data-ca="admin-menu-item"`    | One item in it; `data-checked` on the current status                                   |
+| `data-ca="moderation-record"`  | Who last changed the status or visibility, and when (admins only)                      |
+| `data-ca="hidden-badge"`       | Hidden badge on a hidden post (admins only)                                            |
 
 `data-status` values are `open`, `planned`, `in_progress`, `done` and `declined`.

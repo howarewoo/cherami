@@ -82,6 +82,44 @@ export interface Labels {
   voted: string;
   /** {n} is the new count. */
   unvoted: string;
+  // Moderation, seen only by admins. {placeholders} are noted.
+  /** The account menu's line under an admin's name. */
+  adminRole: string;
+  /** The Hidden filter, the Hidden badge. */
+  hidden: string;
+  hiddenEmptyTitle: string;
+  hiddenEmptyBody: string;
+  /** {title} is the post's title: the accessible name of its More menu. */
+  moreFor: string;
+  editPost: string;
+  /** The More menu's Edit item. */
+  editPostAction: string;
+  hidePost: string;
+  unhidePost: string;
+  /** {author} is the post's author. */
+  editNote: string;
+  save: string;
+  saving: string;
+  saved: string;
+  saveFailed: string;
+  /** A status change or hide that couldn't be saved. */
+  moderationFailed: string;
+  /** {status} is the new status. */
+  statusChanged: string;
+  hiddenToast: string;
+  unhiddenToast: string;
+  undo: string;
+  hiddenNoticeTitle: string;
+  /** {n} is the vote count and {votes} the word for it. */
+  hiddenNoticeBody: string;
+  refusedTitle: string;
+  refusedBody: string;
+  /** Who changed what, and when: {status}, {name} and {date} are filled in. */
+  recordStatus: string;
+  recordOpen: string;
+  recordHidden: string;
+  recordUnhidden: string;
+  recordEdited: string;
 }
 
 export interface BrandAsset {

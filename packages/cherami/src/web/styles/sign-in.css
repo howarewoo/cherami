@@ -317,8 +317,11 @@
   .ca-post-grid[data-vote="trail"] {
     grid-template-columns: minmax(0, 1fr) var(--ca-size-vote);
   }
+  /* The read-only count (a board without sign-in, or a hidden post) trails the same way. */
   .ca-row[data-vote="trail"] > [data-ca="vote"],
-  .ca-post-grid[data-vote="trail"] > [data-ca="vote"] {
+  .ca-post-grid[data-vote="trail"] > [data-ca="vote"],
+  .ca-row[data-vote="trail"] > [data-ca="vote-count"],
+  .ca-post-grid[data-vote="trail"] > [data-ca="vote-count"] {
     order: 0;
     align-self: start;
   }

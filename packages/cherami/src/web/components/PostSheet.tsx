@@ -1,5 +1,5 @@
-import { useRef, useState, type FormEvent } from "react";
-import { ApiError, createPost, type PostDetail } from "../api";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { ApiError, createPost, moderate, type PostDetail } from "../api";
 import { useAuth } from "../auth";
 import { useConfig } from "../config-context";
 import { charCount, fill, waitText } from "../format";
@@ -13,21 +13,42 @@ const NEAR = { title: 20, details: 500 } as const;
 type Field = keyof typeof LIMITS;
 type Errors = Partial<Record<Field, string>>;
 
-/** The New post sheet: title and optional details. A new post goes live at once. */
+/**
+ * The New post sheet: title and optional details. A new post goes live at once. With `editing`
+ * it is the admin's Edit post sheet for that post, saved with `PATCH /api/posts/:id`.
+ */
 export function PostSheet(props: {
   open: boolean;
   onClose: () => void;
   onPosted: (post: PostDetail) => void;
   returnFocus: () => HTMLElement | null | false;
+  editing?: Pick<PostDetail, "id" | "title" | "details" | "author"> | null;
 }) {
   const { labels } = useConfig();
   const auth = useAuth();
+  const editing = props.editing ?? null;
   const [values, setValues] = useState({ title: "", details: "" });
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  // Opening the Edit sheet starts from the post as it is now.
+  const [openedFor, setOpenedFor] = useState<number | null>(null);
+  const openKey = props.open && editing ? editing.id : null;
+  if (openKey !== openedFor) {
+    setOpenedFor(openKey);
+    if (editing && openKey !== null) {
+      setValues({ title: editing.title, details: editing.details });
+      setErrors({});
+      setMessage("");
+    }
+  }
   const titleRef = useRef<HTMLInputElement>(null);
   const detailsRef = useRef<HTMLTextAreaElement>(null);
+  const messageRef = useRef<HTMLParagraphElement>(null);
+  // A message that the post or the edit wasn't saved takes focus, so it is read out.
+  useEffect(() => {
+    if (message) messageRef.current?.focus();
+  }, [message]);
 
   const validate = (): Errors => {
     const found: Errors = {};
@@ -63,17 +84,21 @@ export function PostSheet(props: {
     }
     setBusy(true);
     try {
-      const post = await createPost(values);
+      const post = editing ? await moderate(editing.id, values) : await createPost(values);
       setValues({ title: "", details: "" });
       props.onPosted(post);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         props.onClose();
         auth.sessionEnded();
+      } else if (editing && error instanceof ApiError && error.status === 403) {
+        props.onClose();
+        auth.adminRefused();
       } else if (error instanceof ApiError && error.status === 429) {
         setMessage(fill(labels.postRateLimited, { wait: waitText(error.body.retryAfter ?? 60) }));
       } else {
-        setMessage(labels.postFailed);
+        // A failed save keeps every edit.
+        setMessage(editing ? labels.saveFailed : labels.postFailed);
       }
     } finally {
       setBusy(false);
@@ -85,7 +110,7 @@ export function PostSheet(props: {
     const length = charCount(value);
     const error = errors[name];
     const showCount = error !== undefined || length >= LIMITS[name] - NEAR[name];
-    const id = `ca-post-${name}`;
+    const id = `ca-${editing ? "edit" : "post"}-${name}`;
     const shared = {
       id,
       name,
@@ -136,28 +161,30 @@ export function PostSheet(props: {
   return (
     <Sheet
       open={props.open}
-      title={labels.newPostTitle}
+      title={editing ? labels.editPost : labels.newPostTitle}
       onClose={props.onClose}
       initialFocus={titleRef}
       finalFocus={props.returnFocus}
     >
       <form data-ca="post-form" noValidate onSubmit={(event) => void submit(event)}>
         {message ? (
-          <p className="ca-form-message" role="alert">
+          <p className="ca-form-message" role="alert" tabIndex={-1} ref={messageRef}>
             {message}
           </p>
         ) : null}
         {field("title")}
         {field("details")}
         <div className="ca-form-actions">
-          {auth.viewer ? (
+          {editing ? (
+            <span className="ca-posting-as">{fill(labels.editNote, { author: editing.author.displayName })}</span>
+          ) : auth.viewer ? (
             <span className="ca-posting-as">{fill(labels.postingAs, { name: auth.viewer.displayName })}</span>
           ) : null}
           <button type="button" className="ca-button" data-kind="quiet" onClick={props.onClose}>
             {labels.cancel}
           </button>
           <button type="submit" className="ca-button" data-kind="primary" disabled={busy}>
-            {busy ? labels.posting : labels.post}
+            {editing ? (busy ? labels.saving : labels.save) : busy ? labels.posting : labels.post}
           </button>
         </div>
       </form>
