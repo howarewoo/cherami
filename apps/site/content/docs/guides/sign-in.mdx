@@ -25,16 +25,13 @@ Create an ES256 key pair and print the private key as a JSON Web Key:
 ```sh
 node --input-type=module -e '
 const { privateKey } = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
-const { key_ops, ext, ...jwk } = await crypto.subtle.exportKey("jwk", privateKey);
-console.log(JSON.stringify(jwk));
+console.log(JSON.stringify(await crypto.subtle.exportKey("jwk", privateKey)));
 '
 ```
 
 Store the output as a secret in your app, never in git. In a Worker, that's `pnpm exec wrangler secret put FEEDBACK_SIGNING_KEY`. The rest of this guide reads it from `env.FEEDBACK_SIGNING_KEY`.
 
-Leave out `key_ops` as the script does. If the published key keeps `"key_ops": ["sign"]`, the board can't use it to check signatures, and every sign-in ends in "Please sign in again".
-
-An RSA key works too: use `alg: "RS256"`. The key can be a private JWK, a Web Crypto `CryptoKey` or a Node `KeyObject`.
+An RSA key works too: use `alg: "RS256"`. The key can be a private JWK, a Web Crypto `CryptoKey` or a Node `KeyObject`. `publicJwks` publishes RSA, EC and OKP (Ed25519) keys only; other key types, such as shared secrets (`oct`) and ML-DSA (`AKP`), are refused. The key's algorithm must also be in the board's `host.algorithms`.
 
 ## 3. Publish the public key
 
@@ -50,7 +47,7 @@ const jwks = await publicJwks([{ key: key.privateKey, kid: key.kid, alg: key.alg
 return jwksResponse(jwks);
 ```
 
-`publicJwks` removes the private members, so only the public half is published, with its `kid`, `alg` and `use`. `jwksResponse` lets the board cache it for 10 minutes; pass `{ maxAge }` in seconds to change that (the board keeps it 5 to 60 minutes).
+`publicJwks` copies only the public members of each key (`n` and `e` for RSA, `crv`, `x` and `y` for EC, `crv` and `x` for OKP), so the private half, `key_ops` and `ext` are never published. Each key gets its `kid`, `alg` and `use`. `jwksResponse` lets the board cache it for 10 minutes; pass `{ maxAge }` in seconds to change that (the board keeps it 5 to 60 minutes).
 
 ## 4. Add the sign-in route
 
@@ -135,20 +132,20 @@ The board's Worker logs why it refused a token. Read them with `pnpm exec wrangl
 
 The full message is "Please sign in again. That sign-in link expired or was already used." The board refused the token or the session. Find the log line that starts with `cherami: rejected handoff token:`.
 
-| Log message ends with                                      | Cause and fix                                                                                                                                |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `no applicable key found in the JSON Web Key Set`          | The token's `kid` isn't in the key set at `host.jwksUrl`, or the published key has `"key_ops": ["sign"]`. Publish the key without `key_ops`. |
-| `unexpected "aud" claim value`                             | `boardOrigin` in your app isn't the board's `origin`. Use exactly the same origin.                                                           |
-| `unexpected "iss" claim value`                             | `issuer` in your app isn't the board's `host.issuer`.                                                                                        |
-| `"exp" claim timestamp check failed`                       | The token expired. Tokens live at most 2 minutes; check that your server's clock is right (the board allows 30 seconds of difference).       |
-| `"iat" claim timestamp check failed (too far in the past)` | The token was issued more than 2½ minutes ago, or your server's clock is behind.                                                             |
-| `missing required "nonce" claim`                           | The token has no sign-in state. Mint it with `handoffRedirect`, or pass `state` from `checkReturnTo` to `mintHandoffToken`.                  |
-| `tokens may live at most 120 seconds`                      | The token's lifetime is over 2 minutes. `mintHandoffToken` never does this; check any other code that mints tokens.                          |
-| `the token has no display name (name claim)`               | `user.name` was blank after trimming.                                                                                                        |
-| `sub, jti and nonce must be short strings`                 | The user ID, token ID or state is empty or over 255 characters.                                                                              |
-| `it answers a different sign-in`                           | The token's `nonce` isn't the state of the sign-in this tab started. Pass the state from `return_to` through unchanged.                      |
-| `already used`                                             | Each token works once. This happens when the same token URL is opened twice, for example by reloading it.                                    |
-| `"alg" (Algorithm) Header Parameter value not allowed`     | The key's algorithm isn't in the board's `host.algorithms`, which defaults to `["RS256", "ES256"]`. Add it there.                            |
+| Log message ends with                                      | Cause and fix                                                                                                                          |
+| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `no applicable key found in the JSON Web Key Set`          | The token's `kid` isn't in the key set at `host.jwksUrl`. Publish the key you sign with, under the same `kid`.                         |
+| `unexpected "aud" claim value`                             | `boardOrigin` in your app isn't the board's `origin`. Use exactly the same origin.                                                     |
+| `unexpected "iss" claim value`                             | `issuer` in your app isn't the board's `host.issuer`.                                                                                  |
+| `"exp" claim timestamp check failed`                       | The token expired. Tokens live at most 2 minutes; check that your server's clock is right (the board allows 30 seconds of difference). |
+| `"iat" claim timestamp check failed (too far in the past)` | The token was issued more than 2½ minutes ago, or your server's clock is behind.                                                       |
+| `missing required "nonce" claim`                           | The token has no sign-in state. Mint it with `handoffRedirect`, or pass `state` from `checkReturnTo` to `mintHandoffToken`.            |
+| `tokens may live at most 120 seconds`                      | The token's lifetime is over 2 minutes. `mintHandoffToken` never does this; check any other code that mints tokens.                    |
+| `the token has no display name (name claim)`               | `user.name` was blank after trimming.                                                                                                  |
+| `sub, jti and nonce must be short strings`                 | The user ID, token ID or state is empty or over 255 characters.                                                                        |
+| `it answers a different sign-in`                           | The token's `nonce` isn't the state of the sign-in this tab started. Pass the state from `return_to` through unchanged.                |
+| `already used`                                             | Each token works once. This happens when the same token URL is opened twice, for example by reloading it.                              |
+| `"alg" (Algorithm) Header Parameter value not allowed`     | The key's algorithm isn't in the board's `host.algorithms`, which defaults to `["RS256", "ES256"]`. Add it there.                      |
 
 "Please sign in again" also appears when someone's session ends while they use the board, for example after they signed out in another tab, and when one address exchanges more than 20 tokens in a minute. Selecting **Sign in with \{app\}** starts a fresh sign-in.
 
@@ -180,13 +177,13 @@ The session cookie is `Secure`. Chrome and Firefox keep Secure cookies on `http:
 
 `mintHandoffToken`, `handoffRedirect` and `publicJwks` throw for a mistake in your app's code:
 
-| Message                                                                        | Fix                                                                       |
-| ------------------------------------------------------------------------------ | ------------------------------------------------------------------------- |
-| cherami/host: boardOrigin is not a URL                                         | Pass the board's full origin, such as `https://feedback.lantern.example`. |
-| cherami/host: \{alg\} isn't accepted; use a public-key algorithm such as ES256 | Use a public-key algorithm such as `ES256` or `RS256`.                    |
-| cherami/host: the signing key needs a kid                                      | Give the key a `kid`, the same one you publish.                           |
-| cherami/host: expiresIn must be 1 to 120 seconds                               | Leave `expiresIn` out, or set 1 to 120.                                   |
-| cherami/host: user.id must be 1 to 255 characters                              | Pass your app's user ID.                                                  |
-| cherami/host: user.name is empty                                               | Pass the name to show on posts.                                           |
-| cherami/host: state must be 1 to 255 characters                                | Pass `state` from `checkReturnTo`.                                        |
-| cherami/host: shared-secret keys can't be published                            | Use a public-key pair, not a shared secret.                               |
+| Message                                                                        | Fix                                                                              |
+| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
+| cherami/host: boardOrigin is not a URL                                         | Pass the board's full origin, such as `https://feedback.lantern.example`.        |
+| cherami/host: \{alg\} isn't accepted; use a public-key algorithm such as ES256 | Use a public-key algorithm such as `ES256` or `RS256`.                           |
+| cherami/host: the signing key needs a kid                                      | Give the key a `kid`, the same one you publish.                                  |
+| cherami/host: expiresIn must be 1 to 120 seconds                               | Leave `expiresIn` out, or set 1 to 120.                                          |
+| cherami/host: user.id must be 1 to 255 characters                              | Pass your app's user ID.                                                         |
+| cherami/host: user.name is empty                                               | Pass the name to show on posts.                                                  |
+| cherami/host: state must be 1 to 255 characters                                | Pass `state` from `checkReturnTo`.                                               |
+| cherami/host: \{kty\} keys can't be published; use an RSA, EC or OKP key       | Publish an RSA, EC or OKP (Ed25519) key pair, not a shared secret or ML-DSA key. |
