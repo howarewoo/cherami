@@ -1,0 +1,84 @@
+import { createLocalJWKSet, errors, jwtVerify, type JWTPayload } from "jose";
+import type { ResolvedHost } from "../config/types";
+import { getJwks, SignInUnavailable } from "./jwks";
+
+/** Longest lifetime (exp - iat) a handoff token may have. */
+export const MAX_TOKEN_LIFETIME = 120;
+/** Allowed clock difference between the host and the board, in seconds. */
+const CLOCK_SKEW = 30;
+const MAX_ID_LENGTH = 255;
+const MAX_NAME_LENGTH = 80;
+
+export { SignInUnavailable };
+
+/** Expired, reused, wrong-audience, badly signed or malformed: no session, "please sign in again". */
+export class InvalidHandoff extends Error {}
+
+export interface Handoff {
+  hostUserId: string;
+  displayName: string;
+  jti: string;
+  /** When the token expires (ms); its jti is remembered until then. */
+  expiresAt: number;
+}
+
+const codePoints = (text: string) => [...text];
+
+/** Display names are stored as given, with whitespace collapsed, at most 80 characters. */
+export function normalizeDisplayName(name: string) {
+  return codePoints(name.normalize("NFC").replace(/\s+/g, " ").trim())
+    .slice(0, MAX_NAME_LENGTH)
+    .join("")
+    .trim();
+}
+
+const isId = (value: unknown): value is string =>
+  typeof value === "string" && value.length > 0 && value.length <= MAX_ID_LENGTH;
+
+/**
+ * Verifies a handoff token minted by the host: signature against the host's JWKS with an allowed
+ * algorithm, audience = this board's origin, issuer when configured, unexpired, issued within the
+ * last two minutes, a lifetime of two minutes or less, and the claims the board needs. Only the
+ * host user ID and display name are read; any other claim is ignored and never stored.
+ * Single use of the jti is enforced by the caller when it records the token.
+ */
+export async function verifyHandoff(
+  token: string,
+  options: { origin: string; host: ResolvedHost; now?: number },
+): Promise<Handoff> {
+  const { origin, host } = options;
+  const now = options.now ?? Date.now();
+  const verify = async (force: boolean) =>
+    jwtVerify(token, createLocalJWKSet(await getJwks(host.jwksUrl, { force, now })), {
+      audience: origin,
+      algorithms: host.algorithms,
+      clockTolerance: CLOCK_SKEW,
+      maxTokenAge: MAX_TOKEN_LIFETIME + CLOCK_SKEW,
+      requiredClaims: ["sub", "exp", "iat", "jti"],
+      currentDate: new Date(now),
+      ...(host.issuer ? { issuer: host.issuer } : {}),
+    });
+
+  let payload: JWTPayload;
+  try {
+    try {
+      ({ payload } = await verify(false));
+    } catch (error) {
+      // A key ID the cached set doesn't have: the host may have rotated keys. Refetch once.
+      if (!(error instanceof errors.JWKSNoMatchingKey)) throw error;
+      ({ payload } = await verify(true));
+    }
+  } catch (error) {
+    if (error instanceof SignInUnavailable) throw error;
+    throw new InvalidHandoff(error instanceof Error ? error.message : "invalid token", { cause: error });
+  }
+
+  const { sub, jti, iat, exp, name } = payload;
+  if (!isId(sub) || !isId(jti)) throw new InvalidHandoff("sub and jti must be short strings");
+  if (typeof iat !== "number" || typeof exp !== "number" || exp - iat > MAX_TOKEN_LIFETIME) {
+    throw new InvalidHandoff(`tokens may live at most ${MAX_TOKEN_LIFETIME} seconds`);
+  }
+  const displayName = typeof name === "string" ? normalizeDisplayName(name) : "";
+  if (!displayName) throw new InvalidHandoff("the token has no display name (name claim)");
+  return { hostUserId: sub, displayName, jti, expiresAt: (exp + CLOCK_SKEW) * 1000 };
+}

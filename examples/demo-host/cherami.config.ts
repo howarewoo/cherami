@@ -11,6 +11,13 @@ export default defineConfig({
   backLink: { label: "Back to Lantern", href: "http://localhost:5173/" },
   theme: "./theme.css",
   customCss: "./custom.css",
+  // Sign-in through the host app. `pnpm dev:host` runs a stand-in Lantern that signs anyone in.
+  host: {
+    jwksUrl: "http://localhost:5174/.well-known/jwks.json",
+    issuer: "http://localhost:5174",
+    signInUrl: "http://localhost:5174/sign-in?return_to={returnTo}",
+    adminUserIds: ["lantern-admin"],
+  },
   labels: {
     boardIntro: "Ideas and requests from people who use Lantern, and where each one stands.",
     emptyBody: "Ideas from people who use Lantern will show up here.",

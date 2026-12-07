@@ -2,6 +2,9 @@ import { STATUSES, type Sort, type Status } from "../config/types";
 
 export const PAGE_SIZE = 50;
 const EXCERPT_LENGTH = 240;
+/** Length limits, matching the D1 checks (characters, not bytes). */
+export const TITLE_MAX = 120;
+export const DETAILS_MAX = 5000;
 
 export interface PostSummary {
   id: number;
@@ -11,6 +14,8 @@ export interface PostSummary {
   voteCount: number;
   author: { displayName: string };
   createdAt: string;
+  /** Whether the signed-in viewer has voted for it. Absent for anonymous visitors. */
+  voted?: boolean;
 }
 
 export interface PostDetail extends Omit<PostSummary, "excerpt"> {
@@ -33,6 +38,7 @@ interface PostRow {
   display_name: string;
   created_at: number;
   updated_at: number;
+  voted?: number;
 }
 
 /** Cursor: the last row's sort key and id, so pages stay stable as posts are added. */
@@ -70,14 +76,26 @@ function summary(row: PostRow): PostSummary {
     voteCount: row.vote_count,
     author: { displayName: row.display_name },
     createdAt: iso(row.created_at),
+    ...(row.voted === undefined ? {} : { voted: row.voted === 1 }),
   };
 }
+
+// The viewer's vote as a column, or nothing for anonymous visitors.
+const votedColumn = (viewerId: number | null) =>
+  viewerId === null ? "" : ", EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?) AS voted";
 
 /** Public list: never includes hidden posts. */
 export async function listPosts(
   db: D1Database,
-  options: { sort: Sort; status: Status | null; cursor: [number, number] | null; limit?: number },
+  options: {
+    sort: Sort;
+    status: Status | null;
+    cursor: [number, number] | null;
+    limit?: number;
+    viewerId?: number | null;
+  },
 ): Promise<PostPage> {
+  const viewerId = options.viewerId ?? null;
   const limit = options.limit ?? PAGE_SIZE;
   const key = options.sort === "top" ? "p.vote_count" : "p.created_at";
   const where = ["p.hidden = 0"];
@@ -92,13 +110,13 @@ export async function listPosts(
   }
   const list = db
     .prepare(
-      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at
+      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${votedColumn(viewerId)}
        FROM posts p JOIN users u ON u.id = p.author_id
        WHERE ${where.join(" AND ")}
        ORDER BY ${key} DESC, p.id DESC
        LIMIT ?`,
     )
-    .bind(...params, limit + 1);
+    .bind(...(viewerId === null ? [] : [viewerId]), ...params, limit + 1);
   const counts = db.prepare("SELECT status, COUNT(*) AS count FROM posts WHERE hidden = 0 GROUP BY status");
   const [rows, countRows] = await db.batch<unknown>([list, counts]);
   const posts = (rows?.results ?? []) as PostRow[];
@@ -119,16 +137,65 @@ export async function listPosts(
 }
 
 /** Public post: null when it doesn't exist or is hidden. */
-export async function getPost(db: D1Database, id: number): Promise<PostDetail | null> {
+export async function getPost(db: D1Database, id: number, viewerId: number | null = null): Promise<PostDetail | null> {
   const row = await db
     .prepare(
-      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at
+      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${votedColumn(viewerId)}
        FROM posts p JOIN users u ON u.id = p.author_id
        WHERE p.id = ? AND p.hidden = 0`,
     )
-    .bind(id)
+    .bind(...(viewerId === null ? [] : [viewerId]), id)
     .first<PostRow>();
   if (!row) return null;
   const { excerpt: _excerpt, ...rest } = summary(row);
   return { ...rest, details: row.details, updatedAt: iso(row.updated_at) };
+}
+
+const length = (text: string) => [...text].length;
+
+export type PostInput = { title: string; details: string };
+export type PostInputError = { field: "title" | "details"; error: "required" | "too_long"; max?: number };
+
+/** Validates and normalizes a new post: a one-line title of 1–120 characters, details up to 5,000. */
+export function parsePostInput(body: unknown): { ok: true; value: PostInput } | { ok: false; errors: PostInputError[] } {
+  const input = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
+  const title = typeof input.title === "string" ? input.title.replace(/\s+/g, " ").trim() : "";
+  const details = typeof input.details === "string" ? input.details.replace(/\r\n?/g, "\n").trim() : "";
+  const errors: PostInputError[] = [];
+  if (!title) errors.push({ field: "title", error: "required" });
+  else if (length(title) > TITLE_MAX) errors.push({ field: "title", error: "too_long", max: TITLE_MAX });
+  if (length(details) > DETAILS_MAX) errors.push({ field: "details", error: "too_long", max: DETAILS_MAX });
+  return errors.length ? { ok: false, errors } : { ok: true, value: { title, details } };
+}
+
+/** A new post goes live at once and starts with its author's vote. */
+export async function createPost(db: D1Database, authorId: number, input: PostInput, now = Date.now()) {
+  const row = await db
+    .prepare(
+      "INSERT INTO posts (title, details, author_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id",
+    )
+    .bind(input.title, input.details, authorId, now, now)
+    .first<{ id: number }>();
+  if (!row) throw new Error("insert returned no row");
+  await db.prepare("INSERT INTO votes (post_id, user_id, created_at) VALUES (?, ?, ?)").bind(row.id, authorId, now).run();
+  const post = await getPost(db, row.id, authorId);
+  if (!post) throw new Error("new post not found");
+  return post;
+}
+
+/**
+ * Sets the viewer's vote on a visible post. Repeating the same request changes nothing.
+ * Returns null when the post doesn't exist or is hidden.
+ */
+export async function setVote(db: D1Database, postId: number, userId: number, voted: boolean) {
+  const visible = await db.prepare("SELECT 1 AS ok FROM posts WHERE id = ? AND hidden = 0").bind(postId).first();
+  if (!visible) return null;
+  const change = voted
+    ? db.prepare("INSERT INTO votes (post_id, user_id) VALUES (?, ?) ON CONFLICT DO NOTHING").bind(postId, userId)
+    : db.prepare("DELETE FROM votes WHERE post_id = ? AND user_id = ?").bind(postId, userId);
+  const [, count] = await db.batch<{ vote_count: number }>([
+    change,
+    db.prepare("SELECT vote_count FROM posts WHERE id = ?").bind(postId),
+  ]);
+  return { voted, voteCount: count?.results[0]?.vote_count ?? 0 };
 }
