@@ -28,64 +28,37 @@ pnpm add github:howarewoo/cherami#v0.2.0
 pnpm add -D wrangler
 ```
 
-Cher Ami has no npm package: each release is a git tag. `type=module` lets Node load the TypeScript config you write in step 3.
+Cher Ami has no npm package: each release is a git tag. `type=module` lets Node load the TypeScript config that `cherami init` writes in step 2.
 
 pnpm may say it ignored build scripts for `esbuild` and `workerd`. Those are Wrangler's, and this tutorial works without them. Cher Ami itself runs no install scripts.
 
-**Check:** `pnpm exec cherami help` prints the `cherami build` and `cherami theme` commands.
+**Check:** `pnpm exec cherami help` prints the `cherami init`, `cherami upgrade`, `cherami build` and `cherami theme` commands.
 
-## 2. Create the Worker
+## 2. Set up the board
 
-Create `src/worker.ts`. It's the whole Worker:
+`cherami init` writes the board's files. While you work locally, the board runs on `http://localhost:8787` and a stand-in for Lantern's server runs on `http://localhost:8788`:
 
-```ts title="apps/feedback/src/worker.ts"
-import { createWorker } from "cherami";
-import config from "../cherami.config";
-
-export default createWorker(config);
+```sh
+pnpm exec cherami init --name Lantern --app-url http://localhost:8788 --yes
 ```
 
-Create `wrangler.jsonc`, Cloudflare's config for the Worker:
+`--yes` takes the defaults for everything you don't pass: the board on `http://localhost:8787`, and people signing in through Lantern. Leave it out and `init` asks for each answer instead. [The cherami command](/docs/reference/cli/#cherami-init) lists every flag.
 
-```jsonc title="apps/feedback/wrangler.jsonc"
-{
-  "name": "lantern-feedback",
-  "main": "src/worker.ts",
-  "compatibility_date": "2026-12-01",
-  // Copies the prebuilt UI and your brand files into dist/client before every dev and deploy.
-  "build": { "command": "cherami build" },
-  "assets": {
-    "directory": "dist/client",
-    "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
-    "run_worker_first": ["/*", "!/assets/*", "!/brand/*"],
-  },
-  "d1_databases": [
-    {
-      "binding": "DB",
-      "database_name": "lantern-feedback",
-      // Local runs don't need a real ID. Step 8 replaces it.
-      "database_id": "replace-on-deploy",
-      "migrations_dir": "node_modules/cherami/dist/migrations",
-    },
-  ],
-}
-```
+It writes:
 
-Create `.gitignore` so build output, local data and the signing key from step 6 stay out of git:
+- `src/worker.ts`, the whole Worker: `createWorker(config)`.
+- `wrangler.jsonc`, Cloudflare's config for the Worker. It runs `cherami build` before every dev and deploy, and points the D1 database's migrations at `node_modules/cherami/dist/migrations`.
+- `.gitignore`, so build output, local data and the signing key from step 5 stay out of git.
+- `cherami.config.ts`, `theme.css` and `logo.svg`: the board's settings and brand, next.
+- A `dev` and a `deploy` script in `package.json`, which apply the database migrations before the board runs.
 
-```text title="apps/feedback/.gitignore"
-node_modules/
-dist/
-.wrangler/
-.signing-key.json
-```
+It never replaces a file that's already there: it lists them and stops, unless you add `--force`. [What init writes](/docs/reference/cli/#what-init-writes) shows each file.
 
-**Check:** you have `src/worker.ts`, `wrangler.jsonc` and `.gitignore`. The Worker can't build yet, because the config it imports doesn't exist. You create it next.
+**Check:** `init` prints the files it wrote and the next steps.
 
-## 3. Set the config and theme
+## 3. Look at the config and theme
 
-Create `cherami.config.ts`. While you work locally, the board runs on `http://localhost:8787` and a stand-in for Lantern's server runs on `http://localhost:8788`:
+Open `cherami.config.ts`:
 
 ```ts title="apps/feedback/cherami.config.ts"
 import { defineConfig } from "cherami/config";
@@ -107,7 +80,7 @@ export default defineConfig({
 
 `origin` is the board's own address. `host` tells the board where Lantern publishes its signing keys and where to send people to sign in. Every field is in the [configuration reference](/docs/reference/configuration/).
 
-Create `theme.css`. A theme sets any of the board's `--ca-*` variables; this one changes the accent colour, the heading font and the corners:
+Open `theme.css`. A theme sets any of the board's `--ca-*` variables; this one changes the accent colour, the heading font and the corners:
 
 ```css title="apps/feedback/theme.css"
 :root {
@@ -118,37 +91,23 @@ Create `theme.css`. A theme sets any of the board's `--ca-*` variables; this one
 }
 ```
 
-Add a logo. Any SVG or image works; this one is a plain circle:
-
-```xml title="apps/feedback/logo.svg"
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#a8660d"/></svg>
-```
+`logo.svg` is a plain amber circle. Replace it with Lantern's logo whenever you like.
 
 **Check:** `pnpm exec cherami build` prints `cherami: board UI and 2 brand file(s) written to dist/client`. If it says a brand file wasn't found, check the paths in the config: they're relative to `cherami.config.ts`.
 
-## 4. Create the database
+## 4. Run the board
 
-The board keeps its posts, votes and sessions in Cloudflare D1. Apply the migrations that came with the package to a local database:
-
-```sh
-pnpm exec wrangler d1 migrations apply DB --local
-```
-
-**Check:** Wrangler lists each migration, `0001_initial.sql`, `0002_sign_in.sql` and `0003_moderation.sql`, with a ✅.
-
-## 5. Run the board
+The board keeps its posts, votes and sessions in Cloudflare D1. The `dev` script applies the migrations that came with the package to a local database, then runs `wrangler dev`, which runs `cherami build` and serves the board:
 
 ```sh
-pnpm exec wrangler dev
+pnpm dev
 ```
 
-Wrangler runs `cherami build`, then serves the board.
-
-**Check:** open [http://localhost:8787](http://localhost:8787). You see Lantern's logo and name in the header, a "Feedback" heading in Georgia, and "No feedback yet". Leave it running.
+**Check:** Wrangler lists each migration, `0001_initial.sql`, `0002_sign_in.sql` and `0003_moderation.sql`, with a ✅. Then open [http://localhost:8787](http://localhost:8787). You see Lantern's logo and name in the header, a "Feedback" heading in Georgia, and "No feedback yet". Leave it running.
 
 Don't sign in yet: Lantern's side isn't running, so the button leads nowhere.
 
-## 6. Mint tokens in the host
+## 5. Mint tokens in the host
 
 People sign in to the board through Lantern. Lantern's server signs a short-lived token for the person and sends them back with it, and the board checks the signature against Lantern's public key. The `cherami/host` helpers do Lantern's part.
 
@@ -205,7 +164,7 @@ FEEDBACK_SIGNING_KEY="$(cat .signing-key.json)" node dev-host.mjs
 
 **Check:** [http://localhost:8788/.well-known/jwks.json](http://localhost:8788/.well-known/jwks.json) shows one key with `"kid":"feedback-1"` and no `"d"` member (the private part).
 
-## 7. Sign in and post
+## 6. Sign in and post
 
 Back on [http://localhost:8787](http://localhost:8787), select **Sign in**. The browser goes to the stand-in and straight back.
 
@@ -217,7 +176,7 @@ Select **New post**, type a title such as "Dark mode for the reading view", and 
 
 If you see "Please sign in again" or "Sign-in isn't available right now" instead, see [troubleshooting](/docs/guides/sign-in/#troubleshooting).
 
-## 8. Deploy
+## 7. Deploy
 
 When you're ready to put the board online, give it its own hostname, a real database and Lantern's real sign-in.
 
@@ -235,12 +194,13 @@ When you're ready to put the board online, give it its own hostname, a real data
 
 3. In `cherami.config.ts`, set `origin` to `https://feedback.lantern.example` (the route's hostname), and point `host` and `backLink` at Lantern's real URLs.
 4. Move the two routes from `dev-host.mjs` into Lantern's server, keep the private key in a secret, and use the person who's really signed in. [Connect sign-in](/docs/guides/sign-in/) shows how.
-5. Apply the migrations to the real database, then deploy:
+5. Deploy. The `deploy` script applies the migrations to the real database, then deploys:
 
    ```sh
-   pnpm exec wrangler d1 migrations apply DB --remote
-   pnpm exec wrangler deploy
+   pnpm run deploy
    ```
+
+   Use `pnpm run deploy`, not `pnpm deploy`, which is a different pnpm command.
 
 **Check:** `https://feedback.lantern.example` shows the board, and signing in from it returns you signed in.
 

@@ -13,6 +13,7 @@
     "guides/auth-adapter",
     "---Reference---",
     "reference/configuration",
+    "reference/cli",
     "reference/theme-variables",
     "reference/page-parts",
     "reference/adapters",

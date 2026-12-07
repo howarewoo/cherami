@@ -17,12 +17,12 @@ The full walkthrough, with a check after each step, is the docs' [Quick start](a
    pnpm add -D wrangler
    ```
 
-2. Add `src/worker.ts` (`export default createWorker(config)` from `cherami`), a `wrangler.jsonc` that runs `cherami build` and points the D1 `migrations_dir` at `node_modules/cherami/dist/migrations`, and `cherami.config.ts` with `origin`, your brand, `theme` and `host` ([Configure a board](#configure-a-board)).
-3. Apply the migrations and run it: `pnpm exec wrangler d1 migrations apply DB --local`, then `pnpm exec wrangler dev`.
-4. In the host's server, publish a signing key and add the sign-in route with `cherami/host` (`publicJwks`, `jwksResponse` and `handoffRedirect`; see [Sign in through the host app](#sign-in-through-the-host-app)).
-5. To deploy, `wrangler d1 create`, add a Custom Domain route matching `origin`, apply the migrations with `--remote`, and `wrangler deploy`.
+2. Write the board's files with `pnpm exec cherami init`. It asks for your app's name and addresses (or takes them as flags: `--name Lantern --app-url http://localhost:8788 --yes`) and writes `src/worker.ts`, a `wrangler.jsonc` that runs `cherami build` and points the D1 `migrations_dir` at `node_modules/cherami/dist/migrations`, `.gitignore`, `cherami.config.ts` ([Configure a board](#configure-a-board)), `theme.css` and `logo.svg`, plus `dev` and `deploy` scripts in `package.json` that apply the migrations first. It never overwrites a file without `--force`.
+3. Run it: `pnpm dev` applies the migrations locally, then runs `wrangler dev`.
+4. In the host's server, publish a signing key and add the sign-in route with `cherami/host` (`publicJwks`, `jwksResponse` and `handoffRedirect`; see [Sign in through the host app](#sign-in-through-the-host-app)). `init` prints the code.
+5. To deploy, `wrangler d1 create`, put the `database_id` in `wrangler.jsonc`, add a Custom Domain route matching `origin`, and `pnpm run deploy` (it applies the migrations with `--remote`, then runs `wrangler deploy`).
 
-To upgrade, install the new tag, apply the migrations again (`--remote`), then deploy. See [CHANGELOG.md](CHANGELOG.md) for what changed.
+To upgrade, run `pnpm exec cherami upgrade`. It installs the newest release tag with the folder's package manager and prints the [CHANGELOG.md](CHANGELOG.md) sections in between, with breaking changes and new migrations called out; `--to vX.Y.Z` picks a version, and `--check` only reports (exit code 0 when current, 2 when a newer release exists). It never applies migrations or deploys: run `pnpm run deploy` (or apply the migrations with `--remote`, then `wrangler deploy`) when you're ready. Every command and option is in the docs' [The cherami command](apps/landing/content/docs/reference/cli.mdx).
 
 ## Develop
 
@@ -78,7 +78,8 @@ packages/cherami/  the library that releases ship; it has no dev server of its o
   src/theme/       theme contract: every --ca-* property with its default
   src/config/      brand config types, defaults and resolution
   src/host/        cherami/host: the host's token, return URL check and JWKS helpers
-  src/cli/         the cherami command: build (UI plus brand files) and theme (design tokens)
+  src/cli/         the cherami command: init (a new board's files), upgrade (a newer release), build (UI
+                   plus brand files) and theme (design tokens)
   src/index.ts     the package entry: createWorker, the adapters and their defaults
   build/           Vite plugin that reads cherami.config.ts at build time
 apps/app/          the board as a runnable app with the example config: dev server, local D1, seed/

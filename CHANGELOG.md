@@ -4,6 +4,11 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+### Added
+
+- `cherami init` writes a new board's files into the current folder: `src/worker.ts`, `wrangler.jsonc`, `.gitignore`, `cherami.config.ts`, a starter `theme.css` and `logo.svg`, and `dev` and `deploy` scripts in `package.json` that apply the D1 migrations (`--local`, then `--remote`) before `wrangler dev` and `wrangler deploy`. It asks for the board's address, your app's name and address and whether people sign in through it, or takes every answer as a flag (`--origin`, `--name`, `--app-url`, `--sign-in`/`--no-sign-in`, `--jwks-url`, `--issuer`, `--sign-in-url`, `--admin` and `--yes`), so a script or agent can run it. It never overwrites an existing file without `--force`, doesn't change your app (with sign-in, it prints the `cherami/host` code your app's server needs) and ends with the next steps. The docs' Quick start now uses it, and the new "The cherami command" reference shows what it writes.
+- `cherami upgrade` moves a board to the newest release tag, or `--to vX.Y.Z`. It finds the tags with `git ls-remote` (no token), installs with the folder's package manager (pnpm, npm, Yarn or Bun, from the lockfile) and prints the changelog sections in between, with breaking changes and new migrations called out. `--check` only reports, with exit code 0 when current and 2 when a newer release exists, for a scheduled CI job. It never applies migrations or deploys.
+
 ### Fixed
 
 - The header's brand label (such as "Feedback") now sits on the same text baseline as the product name, with any brand font or size. The logo stays centred against the name, and the header's height and position are unchanged.

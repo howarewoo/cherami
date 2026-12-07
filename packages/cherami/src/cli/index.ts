@@ -2,12 +2,19 @@
 // The `cherami` command, installed with the package:
 //   cherami build [--config cherami.config.ts] [--out dist/client]
 //   cherami theme <tokens.json…> --map <mapping.json> [--out theme.css]
+//   cherami init [--name … --origin … --app-url … --sign-in | --no-sign-in …] [--yes] [--force]
+//   cherami upgrade [--to vX.Y.Z] [--check]
+import { execFile, spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
+import { createInterface } from "node:readline/promises";
 import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { buildBoard } from "./build.ts";
+import { init } from "./init.ts";
 import { buildTheme, contractProperties } from "./theme.ts";
+import { REPOSITORY, upgrade } from "./upgrade.ts";
 
 // In the package, this file is dist/lib/cli.js beside dist/client and dist/theme.
 const packageFile = (path: string) => fileURLToPath(new URL(`../${path}`, import.meta.url));
@@ -16,7 +23,28 @@ const USAGE = `Usage:
   cherami build [--config cherami.config.ts] [--out dist/client]
       Copies the prebuilt board UI and your brand files into --out, for Wrangler's assets.
   cherami theme <tokens.json…> --map <mapping.json> [--out theme.css]
-      Writes theme.css from W3C Design Tokens and a mapping of --ca-* properties to tokens.`;
+      Writes theme.css from W3C Design Tokens and a mapping of --ca-* properties to tokens.
+  cherami init [options]
+      Writes a board's files into this folder: src/worker.ts, wrangler.jsonc, .gitignore,
+      cherami.config.ts, theme.css and logo.svg, and dev and deploy scripts in package.json.
+      Asks for each answer not given as a flag:
+        --name <name>            your app's name, shown in the board's header
+        --origin <url>           the board's address (default http://localhost:8787)
+        --app-url <url>          your app's address, for the back link and sign-in
+        --sign-in, --no-sign-in  whether people sign in through your app (default yes)
+        --jwks-url <url>         host.jwksUrl (default <app-url>/.well-known/jwks.json)
+        --issuer <url>           host.issuer (default <app-url>)
+        --sign-in-url <url>      host.signInUrl (default <app-url>/feedback/sign-in?return_to={returnTo})
+        --admin <id>             a host user ID that may moderate; repeat it or separate with commas
+        --yes, -y                take the defaults and ask nothing
+        --force                  replace files that already exist
+  cherami upgrade [--to vX.Y.Z] [--check]
+      Installs the latest release (or --to's) with this folder's package manager and prints the
+      changelog in between. Never applies migrations or deploys. --check only reports: exit
+      code 0 when current, 2 when another release is available.`;
+
+// The installed package's package.json: dist/lib/cli.js in a release, src/cli/index.ts in the workspace.
+const version = () => (JSON.parse(readFileSync(packageFile("../package.json"), "utf8")) as { version: string }).version;
 
 async function main(argv: string[]) {
   const [command, ...rest] = argv;
@@ -57,6 +85,82 @@ async function main(argv: string[]) {
     } else {
       process.stdout.write(css);
     }
+    return;
+  }
+  if (command === "init") {
+    const { values } = parseArgs({
+      args: rest,
+      allowNegative: true,
+      options: {
+        name: { type: "string" },
+        origin: { type: "string" },
+        "app-url": { type: "string" },
+        "sign-in": { type: "boolean" },
+        "jwks-url": { type: "string" },
+        issuer: { type: "string" },
+        "sign-in-url": { type: "string" },
+        admin: { type: "string", multiple: true },
+        yes: { type: "boolean", short: "y", default: false },
+        force: { type: "boolean", default: false },
+      },
+    });
+    const terminal = process.stdin.isTTY && process.stdout.isTTY;
+    const prompt = terminal ? createInterface({ input: process.stdin, output: process.stdout }) : null;
+    try {
+      await init({
+        cwd: process.cwd(),
+        given: {
+          name: values.name,
+          origin: values.origin,
+          appUrl: values["app-url"],
+          signIn: values["sign-in"],
+          jwksUrl: values["jwks-url"],
+          issuer: values.issuer,
+          signInUrl: values["sign-in-url"],
+          admins: values.admin,
+        },
+        yes: values.yes,
+        force: values.force,
+        ask: prompt && ((question, fallback) => prompt.question(`${question}${fallback ? ` [${fallback}]` : ""}: `)),
+        log: (message) => console.log(message),
+        version: version(),
+      });
+    } finally {
+      prompt?.close();
+    }
+    return;
+  }
+  if (command === "upgrade") {
+    const { values } = parseArgs({
+      args: rest,
+      options: { to: { type: "string" }, check: { type: "boolean", default: false } },
+    });
+    process.exitCode = await upgrade(
+      { cwd: process.cwd(), to: values.to, check: values.check },
+      {
+        listTags: () =>
+          new Promise((done, fail) =>
+            execFile(
+              "git",
+              ["ls-remote", "--tags", REPOSITORY],
+              { env: { ...process.env, GIT_TERMINAL_PROMPT: "0" }, timeout: 60_000 },
+              (error, stdout) =>
+                error
+                  ? fail(new Error(`cherami upgrade: couldn't list ${REPOSITORY}'s tags: ${error.message}`))
+                  : done(stdout),
+            ),
+          ),
+        install: ([bin, ...args], cwd) =>
+          new Promise((done, fail) =>
+            spawn(bin!, args, { cwd, stdio: "inherit", shell: process.platform === "win32" })
+              .on("error", fail)
+              .on("exit", (code) =>
+                code === 0 ? done() : fail(new Error(`cherami upgrade: ${bin} exited with ${code}`)),
+              ),
+          ),
+        log: (message) => console.log(message),
+      },
+    );
     return;
   }
   console.log(USAGE);
