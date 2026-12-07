@@ -11,7 +11,9 @@ export const STATE_PARAM = "cherami_state";
 const MAX_ID_LENGTH = 255;
 // Public-key algorithms only, the same list the board accepts.
 const ASYMMETRIC = /^(RS|PS|ES)(256|384|512)$|^EdDSA$|^Ed25519$/;
-const PRIVATE_MEMBERS = ["d", "p", "q", "dp", "dq", "qi", "oth", "k"] as const;
+// Private members, plus WebCrypto's `key_ops` and `ext`: a private key's `key_ops: ["sign"]`
+// would stop the board importing the published key to verify.
+const UNPUBLISHED_MEMBERS = ["d", "p", "q", "dp", "dq", "qi", "oth", "k", "key_ops", "ext"] as const;
 
 /** A key the host signs tokens with, and the ID the board looks it up by in the JWKS. */
 export interface SigningKey {
@@ -127,13 +129,13 @@ export async function handoffRedirect(
 
 /**
  * The host's JSON Web Key Set: the public half of each key, with its `kid`, `alg` and `use`.
- * Accepts public or private keys; private members are never included.
+ * Accepts public or private keys; private members, `key_ops` and `ext` are never included.
  */
 export async function publicJwks(keys: Array<{ key: CryptoKey | KeyObject | JWK; kid: string; alg: string }>) {
   const jwks: JSONWebKeySet = { keys: [] };
   for (const { key, kid, alg } of keys) {
     const jwk: JWK = isJwk(key) ? { ...key } : await exportJWK(key);
-    for (const member of PRIVATE_MEMBERS) delete jwk[member];
+    for (const member of UNPUBLISHED_MEMBERS) delete jwk[member];
     if (jwk.kty === "oct") throw new TypeError("cherami/host: shared-secret keys can't be published");
     jwks.keys.push({ ...jwk, kid, alg, use: "sig" });
   }

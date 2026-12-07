@@ -1,6 +1,6 @@
 import { env } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
-import { decodeJwt, decodeProtectedHeader, exportJWK, generateKeyPair, type CryptoKey } from "jose";
+import { decodeJwt, decodeProtectedHeader, exportJWK, generateKeyPair, type CryptoKey, type JWK } from "jose";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import example from "../../../../examples/demo-host/cherami.config";
 import { checkReturnTo, handoffRedirect, jwksResponse, mintHandoffToken, publicJwks } from "../../src/host";
@@ -82,6 +82,25 @@ describe("cherami/host", () => {
     expect(jwks.keys[0]).not.toHaveProperty("d");
     expect(jwks.keys[0]).toMatchObject({ kid: "k", alg: "ES256", use: "sig", kty: "EC" });
     expect(jwksResponse(jwks).headers.get("cache-control")).toBe("public, max-age=600");
+  });
+
+  // WebCrypto's JWK export marks the private key `key_ops: ["sign"]` and `ext: true`. Published
+  // as is, the board couldn't import the key to verify, so sign-in would fail.
+  it.each([
+    [
+      "a private JWK with key_ops and ext",
+      async () => ({ ...(await exportJWK(privateKey)), key_ops: ["sign"], ext: true }),
+    ],
+    ["a CryptoKey exported by WebCrypto", async () => (await crypto.subtle.exportKey("jwk", privateKey)) as JWK],
+    ["a CryptoKey", async () => privateKey],
+  ])("publishes %s as a key the board verifies with", async (_, source) => {
+    const jwks = await publicJwks([{ key: await source(), kid: key.kid, alg: key.alg }]);
+    expect(jwks.keys[0]).not.toHaveProperty("d");
+    expect(jwks.keys[0]).not.toHaveProperty("key_ops");
+    expect(jwks.keys[0]).not.toHaveProperty("ext");
+    vi.mocked(globalThis.fetch).mockImplementation(async () => jwksResponse(jwks));
+    const token = await mintHandoffToken({ boardOrigin: ORIGIN, issuer: HOST.issuer!, user, state: STATE, key });
+    await expect(verify(token)).resolves.toMatchObject({ state: STATE });
   });
 
   describe("checkReturnTo", () => {

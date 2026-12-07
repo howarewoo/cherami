@@ -16,3 +16,7 @@ The first release.
 - `cherami/host`, for the host's server: checks the board's return URL, mints the handoff token and serves the JWKS. Works in Workers and Node.
 - The `cherami` command: `cherami build` assembles the UI and brand files for Wrangler, and `cherami theme` turns W3C Design Tokens into `theme.css`.
 - The theme contract (`--ca-*` custom properties), including motion durations per part and the sort control's shape, and the brand config, including `files` for a host's fonts.
+
+### Fixed
+
+- `publicJwks` now drops `key_ops` and `ext` from published keys. A private key exported with WebCrypto carries `key_ops: ["sign"]`, so the board refused to verify with it and sign-in failed.
