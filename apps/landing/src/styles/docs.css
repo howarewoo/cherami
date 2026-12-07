@@ -63,22 +63,6 @@ body {
   outline-offset: var(--ca-focus-ring-offset);
 }
 
-.s-wordmark {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ca-space-2);
-  color: var(--ca-color-text);
-  font-weight: var(--ca-font-weight-strong);
-}
-.s-wordmark svg {
-  width: var(--ca-size-logo);
-  height: var(--ca-size-logo);
-}
-.s-wordmark small {
-  color: var(--ca-color-text-muted);
-  font-size: var(--ca-font-size-sm);
-  font-weight: var(--ca-font-weight-regular);
-}
 /* The scheme button shows the current scheme: a sun in light, a moon in dark. */
 .s-icon-button {
   display: inline-flex;

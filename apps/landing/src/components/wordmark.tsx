@@ -1,3 +1,5 @@
+import "../styles/wordmark.css";
+
 /** Cher Ami's mark (a carrier pigeon) and name. */
 export function Wordmark({ docs = false }: { docs?: boolean }) {
   return (

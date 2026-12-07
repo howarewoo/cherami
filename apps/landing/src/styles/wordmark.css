@@ -1,0 +1,28 @@
+/*
+  The wordmark, shared by the landing and docs headers (src/components/wordmark.tsx). A one-row
+  grid, as on the board's brand row: the name and the Docs label share a baseline, and the logo
+  centres on the row. Token-only.
+*/
+.s-wordmark {
+  display: inline-grid;
+  grid-auto-flow: column;
+  align-content: center;
+  align-items: baseline;
+  gap: var(--ca-space-2);
+  color: var(--ca-color-text);
+  font-weight: var(--ca-font-weight-strong);
+}
+.s-wordmark svg {
+  width: var(--ca-size-logo);
+  height: var(--ca-size-logo);
+  align-self: center;
+}
+/* At least the logo's height, so the logo, centred on the row, stays centred on the name. */
+.s-wordmark span {
+  line-height: max(calc(var(--ca-line-height-body) * var(--ca-font-size-md)), var(--ca-size-logo));
+}
+.s-wordmark small {
+  color: var(--ca-color-text-muted);
+  font-size: var(--ca-font-size-sm);
+  font-weight: var(--ca-font-weight-regular);
+}

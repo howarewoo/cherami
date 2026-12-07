@@ -28,6 +28,7 @@ These change only how the repository is developed. What hosts install is unchang
 
 - CI runs on GitHub-hosted runners for every pull request and push to main: `pnpm check`, the landing page build, `pnpm build:package` and the `dist/` manifest check. A pull request's CI run, not local checks, is now the merge gate. The release workflow runs on a GitHub-hosted runner too and creates the GitHub release only when `pnpm release` hasn't.
 - The landing page and docs deploy as the `cherami` Worker, at https://cherami.adam-nathaniel-woo.workers.dev, once Workers Builds is connected as `apps/landing/README.md` describes.
+- The docs header's "Docs" label now sits on the Cher Ami name's baseline, like the board's brand label. The landing and docs headers share one wordmark rule (`apps/landing/src/styles/wordmark.css`).
 
 ## [0.2.0] - 2026-12-07
 

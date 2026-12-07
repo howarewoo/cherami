@@ -111,23 +111,10 @@ svg {
   margin-inline: auto;
   padding-inline: var(--site-gutter);
 }
+/* The wordmark's shared rule is in wordmark.css; on the landing header it's a full target. */
 .s-wordmark {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--ca-space-2);
   min-height: var(--ca-size-target);
-  color: var(--ca-color-text);
-  font-weight: var(--ca-font-weight-strong);
   text-decoration: none;
-}
-.s-wordmark svg {
-  width: var(--ca-size-logo);
-  height: var(--ca-size-logo);
-}
-.s-wordmark small {
-  color: var(--ca-color-text-muted);
-  font-size: var(--ca-font-size-sm);
-  font-weight: var(--ca-font-weight-regular);
 }
 .s-nav {
   display: flex;
