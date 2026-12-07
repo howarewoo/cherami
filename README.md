@@ -210,10 +210,7 @@ Versions follow semver. Each release is a `vX.Y.Z` tag, a section in [CHANGELOG.
 
 **The workflow.** `.github/workflows/release.yml` runs on a pushed `v*.*.*` tag: it checks the tag is a release commit, runs the same checks on its source commit, rebuilds the package and compares it with the tagged `dist/`, and creates the GitHub release if `pnpm release` hasn't already. Like CI, it runs on the self-hosted `cherami-ci` runner, which doesn't exist yet, so for now `pnpm release` is how a release happens. `actionlint` validates both workflows (`.github/actionlint.yaml` names the runner label).
 
-**Before the first release:**
-
-- No `v0.1.0` tag exists yet, so the install line in the quick start and on the landing page works once the first release is cut.
-- The site isn't indexed: set `INDEXABLE = true` in `apps/site/src/lib/site.ts` when it should be.
+**Indexing.** The site isn't indexed: set `INDEXABLE = true` in `apps/site/src/lib/site.ts` when it should be.
 
 ## Data model
 
