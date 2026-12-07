@@ -155,7 +155,7 @@ export interface PublicConfig {
   colorScheme: "system" | "light" | "dark";
   poweredBy: boolean;
   /** How to sign in through the host app, or null when the board is read-only. */
-  signIn: { appName: string; url: string } | null;
+  signIn: { appName: string; url: string; origin: string } | null;
   labels: Labels;
 }
 

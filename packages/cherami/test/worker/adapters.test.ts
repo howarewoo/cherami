@@ -33,12 +33,16 @@ describe("adapters passed through loadBoard", () => {
         user: { hostUserId: `u-${credential}`, displayName: "Ada" },
         tokenId: `t-${++n}`,
         expiresAt: now + 60_000,
+        state: "s",
       }),
       isAdmin: (user) => user.hostUserId === "u-admin",
     };
     const app = createApp({ auth: () => auth });
     const json = { "content-type": "application/json" };
-    const signIn = await call(app, "POST", "/api/session", { headers: json, body: JSON.stringify({ token: "admin" }) });
+    const signIn = await call(app, "POST", "/api/session", {
+      headers: json,
+      body: JSON.stringify({ token: "admin", state: "s" }),
+    });
     expect(await signIn.json()).toEqual({ viewer: { displayName: "Ada", admin: true } });
     const cookie = (signIn.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
     expect(await (await call(app, "GET", "/api/session", { headers: { cookie } })).json()).toEqual({
@@ -50,7 +54,8 @@ describe("adapters passed through loadBoard", () => {
     const app = createApp({ auth: () => null });
     const json = { "content-type": "application/json" };
     expect(
-      (await call(app, "POST", "/api/session", { headers: json, body: JSON.stringify({ token: "x" }) })).status,
+      (await call(app, "POST", "/api/session", { headers: json, body: JSON.stringify({ token: "x", state: "s" }) }))
+        .status,
     ).toBe(404);
     expect(
       (await call(app, "POST", "/api/posts", { headers: json, body: JSON.stringify({ title: "x" }) })).status,

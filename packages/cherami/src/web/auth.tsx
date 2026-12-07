@@ -6,7 +6,28 @@ import { fill } from "./format";
 
 /** What a visitor was doing when they were sent to sign in; finished when they come back. */
 type Intent = { vote: number };
-const INTENT_KEY = "cherami:intent";
+
+/**
+ * A sign-in this tab started: a one-time random state, sent to the host inside the return URL,
+ * and what the visitor was doing. A token that comes back is exchanged only if it carries this
+ * tab's state (login CSRF protection), and the host signs the same state into the token.
+ */
+interface PendingSignIn {
+  state: string;
+  startedAt: number;
+  intent: Intent | null;
+}
+const PENDING_KEY = "cherami:sign-in";
+/** The return URL's query parameter that carries the state through the host. */
+export const STATE_PARAM = "cherami_state";
+const PENDING_TTL = 10 * 60_000;
+
+/** A token returned for a sign-in this tab started. */
+export interface Handoff {
+  token: string;
+  state: string;
+  intent: Intent | null;
+}
 
 export type Notice = "progress" | "again" | "unavailable" | null;
 
@@ -41,42 +62,55 @@ export function useAuth(): Auth {
   return auth;
 }
 
-/**
- * Reads and removes the handoff token (`#token=…`) so it never stays in the address bar or
- * history. Called once at start-up, before the first render.
- */
-export function takeHandoffToken(): string | null {
-  const params = new URLSearchParams(location.hash.slice(1));
-  const token = params.get("token");
-  if (!token) return null;
-  history.replaceState(history.state, "", `${location.pathname}${location.search}`);
-  return token;
+function randomState() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function readIntent(): Intent | null {
+function takePending(): PendingSignIn | null {
   try {
-    const value = JSON.parse(sessionStorage.getItem(INTENT_KEY) ?? "null") as unknown;
-    sessionStorage.removeItem(INTENT_KEY);
-    const id = (value as Partial<Intent> | null)?.vote;
-    return typeof id === "number" && Number.isSafeInteger(id) ? { vote: id } : null;
+    const value = JSON.parse(sessionStorage.getItem(PENDING_KEY) ?? "null") as Partial<PendingSignIn> | null;
+    sessionStorage.removeItem(PENDING_KEY);
+    if (typeof value?.state !== "string" || typeof value.startedAt !== "number") return null;
+    const id = value.intent?.vote;
+    const intent = typeof id === "number" && Number.isSafeInteger(id) ? { vote: id } : null;
+    return { state: value.state, startedAt: value.startedAt, intent };
   } catch {
     return null;
   }
 }
 
+/**
+ * Reads the handoff token (`#token=…`) and the state (`?cherami_state=…`) and removes both from
+ * the address bar, so the token never stays in history. Returns the token only when this tab
+ * started that sign-in in the last 10 minutes; any other token is dropped without being
+ * exchanged. Called at start-up, before the first render, and when the fragment changes.
+ */
+export function takeHandoff(now = Date.now()): Handoff | null {
+  const url = new URL(location.href);
+  const token = new URLSearchParams(url.hash.slice(1)).get("token");
+  const state = url.searchParams.get(STATE_PARAM);
+  if (!token && state === null) return null;
+  url.searchParams.delete(STATE_PARAM);
+  history.replaceState(history.state, "", `${url.pathname}${url.search}${token ? "" : url.hash}`);
+  if (!token) return null;
+  const pending = takePending();
+  const fresh = pending !== null && now >= pending.startedAt && now - pending.startedAt <= PENDING_TTL;
+  if (!fresh || !state || pending.state !== state) return null;
+  return { token, state, intent: pending.intent };
+}
+
 type HandoffOutcome = { viewer: Viewer } | { notice: "again" | "unavailable" };
 
 /** Exchanges a handoff token for a session, then finishes what the visitor was doing (a vote). */
-async function completeHandoff(token: string): Promise<HandoffOutcome> {
+async function completeHandoff(handoff: Handoff): Promise<HandoffOutcome> {
   try {
-    const viewer = await exchangeToken(token);
-    const intent = readIntent();
-    if (intent) await vote(intent.vote, true).catch(() => undefined);
+    const viewer = await exchangeToken(handoff.token, handoff.state);
+    if (handoff.intent) await vote(handoff.intent.vote, true).catch(() => undefined);
     return { viewer };
   } catch (error) {
     // 503 (the host's keys couldn't be fetched) or a network failure: the token is still unused.
     if (!(error instanceof ApiError) || error.status === 503) return { notice: "unavailable" };
-    readIntent(); // a rejected token drops the pending vote
     return { notice: "again" };
   }
 }
@@ -84,19 +118,19 @@ async function completeHandoff(token: string): Promise<HandoffOutcome> {
 export function AuthProvider(props: {
   children: ReactNode;
   announce: (text: string) => void;
-  /** A handoff token from the URL, to exchange for a session. */
-  handoffToken: string | null;
+  /** A handoff token from the URL, for a sign-in this tab started (see `takeHandoff`). */
+  handoff: Handoff | null;
 }) {
-  const { children, announce, handoffToken } = props;
+  const { children, announce, handoff } = props;
   const config = useConfig();
   const { labels } = config;
   const appName = config.signIn?.appName ?? config.name;
   const [viewer, setViewer] = useState<Viewer | null>(null);
   const [generation, setGeneration] = useState(0);
-  const [notice, setNotice] = useState<Notice>(handoffToken ? "progress" : null);
+  const [notice, setNotice] = useState<Notice>(handoff ? "progress" : null);
   const [prompt, setPrompt] = useState<{ reason: "vote" | "post"; intent?: Intent } | null>(null);
   const [toastState, setToast] = useState<{ text: string; id: number } | null>(null);
-  const pendingToken = useRef<string | null>(null);
+  const pendingHandoff = useRef<Handoff | null>(null);
   const promptOpener = useRef<HTMLElement | null>(null);
   const started = useRef(false);
 
@@ -108,24 +142,25 @@ export function AuthProvider(props: {
   }, [toastState]);
 
   const finishHandoff = useCallback(
-    (outcome: HandoffOutcome, token: string) => {
+    (outcome: HandoffOutcome, attempt: Handoff) => {
       if ("viewer" in outcome) {
-        pendingToken.current = null;
+        pendingHandoff.current = null;
         setViewer(outcome.viewer);
         setGeneration((n) => n + 1);
         setNotice(null);
         toast(fill(labels.signedIn, { name: outcome.viewer.displayName }));
       } else {
-        pendingToken.current = outcome.notice === "unavailable" ? token : null;
+        // Unavailable means unchecked: the same token can be tried again while it's still valid.
+        pendingHandoff.current = outcome.notice === "unavailable" ? attempt : null;
         setNotice(outcome.notice);
       }
     },
     [labels, toast],
   );
   const exchange = useCallback(
-    (token: string) => {
-      void completeHandoff(token).then((outcome) => {
-        finishHandoff(outcome, token);
+    (attempt: Handoff) => {
+      void completeHandoff(attempt).then((outcome) => {
+        finishHandoff(outcome, attempt);
       });
     },
     [finishHandoff],
@@ -134,7 +169,7 @@ export function AuthProvider(props: {
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    if (handoffToken) exchange(handoffToken);
+    if (handoff) exchange(handoff);
     else {
       fetchViewer()
         .then((found) => {
@@ -144,15 +179,15 @@ export function AuthProvider(props: {
           setViewer(null);
         });
     }
-  }, [exchange, handoffToken]);
+  }, [exchange, handoff]);
 
   // A token can also arrive without a page load (a same-page redirect from the host).
   useEffect(() => {
     const onHashChange = () => {
-      const token = takeHandoffToken();
-      if (!token) return;
+      const returned = takeHandoff();
+      if (!returned) return;
       setNotice("progress");
-      exchange(token);
+      exchange(returned);
     };
     addEventListener("hashchange", onHashChange);
     return () => removeEventListener("hashchange", onHashChange);
@@ -161,14 +196,17 @@ export function AuthProvider(props: {
   const startSignIn = useCallback(
     (intent?: Intent) => {
       if (!config.signIn) return;
+      const state = randomState();
+      const pending: PendingSignIn = { state, startedAt: Date.now(), intent: intent ?? null };
       try {
-        if (intent) sessionStorage.setItem(INTENT_KEY, JSON.stringify(intent));
-        else sessionStorage.removeItem(INTENT_KEY);
+        sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
       } catch {
-        // Storage unavailable: sign-in still works, the vote just isn't replayed.
+        // Without storage the returning token can't be matched to this tab, so it won't be used.
       }
-      const returnTo = `${location.origin}${location.pathname}${location.search}`;
-      location.assign(config.signIn.url.replace("{returnTo}", encodeURIComponent(returnTo)));
+      // Always come back to the board's own origin, carrying this sign-in's state.
+      const returnTo = new URL(`${location.pathname}${location.search}`, config.signIn.origin);
+      returnTo.searchParams.set(STATE_PARAM, state);
+      location.assign(config.signIn.url.replace("{returnTo}", encodeURIComponent(returnTo.href)));
     },
     [config.signIn],
   );
@@ -182,9 +220,9 @@ export function AuthProvider(props: {
       notice,
       dismissNotice: () => setNotice(null),
       retrySignIn: () => {
-        if (!pendingToken.current) return startSignIn();
+        if (!pendingHandoff.current) return startSignIn();
         setNotice("progress");
-        exchange(pendingToken.current);
+        exchange(pendingHandoff.current);
       },
       startSignIn,
       promptSignIn: (reason, intent) => {

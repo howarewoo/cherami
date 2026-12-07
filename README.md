@@ -98,27 +98,31 @@ The theme contract, the light and dark rules and the stable `data-ca` attributes
 
 The host app signs people in; the board trusts a short-lived token from the host's server.
 
-1. A visitor who tries to vote or post sees "Sign in with <app>", which opens `host.signInUrl` with `{returnTo}` replaced by the encoded board URL they were on. A vote they tried is remembered and applied when they come back.
-2. The host signs them in if needed, mints a token on its server and redirects to `<returnTo>#token=<jwt>`. The token is in the URL fragment, so it never reaches the board's server logs; the page removes it from the address bar and exchanges it with `POST /api/session`.
-3. The board checks the token and sets a session cookie.
+1. A visitor who tries to vote or post sees "Sign in with <app>". The board stores a one-time random state in the tab and opens `host.signInUrl`, with `{returnTo}` replaced by the encoded board URL to come back to: always on the board's `origin`, with the state in a `cherami_state` query parameter. A vote they tried is remembered and applied when they come back.
+2. The host signs them in if needed. Then, on its server, it **must**:
+   1. Parse `returnTo` and check that its origin (scheme, host and port) is exactly the board's `origin`. If it isn't, stop: never mint a token or redirect anywhere else. A string-prefix check isn't enough (`https://feedback.example.com.evil.example` starts with `https://feedback.example.com`). Without this check, anyone could send a signed-in user to the sign-in URL with their own return address and collect a valid token.
+   2. Read `cherami_state` from `returnTo` and sign it into the token as the `nonce` claim. If it's missing, stop.
+   3. Mint the token below and redirect to `<returnTo>#token=<jwt>`. The token is in the URL fragment, so it never reaches the board's server logs.
+3. The page removes the token and the state from the address bar. It exchanges the token with `POST /api/session` only if the state matches a sign-in this tab started in the last 10 minutes, and the server checks that the token's `nonce` is that state. A token nobody in this tab asked for is dropped, so a link can't sign someone in as somebody else. The board then sets a session cookie.
 
 The token is a JWT signed with a key published at `host.jwksUrl`, with a `kid` header and these claims:
 
-| Claim  | Value                                                      |
-| ------ | ---------------------------------------------------------- |
-| `sub`  | The host's user ID (up to 255 characters)                  |
-| `name` | The display name shown on posts (trimmed to 80 characters) |
-| `aud`  | The board's `origin`                                       |
-| `iss`  | `host.issuer`, when set                                    |
-| `iat`  | Issued at                                                  |
-| `exp`  | At most 2 minutes after `iat`                              |
-| `jti`  | A unique ID; each token is accepted once                   |
+| Claim   | Value                                                      |
+| ------- | ---------------------------------------------------------- |
+| `sub`   | The host's user ID (up to 255 characters)                  |
+| `name`  | The display name shown on posts (trimmed to 80 characters) |
+| `aud`   | The board's `origin`                                       |
+| `iss`   | `host.issuer`, when set                                    |
+| `iat`   | Issued at                                                  |
+| `exp`   | At most 2 minutes after `iat`                              |
+| `jti`   | A unique ID; each token is accepted once                   |
+| `nonce` | The `cherami_state` from `returnTo`                        |
 
-Any other claim, such as an email, is ignored and never stored. An expired, reused, wrong-audience or badly signed token gets "Please sign in again". The host's keys are cached for their `max-age` (5 to 60 minutes; 10 by default) and refetched once for an unknown `kid`, so keys can rotate; if the host can't be reached, reading still works and sign-in says to try again. The `cherami/host` helper package (next issue) will mint these tokens.
+Any other claim, such as an email, is ignored and never stored. An expired, reused, wrong-audience, wrong-state or badly signed token gets "Please sign in again". The host's keys are cached for their `max-age` (5 to 60 minutes; 10 by default) and refetched once for an unknown `kid`, so keys can rotate; if the host can't be reached, reading still works and sign-in says to try again. The `cherami/host` helper package (next issue) will mint these tokens.
 
 The session cookie is `__Host-cherami_session`: HttpOnly, Secure, SameSite=Lax, 30 days, renewed while in use. D1 stores only its SHA-256. Every write must carry the board's own `Origin`. Browsers accept Secure cookies on `http://localhost` (Chrome and Firefox; Safari may not), so local sign-in works there.
 
-Limits: titles 1 to 120 characters, details up to 5,000. Each user can post 5 times in 10 minutes and 20 times a day, and change votes 60 times a minute; each address can exchange 20 tokens a minute. A refused request gets 429 with `Retry-After`.
+Limits: titles 1 to 120 characters, details up to 5,000. Each user can post 5 times in 10 minutes and 20 times a day, and change votes 60 times a minute; each address can exchange 20 tokens a minute. A refused request gets 429 with `Retry-After` and doesn't count against the longer windows. Expired counters, sessions and token IDs are pruned after every write.
 
 API: `GET`, `POST` and `DELETE /api/session`; `POST /api/posts` (a new post goes live at once with its author's vote); `PUT` and `DELETE /api/posts/:id/vote` (idempotent). Lists and the post page include `voted` for a signed-in viewer.
 
@@ -127,7 +131,7 @@ API: `GET`, `POST` and `DELETE /api/session`; `POST /api/posts` (a new post goes
 Storage and sign-in sit behind two small interfaces, so a host can bring its own later. The first release ships one of each.
 
 - **Database adapter** (`src/worker/database.ts`): every read and write the board makes, from listing posts to sessions and rate-limit counters. Routes and the web app never touch D1 directly. The built-in adapter is D1 (`src/worker/d1/`), which owns its SQL migrations. Any adapter must pass the shared contract suite in `packages/cherami/test/worker/database-contract.ts`, which the D1 adapter runs in `d1-database.test.ts`.
-- **Auth adapter** (`src/worker/auth.ts`): `verifyHandoff(credential, now)` turns the host's handoff into a verified user (host user ID and display name, plus a single-use token ID and expiry), and `isAdmin(user)` answers the admin question that `can()` asks. The built-in adapter is the signed-token handoff below (`jwtAuth` in `src/worker/handoff.ts`), used whenever the config has `host`. To write another, throw `InvalidHandoff` for a credential that is expired, forged or malformed, and `SignInUnavailable` when it can't be checked right now. The board handles everything after that: single use, the user record, the session and the cookie.
+- **Auth adapter** (`src/worker/auth.ts`): `verifyHandoff(credential, now)` turns the host's handoff into a verified user (host user ID and display name, plus a single-use token ID, its expiry, and the sign-in state the host signed in), and `isAdmin(user)` answers the admin question that `can()` asks. The built-in adapter is the signed-token handoff below (`jwtAuth` in `src/worker/handoff.ts`), used whenever the config has `host`. To write another, throw `InvalidHandoff` for a credential that is expired, forged or malformed, and `SignInUnavailable` when it can't be checked right now. The board handles everything after that: single use, the user record, the session and the cookie.
 
 Both are passed to the one config loader: `createApp({ database: (env, config) => …, auth: (env, config) => … })` in `src/worker/app.ts` hands them to `loadBoard`. How a host's Worker imports this is settled with packaging (#4).
 

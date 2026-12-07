@@ -64,6 +64,24 @@ export function createApp(adapters: Adapters = {}) {
     return c.json({ error: "rate_limited", retryAfter }, 429, { ...noStore, "retry-after": String(retryAfter) });
   }
 
+  /**
+   * Deletes a bounded batch of expired rows after a write, without delaying the response. Every
+   * write adds at most a couple of rows, so pruning on each one keeps the tables bounded.
+   */
+  function pruneAfterWrite(c: Context<AppEnv>) {
+    const pruning = c
+      .get("board")
+      .db.pruneExpired(Date.now())
+      .catch((error: unknown) => {
+        console.error("cherami: pruning expired rows failed", error);
+      });
+    try {
+      c.executionCtx.waitUntil(pruning);
+    } catch {
+      // No execution context (some test and embedding setups): it still runs, just unawaited.
+    }
+  }
+
   async function readJson(c: Context<AppEnv>): Promise<unknown> {
     try {
       return await c.req.json();
@@ -79,10 +97,15 @@ export function createApp(adapters: Adapters = {}) {
   app.post("/api/session", async (c) => {
     const { db, auth } = c.get("board");
     if (!auth) return c.json({ error: "sign_in_not_configured" }, 404, noStore);
-    const body = (await readJson(c)) as { token?: unknown } | undefined;
+    // The token, and the state of the sign-in this tab started (from the return URL).
+    const body = (await readJson(c)) as { token?: unknown; state?: unknown } | undefined;
     const token = body?.token;
+    const state = body?.state;
     if (typeof token !== "string" || token.length === 0 || token.length > 8192) {
       return c.json({ error: "token required" }, 400, noStore);
+    }
+    if (typeof state !== "string" || state.length === 0 || state.length > 255) {
+      return c.json({ error: "state required" }, 400, noStore);
     }
     const ip = c.req.header("cf-connecting-ip") ?? "unknown";
     const tooMany = await limited(c, "exchange", await sha256(`cherami ${ip}`));
@@ -104,6 +127,12 @@ export function createApp(adapters: Adapters = {}) {
       throw error;
     }
 
+    // A token answers one sign-in: the one this tab started, and nobody else's (login CSRF).
+    if (handoff.state !== state) {
+      console.warn("cherami: rejected handoff token: it answers a different sign-in");
+      return c.json({ error: "sign_in_again" }, 401, noStore);
+    }
+
     // Each token works once: its ID is kept until the token would have expired anyway.
     if (!(await db.useHandoff(handoff.tokenId, handoff.expiresAt))) {
       console.warn("cherami: rejected handoff token: already used");
@@ -115,7 +144,7 @@ export function createApp(adapters: Adapters = {}) {
     const previous = readSessionToken(c.req.raw);
     if (previous) await db.deleteSession(await sha256(previous));
     const session = await startSession(db, userId, now);
-    await db.pruneExpired(now);
+    pruneAfterWrite(c);
 
     return c.json({ viewer: { displayName: handoff.user.displayName, admin: auth.isAdmin(handoff.user) } }, 200, {
       ...noStore,
@@ -162,6 +191,7 @@ export function createApp(adapters: Adapters = {}) {
     const tooMany = await limited(c, "post", String(viewer.userId));
     if (tooMany) return tooMany;
     const post = await c.get("board").db.createPost(viewer.userId, input.value, Date.now());
+    pruneAfterWrite(c);
     return c.json({ post }, 201, noStore);
   });
 
@@ -191,6 +221,7 @@ export function createApp(adapters: Adapters = {}) {
       if (tooMany) return tooMany;
       const result = await c.get("board").db.setVote(id, viewer.userId, method === "put", Date.now());
       if (!result) return c.json({ error: "not found" }, 404, noStore);
+      pruneAfterWrite(c);
       return c.json(result, 200, noStore);
     });
   }

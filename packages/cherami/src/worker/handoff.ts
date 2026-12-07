@@ -23,7 +23,8 @@ const isId = (value: unknown): value is string =>
 /**
  * Verifies a handoff token minted by the host: signature against the host's JWKS with an allowed
  * algorithm, audience = this board's origin, issuer when configured, unexpired, issued within the
- * last two minutes, a lifetime of two minutes or less, and the claims the board needs. Only the
+ * last two minutes, a lifetime of two minutes or less, and the claims the board needs, including
+ * `nonce`: the sign-in's state, which the board compares with the tab that started it. Only the
  * host user ID and display name are read; any other claim is ignored and never stored.
  * Single use of the jti is enforced by the board when it records the token.
  */
@@ -39,7 +40,7 @@ export async function verifyHandoff(
       algorithms: host.algorithms,
       clockTolerance: CLOCK_SKEW,
       maxTokenAge: MAX_TOKEN_LIFETIME + CLOCK_SKEW,
-      requiredClaims: ["sub", "exp", "iat", "jti"],
+      requiredClaims: ["sub", "exp", "iat", "jti", "nonce"],
       currentDate: new Date(now),
       ...(host.issuer ? { issuer: host.issuer } : {}),
     });
@@ -58,14 +59,14 @@ export async function verifyHandoff(
     throw new InvalidHandoff(error instanceof Error ? error.message : "invalid token", { cause: error });
   }
 
-  const { sub, jti, iat, exp, name } = payload;
-  if (!isId(sub) || !isId(jti)) throw new InvalidHandoff("sub and jti must be short strings");
+  const { sub, jti, iat, exp, name, nonce } = payload;
+  if (!isId(sub) || !isId(jti) || !isId(nonce)) throw new InvalidHandoff("sub, jti and nonce must be short strings");
   if (typeof iat !== "number" || typeof exp !== "number" || exp - iat > MAX_TOKEN_LIFETIME) {
     throw new InvalidHandoff(`tokens may live at most ${MAX_TOKEN_LIFETIME} seconds`);
   }
   const displayName = typeof name === "string" ? normalizeDisplayName(name) : "";
   if (!displayName) throw new InvalidHandoff("the token has no display name (name claim)");
-  return { user: { hostUserId: sub, displayName }, tokenId: jti, expiresAt: (exp + CLOCK_SKEW) * 1000 };
+  return { user: { hostUserId: sub, displayName }, tokenId: jti, expiresAt: (exp + CLOCK_SKEW) * 1000, state: nonce };
 }
 
 /**

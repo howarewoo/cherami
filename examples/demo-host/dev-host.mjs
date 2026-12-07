@@ -3,6 +3,8 @@
 //   GET  /.well-known/jwks.json  the public key the board verifies tokens with
 //   GET  /sign-in?return_to=…    a form to pick who to sign in as
 //   POST /sign-in                mints a 2-minute ES256 token and redirects to return_to#token=…
+// It follows the host contract in the README: return_to must be on the board's origin, and its
+// cherami_state is signed into the token as the nonce claim.
 // Run it beside `pnpm dev` with `pnpm dev:host`. The key is new on every start.
 import { randomUUID } from "node:crypto";
 import { createServer } from "node:http";
@@ -23,8 +25,14 @@ const USERS = [
 ];
 
 const escape = (text) => text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-// Only send tokens back to the board, never to an arbitrary return URL.
-const safeReturn = (value) => (typeof value === "string" && value.startsWith(`${BOARD}/`) ? value : `${BOARD}/`);
+// Only send tokens back to the board: an exact origin match, never a string prefix. The board puts
+// its sign-in state in the return URL; it goes into the token as the nonce claim.
+function boardReturn(value) {
+  if (typeof value !== "string" || !URL.canParse(value)) return null;
+  const url = new URL(value);
+  const state = url.searchParams.get("cherami_state");
+  return url.origin === new URL(BOARD).origin && state ? { href: url.href, state } : null;
+}
 
 function page(returnTo) {
   const options = USERS.map(
@@ -48,15 +56,19 @@ createServer(async (req, res) => {
     return res.end(JSON.stringify(jwks));
   }
   if (url.pathname === "/sign-in" && req.method === "GET") {
+    const back = boardReturn(url.searchParams.get("return_to"));
+    if (!back) return res.writeHead(400).end("return_to must be a board URL with cherami_state");
     res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
-    return res.end(page(safeReturn(url.searchParams.get("return_to"))));
+    return res.end(page(back.href));
   }
   if (url.pathname === "/sign-in" && req.method === "POST") {
     let body = "";
     for await (const chunk of req) body += chunk;
     const form = new URLSearchParams(body);
     const user = USERS.find((u) => u.sub === form.get("sub")) ?? USERS[0];
-    const token = await new SignJWT({ name: user.name })
+    const back = boardReturn(form.get("return_to"));
+    if (!back) return res.writeHead(400).end("return_to must be a board URL with cherami_state");
+    const token = await new SignJWT({ name: user.name, nonce: back.state })
       .setProtectedHeader({ alg: "ES256", kid })
       .setSubject(user.sub)
       .setAudience(BOARD)
@@ -65,7 +77,7 @@ createServer(async (req, res) => {
       .setExpirationTime("2m")
       .setJti(randomUUID())
       .sign(privateKey);
-    res.writeHead(303, { location: `${safeReturn(form.get("return_to"))}#token=${token}` });
+    res.writeHead(303, { location: `${back.href}#token=${token}` });
     return res.end();
   }
   res.writeHead(404).end("not found");

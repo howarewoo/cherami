@@ -62,7 +62,7 @@ async function mint(
 ) {
   const key = options.key ?? keyA;
   const now = Math.floor(Date.now() / 1000) - (options.issuedAgo ?? 0);
-  return new SignJWT({ name: "Maya R.", email: "maya@example.com", ...claims })
+  return new SignJWT({ name: "Maya R.", email: "maya@example.com", nonce: TAB_STATE, ...claims })
     .setProtectedHeader({ alg: options.alg ?? "ES256", kid: String(key.jwk.kid) })
     .setSubject(String(claims.sub ?? "lantern-maya"))
     .setAudience(String(claims.aud ?? ORIGIN))
@@ -87,8 +87,10 @@ function call(method: string, path: string, options: { body?: unknown; cookie?: 
   );
 }
 
-const exchange = (token: string, cookie?: string) =>
-  call("POST", "/api/session", { body: { token }, ...(cookie ? { cookie } : {}) });
+// The state this tab put in the return URL when it started the sign-in.
+const TAB_STATE = "tab-state-1";
+const exchange = (token: string, cookie?: string, state: string = TAB_STATE) =>
+  call("POST", "/api/session", { body: { token, state }, ...(cookie ? { cookie } : {}) });
 
 async function signIn(claims: Record<string, unknown> = {}) {
   const response = await exchange(await mint(claims));
@@ -139,6 +141,18 @@ describe("token exchange", () => {
     expect(again.status).toBe(401);
     expect(await again.json()).toEqual({ error: "sign_in_again" });
     expect(again.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("only accepts a token for the sign-in this tab started (login CSRF)", async () => {
+    // Someone else's token, minted for their own sign-in, sent to this tab.
+    const theirs = await exchange(await mint({ nonce: "their-state" }));
+    expect(theirs.status).toBe(401);
+    expect(await theirs.json()).toEqual({ error: "sign_in_again" });
+    // A token without the sign-in's state.
+    expect((await exchange(await mint({ nonce: undefined }))).status).toBe(401);
+    // No state from the tab at all.
+    expect((await call("POST", "/api/session", { body: { token: await mint() } })).status).toBe(400);
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM sessions").first<{ n: number }>())?.n).toBe(0);
   });
 
   const rejected: [string, () => Promise<string>][] = [
@@ -313,6 +327,41 @@ describe("posting", () => {
       error: "invalid",
       fields: [{ field: "details", error: "too_long", max: 5000 }],
     });
+  });
+
+  it("doesn't count refused posts against the daily limit", async () => {
+    const { cookie } = await signIn();
+    for (let i = 0; i < 5; i++) await call("POST", "/api/posts", { body: { title: `Idea ${i}` }, cookie });
+    for (let i = 0; i < 20; i++)
+      expect((await call("POST", "/api/posts", { body: { title: "Retry" }, cookie })).status).toBe(429);
+    const day = await env.DB.prepare("SELECT count FROM rate_limits WHERE key LIKE 'post:86400000:%'").first<{
+      count: number;
+    }>();
+    expect(day?.count).toBe(5);
+  });
+
+  it("prunes expired rows on writes, so the tables stay bounded", async () => {
+    const { cookie } = await signIn();
+    const past = Date.now() - 86_400_000;
+    await env.DB.batch(
+      Array.from({ length: 30 }, (_, i) =>
+        env.DB.prepare("INSERT INTO rate_limits (key, window_start, count, expires_at) VALUES (?, ?, 1, ?)").bind(
+          `old:${i}`,
+          past,
+          past,
+        ),
+      ),
+    );
+    expect((await call("PUT", "/api/posts/1/vote", { cookie, body: {} })).status).toBe(200);
+    await vi.waitFor(async () => {
+      const old = await env.DB.prepare("SELECT COUNT(*) AS n FROM rate_limits WHERE key LIKE 'old:%'").first<{
+        n: number;
+      }>();
+      expect(old?.n).toBe(0);
+    });
+    expect((await env.DB.prepare("SELECT COUNT(*) AS n FROM rate_limits").first<{ n: number }>())?.n).toBeGreaterThan(
+      0,
+    );
   });
 
   it("limits posts per user: 5 in 10 minutes", async () => {

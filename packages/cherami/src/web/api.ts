@@ -53,8 +53,8 @@ async function send<T>(method: string, url: string, body?: unknown): Promise<T> 
 }
 
 export const fetchViewer = async () => (await getJson<{ viewer: Viewer | null }>("/api/session")).viewer ?? null;
-export const exchangeToken = async (token: string) =>
-  (await send<{ viewer: Viewer }>("POST", "/api/session", { token })).viewer;
+export const exchangeToken = async (token: string, state: string) =>
+  (await send<{ viewer: Viewer }>("POST", "/api/session", { token, state })).viewer;
 export const signOut = () => send<{ viewer: null }>("DELETE", "/api/session");
 export const createPost = async (input: { title: string; details: string }) =>
   (await send<{ post: PostDetail }>("POST", "/api/posts", input)).post;

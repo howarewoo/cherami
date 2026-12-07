@@ -21,7 +21,7 @@ export interface Database {
   upsertUser(user: { hostUserId: string; displayName: string }, now: number): Promise<number>;
 
   // Posting and voting.
-  /** A new post, live at once, with its author's vote. */
+  /** A new post, live at once, with its author's vote. Atomic: both are written or neither is. */
   createPost(authorId: number, input: PostInput, now: number): Promise<PostDetail>;
   /** Sets one user's vote on a visible post; repeating it changes nothing. Null for a hidden or missing post. */
   setVote(
@@ -44,7 +44,7 @@ export interface Database {
   /** Adds one to a fixed-window counter and returns the new count. */
   countRequest(key: string, windowStart: number, expiresAt: number): Promise<number>;
 
-  /** Deletes expired handoff IDs, sessions and counters, a bounded number at a time. */
+  /** Deletes expired handoff IDs, sessions and counters, a bounded number at a time. Runs after every write. */
   pruneExpired(now: number): Promise<void>;
 }
 

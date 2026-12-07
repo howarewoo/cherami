@@ -5,7 +5,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import type { PublicConfig } from "../config/types";
 import { App } from "./App";
-import { takeHandoffToken } from "./auth";
+import { takeHandoff } from "./auth";
 
 // The Worker writes the board's public config into the page (src/worker/html.ts).
 const config = JSON.parse(document.getElementById("cherami-config")?.textContent ?? "null") as PublicConfig | null;
@@ -14,6 +14,6 @@ if (!config || !root) throw new Error("Cher Ami: the page is missing its board c
 
 createRoot(root).render(
   <StrictMode>
-    <App config={config} handoffToken={takeHandoffToken()} />
+    <App config={config} handoff={takeHandoff()} />
   </StrictMode>,
 );

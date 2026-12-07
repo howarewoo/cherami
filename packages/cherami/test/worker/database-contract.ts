@@ -22,7 +22,7 @@ export function databaseContract(name: string, setup: () => Promise<ContractSubj
       ({ db, hidePost } = await setup());
     });
 
-    const user = (id: string, name = id) => db.upsertUser({ hostUserId: id, displayName: name }, T0);
+    const user = (id: string, displayName = id) => db.upsertUser({ hostUserId: id, displayName }, T0);
     const post = (authorId: number, title: string, at: number, details = "") =>
       db.createPost(authorId, { title, details }, at);
     const list = (query: Partial<Parameters<Database["listPosts"]>[0]> = {}) =>
@@ -54,6 +54,17 @@ export function databaseContract(name: string, setup: () => Promise<ContractSubj
         expect(await db.getPost(created.id, null)).not.toHaveProperty("voted");
         expect((await db.getPost(created.id, await user("h2")))?.voted).toBe(false);
         expect((await list()).posts[0]).toMatchObject({ id: created.id, excerpt: "First." });
+      });
+
+      it("writes a post and its author's vote together, or neither", async () => {
+        const author = await user("h1");
+        const created = await post(author, "Idea", T0);
+        expect((await db.setVote(created.id, author, true, T0))?.voteCount).toBe(1);
+        // An author that doesn't exist: nothing is left behind, so a retry can't duplicate a post.
+        await expect(post(9999, "Orphan", T0)).rejects.toBeInstanceOf(Error);
+        const page = await list();
+        expect(page.posts.map((p) => p.title)).toEqual(["Idea"]);
+        expect(page.counts.all).toBe(1);
       });
 
       it("sorts by votes for Top and by time for New, filters by status, and counts", async () => {

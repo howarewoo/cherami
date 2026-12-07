@@ -1,9 +1,10 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { publicConfig, resolveConfig } from "../../src/config/resolve";
 import type { PostSummary } from "../../src/worker/posts";
 import { App } from "../../src/web/App";
+import { takeHandoff, type Handoff } from "../../src/web/auth";
 import example from "../../../../examples/demo-host/cherami.config";
 
 // The example host config ("Lantern"), with sign-in through the host.
@@ -15,6 +16,8 @@ interface Server {
   /** Overrides for the next answer to a method and path, e.g. "POST /api/session". */
   fail: Record<string, { status: number; body: unknown }>;
   calls: string[];
+  /** Request bodies of POST /api/session. */
+  bodies: unknown[];
 }
 let server: Server;
 
@@ -42,6 +45,7 @@ function respond(url: string, init: RequestInit = {}): Response {
   const body = init.body ? (JSON.parse(String(init.body)) as Record<string, string>) : {};
   if (key === "GET /api/session") return Response.json({ viewer: server.viewer });
   if (key === "POST /api/session") {
+    server.bodies.push(body);
     server.viewer = { displayName: "Maya R.", admin: false };
     return Response.json({ viewer: server.viewer });
   }
@@ -71,12 +75,43 @@ function respond(url: string, init: RequestInit = {}): Response {
   return Response.json({ posts, nextCursor: null, counts });
 }
 
-const renderApp = (handoffToken: string | null = null) => render(<App config={config} handoffToken={handoffToken} />);
+const renderApp = (handoff: Handoff | null = null) => render(<App config={config} handoff={handoff} />);
+
+/** Where "Sign in" sent the browser: the host's sign-in page and the board URL to come back to. */
+function lastSignIn() {
+  const url = new URL(assigned.at(-1) ?? "");
+  return { url, returnTo: new URL(url.searchParams.get("return_to") ?? "") };
+}
+
+/** The host sends the browser back to `returnTo` with a token, as a real host would. */
+function comeBack(returnTo: URL | string, token: string) {
+  const back = new URL(returnTo, config.signIn?.origin);
+  history.replaceState(null, "", `${back.pathname}${back.search}#token=${token}`);
+  return takeHandoff();
+}
+
+/** A full round trip: start a sign-in in this tab, then come back from the host with a token. */
+async function signInRoundTrip(token: string, start?: () => Promise<void>) {
+  renderApp();
+  if (start) await start();
+  else await userEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+  const { returnTo } = lastSignIn();
+  cleanup();
+  const handoff = comeBack(returnTo, token);
+  renderApp(handoff);
+  return handoff;
+}
 const voteButton = (title: string) => screen.findByRole("button", { name: new RegExp(`^Vote for ${title},`) });
 
 let assigned: string[];
 beforeEach(() => {
-  server = { viewer: null, posts: [post(1, "Export as CSV", 128), post(2, "Dark mode", 40)], fail: {}, calls: [] };
+  server = {
+    viewer: null,
+    posts: [post(1, "Export as CSV", 128), post(2, "Dark mode", 40)],
+    fail: {},
+    calls: [],
+    bodies: [],
+  };
   vi.stubGlobal(
     "fetch",
     vi.fn(async (url: string, init?: RequestInit) => respond(url, init)),
@@ -89,23 +124,28 @@ beforeEach(() => {
 });
 
 describe("a visitor without a session", () => {
-  it("sees a quiet Sign in in the header", async () => {
+  it("sees a quiet Sign in that goes to the host with a return URL on the board's origin and a one-time state", async () => {
     renderApp();
     await userEvent.click(await screen.findByRole("button", { name: "Sign in" }));
-    expect(assigned[0]).toBe(`http://localhost:5174/sign-in?return_to=${encodeURIComponent(`${location.origin}/`)}`);
+    const { url, returnTo } = lastSignIn();
+    expect(`${url.origin}${url.pathname}`).toBe("http://localhost:5174/sign-in");
+    expect(returnTo.origin).toBe("http://localhost:5173"); // the configured origin, whatever the page's
+    expect(returnTo.pathname).toBe("/");
+    const state = returnTo.searchParams.get("cherami_state");
+    expect(state).toMatch(/^[0-9a-f]{32}$/);
+    expect(JSON.parse(sessionStorage.getItem("cherami:sign-in") ?? "null")).toMatchObject({ state, intent: null });
   });
 
-  it("gets the sign-in sheet on vote, which goes to the host with a return path and remembers the vote", async () => {
+  it("gets the sign-in sheet on vote, which keeps the page in the return URL and remembers the vote", async () => {
     history.replaceState(null, "", "/?sort=new");
     renderApp();
     await userEvent.click(await voteButton("Export as CSV"));
     const sheet = await screen.findByRole("dialog", { name: "Sign in to vote" });
     expect(server.calls).not.toContain("PUT /api/posts/1/vote");
     await userEvent.click(within(sheet).getByRole("button", { name: "Sign in with Lantern" }));
-    expect(assigned[0]).toBe(
-      `http://localhost:5174/sign-in?return_to=${encodeURIComponent(`${location.origin}/?sort=new`)}`,
-    );
-    expect(JSON.parse(sessionStorage.getItem("cherami:intent") ?? "null")).toEqual({ vote: 1 });
+    const { returnTo } = lastSignIn();
+    expect(`${returnTo.pathname}?sort=${returnTo.searchParams.get("sort")}`).toBe("/?sort=new");
+    expect(JSON.parse(sessionStorage.getItem("cherami:sign-in") ?? "null")).toMatchObject({ intent: { vote: 1 } });
   });
 
   it("gets the sign-in sheet on New post, and Not now closes it", async () => {
@@ -117,33 +157,76 @@ describe("a visitor without a session", () => {
   });
 });
 
+describe("tokens this tab didn't ask for (login CSRF)", () => {
+  it("drops a token when no sign-in was started, and cleans the address bar", () => {
+    expect(comeBack("/posts/1?cherami_state=abc", "attacker-token")).toBeNull();
+    expect(`${location.pathname}${location.search}${location.hash}`).toBe("/posts/1");
+  });
+
+  it("drops a token whose state doesn't match this tab's sign-in", async () => {
+    renderApp();
+    await userEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    expect(comeBack("/?cherami_state=someone-elses", "attacker-token")).toBeNull();
+  });
+
+  it("drops a token for a sign-in started more than 10 minutes ago, and uses each sign-in once", async () => {
+    renderApp();
+    await userEvent.click(await screen.findByRole("button", { name: "Sign in" }));
+    const { returnTo } = lastSignIn();
+    const pending = JSON.parse(sessionStorage.getItem("cherami:sign-in") ?? "{}") as { startedAt: number };
+    sessionStorage.setItem(
+      "cherami:sign-in",
+      JSON.stringify({ ...pending, startedAt: pending.startedAt - 11 * 60_000 }),
+    );
+    expect(comeBack(returnTo, "late-token")).toBeNull();
+    expect(comeBack(returnTo, "second-token")).toBeNull();
+  });
+
+  it("never exchanges a dropped token, so an existing session stays", async () => {
+    server.viewer = { displayName: "Maya R.", admin: false };
+    renderApp(comeBack("/", "attacker-token"));
+    expect(await screen.findByRole("button", { name: "Account: Maya R." })).toBeTruthy();
+    expect(server.calls).not.toContain("POST /api/session");
+  });
+});
+
 describe("coming back with a handoff token", () => {
-  it("exchanges it, applies the vote the visitor tried, and shows who is signed in", async () => {
-    sessionStorage.setItem("cherami:intent", JSON.stringify({ vote: 1 }));
-    renderApp("token-from-host");
+  it("exchanges it with this tab's state, applies the vote the visitor tried, and shows who is signed in", async () => {
+    const handoff = await signInRoundTrip("token-from-host", async () => {
+      await userEvent.click(await voteButton("Export as CSV"));
+      const sheet = await screen.findByRole("dialog", { name: "Sign in to vote" });
+      await userEvent.click(within(sheet).getByRole("button", { name: "Sign in with Lantern" }));
+    });
+    expect(handoff).toMatchObject({ token: "token-from-host", intent: { vote: 1 } });
+    expect(location.hash).toBe("");
+    expect(location.search).toBe("");
     expect(await screen.findByText("Signed in as Maya R.")).toBeTruthy();
     expect(server.calls).toContain("POST /api/session");
+    expect(server.bodies.at(-1)).toEqual({ token: "token-from-host", state: handoff?.state });
     expect(server.calls).toContain("PUT /api/posts/1/vote");
     expect(screen.getByRole("button", { name: "Account: Maya R." })).toBeTruthy();
     const button = await voteButton("Export as CSV");
     await vi.waitFor(() => expect(button.getAttribute("aria-pressed")).toBe("true"));
     expect(button.textContent).toContain("129");
-    expect(sessionStorage.getItem("cherami:intent")).toBeNull();
+    expect(sessionStorage.getItem("cherami:sign-in")).toBeNull();
   });
 
   it("asks to sign in again when the token is rejected, and drops the pending vote", async () => {
-    sessionStorage.setItem("cherami:intent", JSON.stringify({ vote: 1 }));
     server.fail["POST /api/session"] = { status: 401, body: { error: "sign_in_again" } };
-    renderApp("used-token");
+    await signInRoundTrip("used-token", async () => {
+      await userEvent.click(await voteButton("Export as CSV"));
+      await userEvent.click(
+        within(await screen.findByRole("dialog")).getByRole("button", { name: "Sign in with Lantern" }),
+      );
+    });
     expect(await screen.findByRole("heading", { name: "Please sign in again" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Sign in" })).toBeTruthy();
     expect(server.calls).not.toContain("PUT /api/posts/1/vote");
-    expect(sessionStorage.getItem("cherami:intent")).toBeNull();
   });
 
   it("says sign-in is unavailable when the host can't be reached, keeps the board readable, and retries", async () => {
     server.fail["POST /api/session"] = { status: 503, body: { error: "sign_in_unavailable" } };
-    renderApp("fresh-token");
+    await signInRoundTrip("fresh-token");
     expect(await screen.findByRole("heading", { name: "Sign-in isn’t available right now" })).toBeTruthy();
     expect(await voteButton("Export as CSV")).toBeTruthy();
     await userEvent.click(screen.getByRole("button", { name: "Try again" }));

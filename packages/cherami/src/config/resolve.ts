@@ -19,7 +19,8 @@ export function resolveConfig(config: CheramiConfig, assetUrl: (path: string) =>
   return {
     origin,
     host: config.host ? resolveHost(config.host, origin) : null,
-    signIn: config.host ? { appName: config.host.name ?? config.name, url: config.host.signInUrl } : null,
+    signIn:
+      config.host && origin ? { appName: config.host.name ?? config.name, url: config.host.signInUrl, origin } : null,
     theme: config.theme ? assetUrl(config.theme) : null,
     customCss: config.customCss ? assetUrl(config.customCss) : null,
     name: config.name,

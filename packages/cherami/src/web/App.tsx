@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PublicConfig } from "../config/types";
-import { AuthProvider } from "./auth";
+import { AuthProvider, type Handoff } from "./auth";
 import { Account } from "./components/Account";
 import { Board } from "./components/Board";
 import { ChevronLeft } from "./components/icons";
@@ -10,7 +10,7 @@ import { SignInNotice } from "./components/SignInNotice";
 import { ConfigContext } from "./config-context";
 import { boardHref, useRoute } from "./router";
 
-export function App({ config, handoffToken = null }: { config: PublicConfig; handoffToken?: string | null }) {
+export function App({ config, handoff = null }: { config: PublicConfig; handoff?: Handoff | null }) {
   const [route, navigate] = useRoute();
   const [message, setMessage] = useState("");
   const { labels } = config;
@@ -37,7 +37,7 @@ export function App({ config, handoffToken = null }: { config: PublicConfig; han
 
   return (
     <ConfigContext.Provider value={config}>
-      <AuthProvider announce={announce} handoffToken={handoffToken}>
+      <AuthProvider announce={announce} handoff={handoff}>
         <a data-ca="skip-link" href="#main">
           {labels.skipToPosts}
         </a>

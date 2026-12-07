@@ -18,7 +18,7 @@ describe("host sign-in config", () => {
       algorithms: ["RS256", "ES256"],
       adminUserIds: ["u1"],
     });
-    expect(board.signIn).toEqual({ appName: "Acme", url: host.signInUrl });
+    expect(board.signIn).toEqual({ appName: "Acme", url: host.signInUrl, origin: "https://feedback.example.com" });
     const sent = publicConfig(board) as unknown as Record<string, unknown>;
     expect(sent).not.toHaveProperty("host");
     expect(JSON.stringify(sent)).not.toContain("jwks");

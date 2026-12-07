@@ -27,6 +27,11 @@ export interface Handoff {
   tokenId: string;
   /** When the credential expires (ms); its ID is remembered until then. */
   expiresAt: number;
+  /**
+   * The sign-in request it answers: the `cherami_state` the board put in the return URL, which
+   * the host must sign into the credential. The board checks it against the tab that started.
+   */
+  state: string;
 }
 
 export class InvalidHandoff extends Error {}

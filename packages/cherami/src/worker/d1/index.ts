@@ -25,18 +25,20 @@ export function d1Database(db: D1Database): Database {
     },
 
     async createPost(authorId, input, now) {
-      const row = await db
-        .prepare(
-          "INSERT INTO posts (title, details, author_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id",
-        )
-        .bind(input.title, input.details, authorId, now, now)
-        .first<{ id: number }>();
-      if (!row) throw new Error("post insert returned no row");
-      await db
-        .prepare("INSERT INTO votes (post_id, user_id, created_at) VALUES (?, ?, ?)")
-        .bind(row.id, authorId, now)
-        .run();
-      const post = await getPost(db, row.id, authorId);
+      // One batch is one transaction: the post and its author's vote are written together or not at all.
+      const [inserted] = await db.batch<{ id: number }>([
+        db
+          .prepare(
+            "INSERT INTO posts (title, details, author_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id",
+          )
+          .bind(input.title, input.details, authorId, now, now),
+        db
+          .prepare("INSERT INTO votes (post_id, user_id, created_at) VALUES (last_insert_rowid(), ?, ?)")
+          .bind(authorId, now),
+      ]);
+      const id = inserted?.results[0]?.id;
+      if (id === undefined) throw new Error("post insert returned no row");
+      const post = await getPost(db, id, authorId);
       if (!post) throw new Error("new post not found");
       return post;
     },
