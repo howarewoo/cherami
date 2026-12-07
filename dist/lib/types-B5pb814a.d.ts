@@ -1,0 +1,230 @@
+/** The five fixed post statuses. Hosts rename them through `labels.statuses`. */
+declare const STATUSES: readonly ["open", "planned", "in_progress", "done", "declined"];
+type Status = (typeof STATUSES)[number];
+declare const SORTS: readonly ["top", "new"];
+type Sort = (typeof SORTS)[number];
+/** Every visible string on the board. Any subset can be overridden in the brand config. */
+interface Labels {
+  boardTitle: string;
+  boardIntro: string;
+  /** Status filter option for every status. */
+  allStatuses: string;
+  statusFilter: string;
+  sortTop: string;
+  sortNew: string;
+  sortLabel: string;
+  votes: {
+    one: string;
+    other: string;
+  };
+  backToBoard: string;
+  showMore: string;
+  loading: string;
+  emptyTitle: string;
+  emptyBody: string;
+  /** Shown when a status filter matches nothing. `{status}` is replaced with the status name. */
+  filterEmptyTitle: string;
+  filterEmptyAction: string;
+  notFoundTitle: string;
+  notFoundBody: string;
+  loadErrorTitle: string;
+  loadErrorBody: string;
+  retry: string;
+  skipToPosts: string;
+  postedBy: string;
+  statusPrefix: string;
+  poweredBy: string;
+  statuses: Record<Status, string>;
+  signIn: string;
+  signInWith: string;
+  signInToVote: string;
+  signInToPost: string;
+  signInPromptBody: string;
+  notNow: string;
+  account: string;
+  /** The account menu's caption above the display name. */
+  signedInWith: string;
+  signOut: string;
+  /** {name} is the display name. */
+  signedIn: string;
+  signedOut: string;
+  signingIn: string;
+  signInAgainTitle: string;
+  signInAgainBody: string;
+  signInUnavailableTitle: string;
+  signInUnavailableBody: string;
+  dismiss: string;
+  newPost: string;
+  newPostTitle: string;
+  titleLabel: string;
+  titlePlaceholder: string;
+  detailsLabel: string;
+  detailsPlaceholder: string;
+  optional: string;
+  /** {name} is the display name. */
+  postingAs: string;
+  post: string;
+  posting: string;
+  cancel: string;
+  posted: string;
+  titleRequired: string;
+  /** {max} is the limit and {n} the current length. */
+  titleTooLong: string;
+  /** {max} is the limit and {n} the current length. */
+  detailsTooLong: string;
+  /** {wait} is a duration such as "9 minutes". */
+  postRateLimited: string;
+  voteRateLimited: string;
+  voteFailed: string;
+  postFailed: string;
+  voteFor: string;
+  /** {n} is the new count. */
+  voted: string;
+  /** {n} is the new count. */
+  unvoted: string;
+  /** The account menu's line under an admin's name. */
+  adminRole: string;
+  /** The Hidden filter, the Hidden badge. */
+  hidden: string;
+  hiddenEmptyTitle: string;
+  hiddenEmptyBody: string;
+  /** {title} is the post's title: the accessible name of its More menu. */
+  moreFor: string;
+  editPost: string;
+  /** The More menu's Edit item. */
+  editPostAction: string;
+  hidePost: string;
+  unhidePost: string;
+  /** {author} is the post's author. */
+  editNote: string;
+  save: string;
+  saving: string;
+  saved: string;
+  saveFailed: string;
+  /** A status change or hide that couldn't be saved. */
+  moderationFailed: string;
+  /** {status} is the new status. */
+  statusChanged: string;
+  hiddenToast: string;
+  unhiddenToast: string;
+  undo: string;
+  hiddenNoticeTitle: string;
+  /** {n} is the vote count and {votes} the word for it. */
+  hiddenNoticeBody: string;
+  refusedTitle: string;
+  refusedBody: string;
+  /** Who changed what, and when: {status}, {name} and {date} are filled in. */
+  recordStatus: string;
+  recordOpen: string;
+  recordHidden: string;
+  recordUnhidden: string;
+  recordEdited: string;
+}
+interface BrandAsset {
+  /** Path relative to the config file, or an absolute URL. */
+  src: string;
+  /** Optional variant for dark mode. */
+  srcDark?: string;
+}
+/**
+ * Sign-in through the host app. The host's server mints a short-lived signed token (JWT) for a
+ * signed-in user and sends them back to the board with it; the board verifies it against the
+ * host's published keys. The board has no accounts of its own.
+ */
+interface HostConfig {
+  /** The app's name in "Sign in with <app>". Defaults to the board's `name`. */
+  name?: string;
+  /** URL of the host's JSON Web Key Set, for example "https://app.example.com/.well-known/jwks.json". */
+  jwksUrl: string;
+  /** Expected `iss` claim. Recommended; when unset, any issuer is accepted. */
+  issuer?: string;
+  /** Accepted signing algorithms. Defaults to ["RS256", "ES256"]. Shared-secret (HS*) and "none" are never accepted. */
+  algorithms?: string[];
+  /**
+   * The host's sign-in URL. `{returnTo}` is replaced with the encoded board URL to come back to,
+   * for example "https://app.example.com/sign-in?next={returnTo}".
+   */
+  signInUrl: string;
+  /** Host user IDs (the token's `sub`) that may use admin actions. */
+  adminUserIds?: string[];
+}
+/** What a host writes in `cherami.config.ts`. */
+interface CheramiConfig {
+  /**
+   * Public origin of this board, for example "https://feedback.example.com". Nothing in Cher Ami
+   * assumes a fixed domain; absolute links and the sign-in handoff (#2) read it from here.
+   */
+  origin?: string;
+  /** Product name in the header, for example "Acme". */
+  name: string;
+  /** Quiet label beside the name, for example "Feedback". */
+  label?: string;
+  logo?: BrandAsset & {
+    alt?: string;
+  };
+  favicon?: string;
+  /** The "back to <app>" link in the header. */
+  backLink?: {
+    label: string;
+    href: string;
+  };
+  /** The host's theme.css: sets any of the --ca-* custom properties. Loaded after the defaults. */
+  theme?: string;
+  /** Optional CSS loaded last, for deeper overrides through the data-ca attributes. */
+  customCss?: string;
+  /**
+   * Other local files to serve beside the theme, such as fonts or images it uses. Each path is
+   * relative to the config file and is served from /brand/ under its file name, so theme.css can
+   * load `url("./brand-sans.woff2")`. The logo, favicon, theme and custom CSS are served there already.
+   */
+  files?: string[];
+  /** "system" (default) follows the visitor's setting. */
+  colorScheme?: "system" | "light" | "dark";
+  /** Sign-in through the host app. Without it the board is read-only. Requires `origin`. */
+  host?: HostConfig;
+  /** Show the "Feedback board by Cher Ami" footer credit. Defaults to true. */
+  poweredBy?: boolean;
+  labels?: Partial<Omit<Labels, "statuses" | "votes">> & {
+    statuses?: Partial<Record<Status, string>>;
+    votes?: Partial<Labels["votes"]>;
+  };
+}
+/** What the web app receives. Asset paths are public URLs. */
+interface PublicConfig {
+  name: string;
+  label: string | null;
+  logo: {
+    src: string;
+    srcDark: string | null;
+    alt: string;
+  } | null;
+  favicon: string | null;
+  backLink: {
+    label: string;
+    href: string;
+  } | null;
+  colorScheme: "system" | "light" | "dark";
+  poweredBy: boolean;
+  /** How to sign in through the host app, or null when the board is read-only. */
+  signIn: {
+    appName: string;
+    url: string;
+    origin: string;
+  } | null;
+  labels: Labels;
+}
+/** The verification side of `HostConfig`, never sent to the browser. */
+interface ResolvedHost {
+  jwksUrl: string;
+  issuer: string | null;
+  algorithms: string[];
+  adminUserIds: string[];
+}
+/** Everything the Worker knows about one board: the public config plus its stylesheets. */
+interface BoardConfig extends PublicConfig {
+  origin: string | null;
+  host: ResolvedHost | null;
+  theme: string | null;
+  customCss: string | null;
+}
+export { Labels as a, SORTS as c, Status as d, HostConfig as i, STATUSES as l, BrandAsset as n, PublicConfig as o, CheramiConfig as r, ResolvedHost as s, BoardConfig as t, Sort as u };

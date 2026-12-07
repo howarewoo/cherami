@@ -1,32 +1,48 @@
 {
-  "name": "cherami-workspace",
-  "private": true,
+  "name": "cherami",
+  "version": "0.1.0",
+  "description": "Cher Ami: a self-hosted feedback board on one Cloudflare Worker and D1 database.",
+  "license": "MIT",
+  "repository": "github:howarewoo/cherami",
   "type": "module",
-  "scripts": {
-    "dev": "pnpm --filter cherami dev",
-    "dev:host": "pnpm --filter cherami-demo-host dev:host",
-    "build:package": "pnpm --filter ./packages/cherami build:package",
-    "release": "node scripts/release.ts",
-    "lint": "oxlint && pnpm -r lint:css",
-    "format": "oxfmt",
-    "format:check": "oxfmt --check",
-    "typecheck": "pnpm -r typecheck",
-    "test": "pnpm -r test",
-    "check": "pnpm lint && pnpm format:check && pnpm typecheck && pnpm test"
-  },
-  "devDependencies": {
-    "oxfmt": "^0.81.0",
-    "oxlint": "^1.96.0",
-    "typescript": "^5.9.3"
-  },
   "engines": {
-    "node": ">=22"
+    "node": ">=22.18"
   },
-  "packageManager": "pnpm@10.33.2",
-  "pnpm": {
-    "onlyBuiltDependencies": [
-      "esbuild",
-      "workerd"
-    ]
+  "exports": {
+    ".": {
+      "types": "./dist/lib/index.d.ts",
+      "default": "./dist/lib/index.js"
+    },
+    "./host": {
+      "types": "./dist/lib/host.d.ts",
+      "default": "./dist/lib/host.js"
+    },
+    "./config": {
+      "types": "./dist/lib/config.d.ts",
+      "default": "./dist/lib/config.js"
+    },
+    "./testing": {
+      "types": "./dist/lib/testing.d.ts",
+      "default": "./dist/lib/testing.js"
+    },
+    "./theme.css": "./dist/theme/contract.css",
+    "./package.json": "./package.json"
+  },
+  "bin": {
+    "cherami": "./dist/lib/cli.js"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md",
+    "CHANGELOG.md"
+  ],
+  "peerDependencies": {
+    "vitest": ">=3"
+  },
+  "peerDependenciesMeta": {
+    "vitest": {
+      "optional": true
+    }
   }
 }
