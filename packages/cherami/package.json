@@ -14,7 +14,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "build:package": "vite build --config vite.client.config.ts && tsdown",
+    "build:package": "node scripts/build-package.ts",
     "preview": "vite build && wrangler dev",
     "db:migrate": "wrangler d1 migrations apply DB --local",
     "db:seed": "wrangler d1 execute DB --local --file seed/seed.sql",

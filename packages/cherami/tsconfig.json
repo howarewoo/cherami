@@ -9,6 +9,7 @@
     "src",
     "test",
     "build",
+    "scripts",
     "vite.config.ts",
     "vite.client.config.ts",
     "vitest.config.ts",

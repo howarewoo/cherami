@@ -13,6 +13,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { distProblems } from "../packages/cherami/scripts/dist-manifest.ts";
 
 const root = new URL("..", import.meta.url).pathname;
 const read = (path: string) => readFileSync(join(root, path), "utf8");
@@ -101,6 +102,9 @@ function release(publish: boolean) {
   run("pnpm", "check");
   run("pnpm", "--filter", "cherami-site", "build");
   run("pnpm", "build:package");
+  // Commit only what this build produced: nothing left over from an earlier build.
+  const problems = distProblems(join(root, "dist"));
+  if (problems.length > 0) fail(`dist/ doesn't match the build's files.json:\n  ${problems.join("\n  ")}`);
 
   // The release commit, on a detached HEAD so main never gets build output.
   const source = git("rev-parse", "HEAD");
