@@ -8,7 +8,7 @@ It has the public board (Top or New, filtered by status, which doubles as the ro
 
 The full walkthrough, with a check after each step, is the docs' [Quick start](apps/site/content/docs/quick-start.mdx) (served at `/docs/quick-start/` on the docs site). In short, for a host app called Lantern, with Node 22.18 or later and pnpm 10:
 
-1. Install a release tag in its own folder. Releases are git tags; there's no npm package, and while the repository is private pnpm uses your GitHub credentials:
+1. Install a release tag in its own folder. Releases are git tags; there's no npm package:
 
    ```sh
    mkdir -p apps/feedback && cd apps/feedback
@@ -210,11 +210,7 @@ Versions follow semver. Each release is a `vX.Y.Z` tag, a section in [CHANGELOG.
 
 **The workflow.** `.github/workflows/release.yml` runs on a pushed `v*.*.*` tag: it checks the tag is a release commit, runs the same checks on its source commit, rebuilds the package and compares it with the tagged `dist/`, and creates the GitHub release if `pnpm release` hasn't already. Like CI, it runs on the self-hosted `cherami-ci` runner, which doesn't exist yet, so for now `pnpm release` is how a release happens. `actionlint` validates both workflows (`.github/actionlint.yaml` names the runner label).
 
-**Before the first release:**
-
-- The repository is private: hosts need GitHub access to install, and the site's Source and Releases links 404 until it's public.
-- No `v0.1.0` tag exists yet, so the install line in the quick start and on the landing page works once the first release is cut.
-- The site isn't indexed: set `INDEXABLE = true` in `apps/site/src/lib/site.ts` when it should be.
+**Indexing.** The site isn't indexed: set `INDEXABLE = true` in `apps/site/src/lib/site.ts` when it should be.
 
 ## Data model
 
