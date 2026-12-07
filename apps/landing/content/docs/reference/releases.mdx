@@ -66,4 +66,4 @@ For maintainers of the Cher Ami repository.
 | `pnpm release --no-publish` | Everything up to the local tag; pushes nothing. Delete the tag with `git tag -d vX.Y.Z`. |
 | `pnpm release notes vX.Y.Z` | Prints a version's notes from the changelog.                                             |
 
-A pushed `v*.*.*` tag also starts `.github/workflows/release.yml`, which checks the tag, reruns the checks, rebuilds the package and compares it with the tag's `dist/`, and creates the GitHub release if it doesn't exist. It needs the self-hosted `cherami-ci` runner, which doesn't exist yet, so for now `pnpm release` is how a release happens.
+A pushed `v*.*.*` tag also starts `.github/workflows/release.yml`, which checks the tag, reruns the checks, rebuilds the package and compares it with the tag's `dist/`, and creates the GitHub release only if it doesn't exist yet. It runs on a GitHub-hosted runner as an independent check of the tag; `pnpm release` is still how a release happens.

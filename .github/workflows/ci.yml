@@ -1,29 +1,51 @@
 name: CI
 
-# Runs only when started by hand for now: GitHub-hosted runners aren't available for this
-# repository yet, and a pull_request trigger would leave checks queued with no runner.
-# Local checks on the pushed head are the gate until a runner exists.
+# Runs on every pull request, on pushes to main and by hand, on GitHub-hosted runners. It runs
+# the same checks as `pnpm release`: `pnpm check` (lint with the token-only Stylelint rule,
+# formatting, typecheck and the tests, including the landing's docs coverage test), the landing
+# build, the package build and its dist/ manifest check.
 on:
+  pull_request:
+  push:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to a pull request cancels its earlier run; runs on main all finish.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   check:
-    name: Lint, typecheck and test
-    # The self-hosted cherami-ci runner doesn't exist yet, so a manual run would wait for it.
-    # Add a pull_request trigger above once it is registered.
-    runs-on: [self-hosted, cherami-ci]
+    name: Check and build
+    runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v5
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      # Actions are pinned to commit SHAs; the comment names the release.
+      # The pnpm version comes from packageManager in the root package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm lint
-      - run: pnpm format:check
-      - run: pnpm typecheck
-      - run: pnpm test
+      - run: pnpm exec turbo --version
+      - run: pnpm check
+      - run: pnpm --filter cherami-landing build
+      - run: pnpm build:package
+      - name: Check dist/ against the build's files.json
+        run: |
+          node --input-type=module -e '
+            import { distProblems } from "./packages/cherami/scripts/dist-manifest.ts";
+            const problems = distProblems("dist");
+            if (problems.length > 0) {
+              console.error("dist/ does not match the build files.json:\n  " + problems.join("\n  "));
+              process.exit(1);
+            }
+            console.log("dist/ matches files.json");
+          '

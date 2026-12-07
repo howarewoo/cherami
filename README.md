@@ -60,7 +60,7 @@ pnpm test          # Vitest: Worker and D1 (in workerd), web app, theme contract
 pnpm check         # all of the above
 ```
 
-CI runs the same checks. For now the workflow only runs when started by hand (see `.github/workflows/ci.yml`); local checks are the gate.
+CI (`.github/workflows/ci.yml`) runs on GitHub-hosted runners for every pull request and every push to main, and can be started by hand. It runs `pnpm check`, the landing page build, `pnpm build:package` and the `dist/` manifest check, the same as `pnpm release`. A pull request's CI run is the merge gate.
 
 ## Layout
 
@@ -214,7 +214,7 @@ Versions follow semver. Each release is a `vX.Y.Z` tag, a section in [CHANGELOG.
 
 `pnpm release --no-publish` stops after the local tag and pushes nothing (delete it with `git tag -d vX.Y.Z`). `pnpm release notes vX.Y.Z` prints a version's notes.
 
-**The workflow.** `.github/workflows/release.yml` runs on a pushed `v*.*.*` tag: it checks the tag is a release commit, runs the same checks on its source commit, rebuilds the package and compares it with the tagged `dist/`, and creates the GitHub release if `pnpm release` hasn't already. Like CI, it runs on the self-hosted `cherami-ci` runner, which doesn't exist yet, so for now `pnpm release` is how a release happens. `actionlint` validates both workflows (`.github/actionlint.yaml` names the runner label).
+**The workflow.** `.github/workflows/release.yml` runs on a pushed `v*.*.*` tag: it checks the tag is a release commit, runs the same checks on its source commit, rebuilds the package and compares it with the tagged `dist/`, and creates the GitHub release only if `pnpm release` hasn't already, so it never duplicates it. Like CI, it runs on a GitHub-hosted runner. `pnpm release` is still how a release happens; the workflow is an independent check of the pushed tag. `actionlint` validates both workflows.
 
 **Indexing.** The site isn't indexed: set `INDEXABLE = true` in `apps/landing/src/lib/site.ts` when it should be.
 

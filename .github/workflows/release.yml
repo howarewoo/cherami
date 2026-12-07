@@ -1,9 +1,11 @@
 name: Release
 
-# Runs when a version tag is pushed. Tags come from `pnpm release`, which commits the built
-# package (dist/) on the tag; this checks that build against its source and creates the GitHub
-# release with the changelog's notes. While no runner exists, `pnpm release` does all of it
-# locally (see README, "Releasing").
+# Runs on a GitHub-hosted runner when a version tag is pushed. Tags come from `pnpm release`,
+# which commits the built package (dist/) on the tag, pushes it and creates the GitHub release
+# itself. This verifies the tag independently: it checks the tag is a release commit, reruns the
+# checks on its source commit and compares a fresh build with the tagged dist/. It creates the
+# release only when it's missing (say `gh release create` failed after the tag was pushed), so it
+# never duplicates or fails on the release `pnpm release` made (see README, "Releasing").
 on:
   push:
     tags: ["v*.*.*"]
@@ -18,14 +20,16 @@ concurrency:
 jobs:
   release:
     name: Check and release
-    # The self-hosted cherami-ci runner doesn't exist yet, so a tag push would wait for it.
-    runs-on: [self-hosted, cherami-ci]
+    runs-on: ubuntu-latest
     env:
       TAG: ${{ github.ref_name }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           fetch-depth: 2
+          # Keep the write token out of .git/config while dependencies install and build;
+          # only the release step gets it, through GH_TOKEN.
+          persist-credentials: false
 
       - name: Check the tag is a release commit
         run: |
@@ -40,8 +44,9 @@ jobs:
       - name: Check out the source commit
         run: git checkout --quiet HEAD^
 
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v5
+      # The pnpm version comes from packageManager in the source commit's package.json.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
         with:
           node-version: 22
           cache: pnpm
@@ -53,7 +58,8 @@ jobs:
       - name: Compare the build with the tagged dist/
         run: diff -r "$RUNNER_TEMP/tagged/dist" dist
 
-      - name: Create the GitHub release
+      # Usually `pnpm release` has already created it, right after pushing the tag.
+      - name: Create the GitHub release if it's missing
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -62,4 +68,8 @@ jobs:
             exit 0
           fi
           node scripts/release.ts notes "$TAG" > "$RUNNER_TEMP/notes.md"
-          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+          if ! gh release create "$TAG" --verify-tag --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"; then
+            # pnpm release may have created it while this job ran.
+            gh release view "$TAG" >/dev/null
+            echo "The release for $TAG was created meanwhile (by pnpm release)."
+          fi
