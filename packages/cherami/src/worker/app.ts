@@ -1,5 +1,5 @@
 import { Hono, type Context } from "hono";
-import { SORTS, STATUSES, type Sort, type Status } from "../config/types";
+import { SORTS, STATUSES, type BoardConfig, type Sort, type Status } from "../config/types";
 import { InvalidHandoff, SignInUnavailable } from "./auth";
 import { loadBoard, type Adapters, type Board, type Env } from "./board";
 import { InvalidCursor } from "./database";
@@ -14,15 +14,18 @@ const isStatus = (value: string): value is Status => (STATUSES as readonly strin
 
 type AppEnv = { Bindings: Env; Variables: { board: Board; viewer: Viewer } };
 
-/** The Worker's routes. A host can pass its own database or auth adapter (see `loadBoard`). */
-export function createApp(adapters: Adapters = {}) {
+/**
+ * The Worker's routes. A host can pass its own database or auth adapter, and its board config
+ * (see `loadBoard`; `createWorker` in ./factory.ts passes both).
+ */
+export function createApp(adapters: Adapters = {}, boardConfig?: BoardConfig) {
   const app = new Hono<AppEnv>();
 
   const noStore = { "cache-control": "no-store" };
   const viewerId = (viewer: Viewer) => (viewer.kind === "user" ? viewer.userId : null);
 
   app.use(async (c, next) => {
-    const board = loadBoard(c.env, c.req.raw, adapters);
+    const board = loadBoard(c.env, c.req.raw, adapters, boardConfig);
     c.set("board", board);
     // Pages and assets don't need to know who is asking; only the API does.
     if (!c.req.path.startsWith("/api/")) {

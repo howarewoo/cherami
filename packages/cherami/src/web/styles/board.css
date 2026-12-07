@@ -293,16 +293,16 @@
   [data-ca="sort"] {
     display: inline-flex;
     flex: none;
-    padding: var(--ca-space-1);
+    padding: var(--ca-segmented-padding);
     border: var(--ca-border-width) solid var(--ca-control-border);
-    border-radius: var(--ca-radius-md);
+    border-radius: var(--ca-segmented-radius);
     background: var(--ca-color-surface);
   }
   [data-ca="sort"] button {
-    min-height: calc(var(--ca-size-control) - var(--ca-space-2) - var(--ca-border-width) * 2);
-    padding-inline: var(--ca-space-3);
+    min-height: calc(var(--ca-size-control) - var(--ca-segmented-padding) * 2 - var(--ca-border-width) * 2);
+    padding-inline: var(--ca-segmented-option-padding);
     border: var(--ca-border-width) solid transparent;
-    border-radius: var(--ca-radius-sm);
+    border-radius: var(--ca-segmented-option-radius);
     background: transparent;
     color: var(--ca-color-text-muted);
     font-size: var(--ca-font-size-sm);

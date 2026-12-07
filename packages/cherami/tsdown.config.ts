@@ -1,0 +1,39 @@
+import { defineConfig } from "tsdown";
+
+// The package's JavaScript and types, for hosts: built into the repository's dist/ beside the
+// prebuilt UI (vite.client.config.ts). Release tags commit dist/ (see scripts/release.ts).
+export default defineConfig({
+  entry: {
+    index: "src/index.ts",
+    host: "src/host/index.ts",
+    config: "src/config/index.ts",
+    testing: "src/testing.ts",
+    cli: "src/cli/index.ts",
+  },
+  outDir: "../../dist/lib",
+  format: "esm",
+  platform: "neutral",
+  target: "es2023",
+  fixedExtension: false,
+  dts: true,
+  clean: true,
+  // Hosts install no dependencies: Hono and jose are bundled. Vitest stays the host's own.
+  deps: {
+    alwaysBundle: [/^hono(\/|$)/, /^jose(\/|$)/],
+    neverBundle: [/^node:/, "vitest"],
+    onlyBundle: false,
+    dts: { alwaysBundle: [/^jose(\/|$)/] },
+  },
+  copy: [
+    { from: "src/theme/contract.css", to: "../../dist/theme" },
+    { from: "src/worker/d1/migrations/*.sql", to: "../../dist/migrations", flatten: true },
+  ],
+  plugins: [
+    {
+      // The dev build bundles a board config; the package has none, since hosts pass theirs to createWorker.
+      name: "cherami:no-bundled-config",
+      resolveId: (id: string) => (id === "virtual:cherami/board-config" ? "\0cherami-no-config" : null),
+      load: (id: string) => (id === "\0cherami-no-config" ? "export default undefined;" : null),
+    },
+  ],
+});

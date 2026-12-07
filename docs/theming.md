@@ -24,11 +24,77 @@ A theme sets properties on `:root`:
 
 ## Light and dark
 
-The page follows the visitor's system setting by default (`color-scheme: light dark`). Write each colour once with `light-dark(<light>, <dark>)`. The brand config's `colorScheme` can force `"light"` or `"dark"`. To support higher contrast, a theme can add its own `@media (prefers-contrast: more)` block that sets stronger values.
+The page follows the visitor's system setting by default (`color-scheme: light dark`). Write each colour once with `light-dark(<light>, <dark>)`. The brand config's `colorScheme` can force `"light"` or `"dark"`. For a dark-mode logo, set `logo.srcDark` in the brand config; with `colorScheme: "system"` the browser picks it when the visitor's system is dark.
+
+To support higher contrast, a theme adds its own `@media (prefers-contrast: more)` block that sets stronger values. The defaults have none, so the board looks the same with or without the setting until a theme adds one:
+
+```css
+@media (prefers-contrast: more) {
+  :root {
+    --ca-color-border: var(--ca-color-border-strong);
+    --ca-color-text-muted: var(--ca-color-text);
+  }
+}
+```
 
 ## Fonts
 
-Set font stacks through `--ca-font-body`, `--ca-font-heading`, `--ca-font-title`, `--ca-font-numeric`, `--ca-font-brand` and `--ca-font-code`. A theme can load its own faces with `@font-face` using absolute URLs. Bundling font files from a host's config directory arrives with packaging (#4).
+Set font stacks through `--ca-font-body`, `--ca-font-heading`, `--ca-font-title`, `--ca-font-numeric`, `--ca-font-brand` and `--ca-font-code`.
+
+A host's own font files live beside its config. List them in the brand config's `files`, and the build serves them from `/brand/` with the theme, the logo and the favicon. Every brand file keeps its file name, so the theme loads a font with a relative URL:
+
+```ts
+// cherami.config.ts
+theme: "./theme.css",
+files: ["./fonts/lantern-sans.woff2"],
+```
+
+```css
+/* theme.css, served as /brand/theme.css */
+@font-face {
+  font-family: "Lantern Sans";
+  src: url("./lantern-sans.woff2") format("woff2");
+  font-display: swap;
+}
+:root {
+  --ca-font-body: "Lantern Sans", system-ui, sans-serif;
+}
+```
+
+Fonts on another server work too, with absolute URLs.
+
+## From design tokens
+
+A project whose design system is a W3C Design Tokens file (`tokens.json`) can generate `theme.css` instead of writing it. A small mapping file says which token sets each `--ca-*` property:
+
+```json
+{
+  "properties": {
+    "--ca-color-canvas": { "light": "{color.paper}", "dark": "{color.ink}" },
+    "--ca-color-accent": { "light": "{color.lamp.600}", "dark": "{color.lamp.300}" },
+    "--ca-font-body": "{font.family.sans}",
+    "--ca-radius-md": "{radius.control}",
+    "--ca-motion-duration": "{motion.duration.base}",
+    "--ca-filter-current-indicator": "inset 0 -2px 0 {color.lamp.600}"
+  },
+  "contrast": {
+    "--ca-color-border": "{color.ink}"
+  }
+}
+```
+
+```sh
+pnpm exec cherami theme tokens.json --map theme.map.json --out theme.css
+```
+
+- A value is a token reference (`{group.token}`), a string with references in it, or a literal CSS value.
+- `{ "light": …, "dark": … }` becomes `light-dark(<light>, <dark>)`.
+- `contrast` sets properties again inside `@media (prefers-contrast: more)`.
+- Several token files can be given (`cherami theme base.tokens.json lantern.tokens.json …`); later files win, so modes kept in separate files work too.
+- Colours, dimensions, durations, font families, font weights, cubic Béziers, numbers and shadows are converted to CSS, including the object forms of the current format (`{ "value": 8, "unit": "px" }`). Aliases are followed.
+- Only contract properties are accepted, so a typo fails instead of doing nothing.
+
+`examples/demo-host/tokens/` has an invented token set (Lantern) and its mapping. Projects on any other system write `theme.css` by hand.
 
 ## Properties
 
@@ -144,19 +210,23 @@ Set font stacks through `--ca-font-body`, `--ca-font-heading`, `--ca-font-title`
 
 ### Component recipes
 
-| Property                        | Default                        | Use                                                                                          |
-| ------------------------------- | ------------------------------ | -------------------------------------------------------------------------------------------- |
-| `--ca-filter-gap`               | `var(--ca-space-1)`            | Gap between status filter tabs                                                               |
-| `--ca-filter-padding`           | `var(--ca-space-3)`            | Inline padding of each tab                                                                   |
-| `--ca-filter-radius`            | `var(--ca-radius-pill)`        | Tab corners                                                                                  |
-| `--ca-filter-rule`              | `transparent`                  | Line under the tab row (transparent for none)                                                |
-| `--ca-filter-current-surface`   | `var(--ca-color-accent-soft)`  | Current tab fill                                                                             |
-| `--ca-filter-current-text`      | `var(--ca-color-accent)`       | Current tab text                                                                             |
-| `--ca-filter-current-indicator` | `none`                         | Current tab indicator as a box-shadow, for example an underline: inset 0 -2px 0 currentColor |
-| `--ca-filter-current-weight`    | `var(--ca-font-weight-medium)` | Current tab weight                                                                           |
-| `--ca-badge-radius`             | `var(--ca-radius-pill)`        | Status badge corners                                                                         |
-| `--ca-badge-padding`            | `0 var(--ca-space-2)`          | Status badge padding                                                                         |
-| `--ca-control-border`           | `var(--ca-color-border)`       | Functional edge of the sort control, menu button and menu                                    |
+| Property                        | Default                        | Use                                                                                                 |
+| ------------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------- |
+| `--ca-filter-gap`               | `var(--ca-space-1)`            | Gap between status filter tabs                                                                      |
+| `--ca-filter-padding`           | `var(--ca-space-3)`            | Inline padding of each tab                                                                          |
+| `--ca-filter-radius`            | `var(--ca-radius-pill)`        | Tab corners                                                                                         |
+| `--ca-filter-rule`              | `transparent`                  | Line under the tab row (transparent for none)                                                       |
+| `--ca-filter-current-surface`   | `var(--ca-color-accent-soft)`  | Current tab fill                                                                                    |
+| `--ca-filter-current-text`      | `var(--ca-color-accent)`       | Current tab text                                                                                    |
+| `--ca-filter-current-indicator` | `none`                         | Current tab indicator as a box-shadow, for example an underline: inset 0 -2px 0 currentColor        |
+| `--ca-filter-current-weight`    | `var(--ca-font-weight-medium)` | Current tab weight                                                                                  |
+| `--ca-badge-radius`             | `var(--ca-radius-pill)`        | Status badge corners                                                                                |
+| `--ca-badge-padding`            | `0 var(--ca-space-2)`          | Status badge padding                                                                                |
+| `--ca-control-border`           | `var(--ca-color-border)`       | Functional edge of the sort control, menu button and menu                                           |
+| `--ca-segmented-radius`         | `var(--ca-radius-md)`          | Corners of the Top and New sort control. Set it and the option radius to the pill radius for a pill |
+| `--ca-segmented-padding`        | `var(--ca-space-1)`            | Space between the sort control's edge and its options                                               |
+| `--ca-segmented-option-radius`  | `var(--ca-radius-sm)`          | Corners of each sort option, including the pressed one                                              |
+| `--ca-segmented-option-padding` | `var(--ca-space-3)`            | Inline padding of each sort option                                                                  |
 
 ### Sign-in, posting and voting
 
@@ -178,15 +248,20 @@ Set font stacks through `--ca-font-body`, `--ca-font-heading`, `--ca-font-title`
 
 ### Elevation, focus and motion
 
-| Property                 | Default                                                       | Use                                                                                                                           |
-| ------------------------ | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `--ca-shadow-sm`         | `0 1px 2px light-dark(rgb(20 20 22 / 6%), rgb(0 0 0 / 30%))`  | Post list shadow                                                                                                              |
-| `--ca-shadow-md`         | `0 6px 20px light-dark(rgb(20 20 22 / 8%), rgb(0 0 0 / 40%))` | Menu shadow                                                                                                                   |
-| `--ca-focus-ring-color`  | `var(--ca-color-accent)`                                      | Keyboard focus ring colour                                                                                                    |
-| `--ca-focus-ring-width`  | `2px`                                                         | Focus ring width                                                                                                              |
-| `--ca-focus-ring-offset` | `2px`                                                         | Focus ring offset                                                                                                             |
-| `--ca-motion-duration`   | `200ms`                                                       | How long data changes take: rows after a sort or filter change, vote counts, a new post, sheets. Instant under reduced motion |
-| `--ca-motion-ease`       | `cubic-bezier(0.2, 0.8, 0.2, 1)`                              | Easing for that movement                                                                                                      |
+| Property                         | Default                                                       | Use                                                                                                                           |
+| -------------------------------- | ------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `--ca-shadow-sm`                 | `0 1px 2px light-dark(rgb(20 20 22 / 6%), rgb(0 0 0 / 30%))`  | Post list shadow                                                                                                              |
+| `--ca-shadow-md`                 | `0 6px 20px light-dark(rgb(20 20 22 / 8%), rgb(0 0 0 / 40%))` | Menu shadow                                                                                                                   |
+| `--ca-focus-ring-color`          | `var(--ca-color-accent)`                                      | Keyboard focus ring colour                                                                                                    |
+| `--ca-focus-ring-width`          | `2px`                                                         | Focus ring width                                                                                                              |
+| `--ca-focus-ring-offset`         | `2px`                                                         | Focus ring offset                                                                                                             |
+| `--ca-motion-duration`           | `200ms`                                                       | How long data changes take: rows after a sort or filter change, vote counts, a new post, sheets. Instant under reduced motion |
+| `--ca-motion-ease`               | `cubic-bezier(0.2, 0.8, 0.2, 1)`                              | Easing for that movement                                                                                                      |
+| `--ca-motion-duration-list`      | `var(--ca-motion-duration)`                                   | Rows moving after a sort or filter change                                                                                     |
+| `--ca-motion-duration-count`     | `var(--ca-motion-duration)`                                   | A vote count rolling to its new number                                                                                        |
+| `--ca-motion-duration-sheet`     | `var(--ca-motion-duration)`                                   | The New post and sign-in sheets opening and closing                                                                           |
+| `--ca-motion-duration-feedback`  | `var(--ca-motion-duration)`                                   | Toasts and the sign-in notice appearing, and the vote button changing colour                                                  |
+| `--ca-motion-duration-highlight` | `calc(var(--ca-motion-duration) * 6)`                         | How long a new post stays highlighted                                                                                         |
 
 ## Stable data attributes
 

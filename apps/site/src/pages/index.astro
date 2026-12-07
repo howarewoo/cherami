@@ -4,7 +4,7 @@ import "../styles/site.css";
 import Chrome from "../components/Chrome.astro";
 import { BoardDemo } from "../demo/BoardDemo";
 import Base from "../layouts/Base.astro";
-import { REPO_URL } from "../lib/site";
+import { INSTALL_COMMAND, REPO_URL } from "../lib/site";
 
 // The quick start arrives with the docs (#7); until then the main action opens the docs.
 const quickStart = "/docs/";
@@ -49,8 +49,7 @@ const quickStart = "/docs/";
         <p class="s-section-intro">
           Install one package, add your colours and connect sign-in. The quick start takes you through each step.
         </p>
-        <!-- Placeholder until packaged releases (#4) settle the install form. -->
-        <code class="s-code"><span>$</span>pnpm add github:howarewoo/cherami#v1.0.0</code>
+        <code class="s-code"><span>$</span>{INSTALL_COMMAND}</code>
         <div class="s-actions">
           <a class="s-button" href={quickStart}>Read the quick start</a>
           <a class="s-link" href={REPO_URL}>See the source</a>

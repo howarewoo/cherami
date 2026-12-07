@@ -133,6 +133,12 @@ export interface CheramiConfig {
   theme?: string;
   /** Optional CSS loaded last, for deeper overrides through the data-ca attributes. */
   customCss?: string;
+  /**
+   * Other local files to serve beside the theme, such as fonts or images it uses. Each path is
+   * relative to the config file and is served from /brand/ under its file name, so theme.css can
+   * load `url("./brand-sans.woff2")`. The logo, favicon, theme and custom CSS are served there already.
+   */
+  files?: string[];
   /** "system" (default) follows the visitor's setting. */
   colorScheme?: "system" | "light" | "dark";
   /** Sign-in through the host app. Without it the board is read-only. Requires `origin`. */

@@ -5,6 +5,8 @@
   "scripts": {
     "dev": "pnpm --filter cherami dev",
     "dev:host": "pnpm --filter cherami-demo-host dev:host",
+    "build:package": "pnpm --filter ./packages/cherami build:package",
+    "release": "node scripts/release.ts",
     "lint": "oxlint && pnpm -r lint:css",
     "format": "oxfmt",
     "format:check": "oxfmt --check",

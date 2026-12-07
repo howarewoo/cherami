@@ -1,20 +1,18 @@
 import { readFileSync } from "node:fs";
-import { basename, dirname, isAbsolute, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { runnerImport, type Plugin } from "vite";
-import { resolveConfig } from "../src/config/resolve.ts";
+import { brandAssets } from "../src/cli/brand-assets.ts";
+import { brandUrl, resolveConfig } from "../src/config/resolve.ts";
 import type { BoardConfig, CheramiConfig } from "../src/config/types.ts";
 
 const VIRTUAL_ID = "virtual:cherami/board-config";
 const RESOLVED_ID = `\0${VIRTUAL_ID}`;
-const BRAND_PREFIX = "/brand/";
-
-const isUrl = (path: string) => /^(https?:)?\/\//.test(path) || path.startsWith("data:");
 
 /**
  * Reads the host's cherami.config.ts at build time and:
  * - exposes the resolved board config to the Worker as `virtual:cherami/board-config`
  *   (read only by the Worker's config loader, src/worker/board.ts),
- * - copies local brand assets (logo, favicon, theme.css, custom CSS) to /brand/.
+ * - copies local brand files (logo, favicon, theme.css, custom CSS and `files`) to /brand/.
  *
  * The config path comes from the CHERAMI_CONFIG environment variable, or `configPath`.
  */
@@ -24,22 +22,10 @@ export function cheramiConfig(options: { configPath: string }): Plugin {
   let assets = new Map<string, string>(); // public URL -> absolute file path
   let board: BoardConfig | undefined;
 
-  const assetUrl = (path: string) => {
-    if (isUrl(path)) return path;
-    const file = isAbsolute(path) ? path : resolve(configDir, path);
-    const url = `${BRAND_PREFIX}${basename(file)}`;
-    const existing = assets.get(url);
-    if (existing && existing !== file) {
-      throw new Error(`cherami: two brand assets share the file name ${basename(file)}`);
-    }
-    assets.set(url, file);
-    return url;
-  };
-
   async function load() {
-    assets = new Map();
     const { module } = await runnerImport<{ default: CheramiConfig }>(configPath);
-    board = resolveConfig(module.default, assetUrl);
+    assets = brandAssets(module.default, configDir);
+    board = resolveConfig(module.default, brandUrl);
     return board;
   }
 
@@ -80,5 +66,6 @@ function contentType(file: string) {
   if (file.endsWith(".png")) return "image/png";
   if (file.endsWith(".ico")) return "image/x-icon";
   if (file.endsWith(".woff2")) return "font/woff2";
+  if (file.endsWith(".woff")) return "font/woff";
   return "application/octet-stream";
 }

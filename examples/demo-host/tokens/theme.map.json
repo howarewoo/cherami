@@ -1,0 +1,32 @@
+{
+  "$description": "Maps Lantern's tokens to the Cher Ami theme contract. Run: cherami theme tokens.json --map theme.map.json --out theme.css",
+  "properties": {
+    "--ca-color-canvas": { "light": "{color.paper}", "dark": "{color.ink}" },
+    "--ca-color-surface": { "light": "{color.paper-raised}", "dark": "{color.ink-raised}" },
+    "--ca-color-surface-muted": { "light": "{color.line}", "dark": "{color.line-dark}" },
+    "--ca-color-surface-hover": { "light": "{color.paper}", "dark": "{color.ink}" },
+    "--ca-color-text": { "light": "{color.text}", "dark": "{color.paper}" },
+    "--ca-color-text-muted": { "light": "{color.smoke}", "dark": "{color.smoke-light}" },
+    "--ca-color-border": { "light": "{color.line}", "dark": "{color.line-dark}" },
+    "--ca-color-accent": { "light": "{color.lamp.600}", "dark": "{color.lamp.300}" },
+    "--ca-color-accent-soft": { "light": "{color.lamp.wash}", "dark": "{color.lamp.wash-dark}" },
+    "--ca-font-body": "{font.family.sans}",
+    "--ca-font-heading": "{font.family.serif}",
+    "--ca-font-weight-strong": "{font.weight.bold}",
+    "--ca-font-weight-medium": "{font.weight.medium}",
+    "--ca-radius-md": "{radius.control}",
+    "--ca-radius-lg": "{radius.panel}",
+    "--ca-segmented-radius": "{radius.round}",
+    "--ca-segmented-option-radius": "{radius.round}",
+    "--ca-space-unit": "{space.base}",
+    "--ca-shadow-sm": "{shadow.panel}",
+    "--ca-motion-duration": "{motion.duration.base}",
+    "--ca-motion-duration-feedback": "{motion.duration.quick}",
+    "--ca-motion-ease": "{motion.ease}",
+    "--ca-filter-current-indicator": "inset 0 -2px 0 {color.lamp.600}"
+  },
+  "contrast": {
+    "--ca-color-border": { "light": "{color.smoke}", "dark": "{color.smoke-light}" },
+    "--ca-color-text-muted": { "light": "{color.ink}", "dark": "{color.paper}" }
+  }
+}
