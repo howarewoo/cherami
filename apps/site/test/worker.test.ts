@@ -36,7 +36,29 @@ describe("site Worker", () => {
     for (const path of ["/docs", "/docs/index.html"]) {
       const response = await get(`https://cherami.example${path}?q=1`);
       assert.equal(response.status, 308);
-      assert.equal(response.headers.get("location"), "/docs/?q=1");
+      assert.equal(response.headers.get("location"), "https://cherami.example/docs/?q=1");
+    }
+  });
+
+  it("never redirects off the site, whatever the path", async () => {
+    const paths = [
+      "//docs",
+      "///docs",
+      "/\\docs",
+      "//docs/",
+      "//docs/index.html",
+      "/%2F%2Fdocs",
+      "/%2f/docs",
+      "/%5Cdocs",
+      "//evil.example/",
+      "//evil.example/docs",
+      "/.//docs",
+    ];
+    for (const path of paths) {
+      const response = await get(`https://cherami.example${path}`);
+      const location = response.headers.get("location");
+      if (location !== null) assert.ok(location.startsWith("https://cherami.example/"), `${path} -> ${location}`);
+      else assert.equal(response.status, 404, path);
     }
   });
 

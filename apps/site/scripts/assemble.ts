@@ -6,7 +6,7 @@
  *
  * A later app host would add dist/assets/app/ here. Run through `pnpm build`.
  */
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { basename } from "node:path";
 import { readOrigins } from "../origins.ts";
 
@@ -15,6 +15,18 @@ const built = new URL("out/site/", root);
 const dist = new URL("dist/", root);
 
 if (!existsSync(new URL("index.html", built))) throw new Error("assemble: run astro build first (out/site/ is empty).");
+// Internal links must use the canonical trailing-slash URL; anything else costs a redirect.
+const unslashed = readdirSync(built, { recursive: true, encoding: "utf8" })
+  .filter((file) => file.endsWith(".html"))
+  .flatMap((file) =>
+    [...readFileSync(new URL(file, built), "utf8").matchAll(/href="(\/[^"#?]*)/g)]
+      .map((m) => m[1]!)
+      .filter((href) => !href.endsWith("/") && !/\.[a-z0-9]+$/i.test(href))
+      .map((href) => `${file}: ${href}`),
+  );
+if (unslashed.length)
+  throw new Error(`assemble: links without a trailing slash:\n${[...new Set(unslashed)].join("\n")}`);
+
 rmSync(dist, { recursive: true, force: true });
 cpSync(built, new URL("assets/site/", dist), {
   recursive: true,

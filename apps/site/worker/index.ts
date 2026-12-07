@@ -28,12 +28,14 @@ export default {
     const origins = readOrigins(env);
     const url = new URL(request.url);
     const response =
-      url.host === new URL(origins.site).host ? await site(request, url, env.ASSETS) : text(404, "Not found");
+      url.host === new URL(origins.site).host
+        ? await site(request, url, env.ASSETS, origins.site)
+        : text(404, "Not found");
     return withHeaders(response);
   },
 };
 
-async function site(request: Request, url: URL, assets: Assets): Promise<Response> {
+async function site(request: Request, url: URL, assets: Assets, origin: string): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") {
     return text(405, "Method not allowed", { allow: "GET, HEAD" });
   }
@@ -46,18 +48,21 @@ async function site(request: Request, url: URL, assets: Assets): Promise<Respons
   }
   if (path.endsWith("/index.html")) {
     const page = await lookup(request, url, assets, path);
-    return page ? redirect(url, path.slice(0, -"index.html".length)) : notFound(request, url, assets);
+    return page ? redirect(origin, url, path.slice(0, -"index.html".length)) : notFound(request, url, assets);
   }
   const file = await lookup(request, url, assets, path);
   if (file) return file;
   // A page asked for without its trailing slash.
   const page = await lookup(request, url, assets, `${path}/index.html`);
-  return page ? redirect(url, `${path}/`) : notFound(request, url, assets);
+  return page ? redirect(origin, url, `${path}/`) : notFound(request, url, assets);
 }
 
-/** Paths a client may ask for: never the internal namespaces, the API, or an escaping path. */
+/**
+ * Paths a client may ask for: never the internal namespaces, the API, an escaping path, or an
+ * empty segment (`//docs` would otherwise reach a page and redirect off-site as `//docs/`).
+ */
 function isPublicPath(path: string) {
-  if (/%2f|%5c|\\/i.test(path)) return false;
+  if (/%2f|%5c|\\|\/\//i.test(path)) return false;
   let decoded: string;
   try {
     decoded = decodeURIComponent(path);
@@ -85,8 +90,13 @@ async function notFound(request: Request, url: URL, assets: Assets): Promise<Res
   return new Response(page.body, { status: 404, headers: page.headers });
 }
 
-function redirect(url: URL, path: string) {
-  return new Response(null, { status: 308, headers: { location: `${path}${url.search}` } });
+/** A redirect to a page on the site's own origin: an absolute URL, never protocol-relative. */
+function redirect(origin: string, url: URL, path: string) {
+  const location = new URL(origin);
+  location.pathname = path;
+  location.search = url.search;
+  if (location.origin !== origin) throw new Error("redirect left the site's origin");
+  return new Response(null, { status: 308, headers: { location: location.href } });
 }
 
 function text(status: number, body: string, headers: Record<string, string> = {}) {
