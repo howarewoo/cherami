@@ -2,6 +2,14 @@
 
 All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://semver.org/); each release is a `vX.Y.Z` tag that hosts install with `pnpm add github:howarewoo/cherami#vX.Y.Z`. To release, rename `Unreleased` to the version and date (`## [0.1.0] - 2027-01-15`), merge that to main, and run `pnpm release` (see the README).
 
+## [Unreleased]
+
+### Contributors
+
+These change only how the repository is developed. What hosts install is unchanged.
+
+- CI runs on GitHub-hosted runners for every pull request and push to main: `pnpm check`, the landing page build, `pnpm build:package` and the `dist/` manifest check. A pull request's CI run, not local checks, is now the merge gate. The release workflow runs on a GitHub-hosted runner too and creates the GitHub release only when `pnpm release` hasn't.
+
 ## [0.2.0] - 2026-12-07
 
 Boards now serve a read-only MCP server at `/mcp`, so agents can read posts, statuses and votes.

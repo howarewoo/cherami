@@ -8,7 +8,8 @@
 // Release tags point at a release commit: the released main commit plus the built package in
 // dist/ and a package.json for installing (`pnpm add github:howarewoo/cherami#v1.2.3`). Main
 // never holds build output. The tag-triggered workflow (.github/workflows/release.yml) runs the
-// same checks on a runner; this script is the way to release while there is none.
+// same checks on a GitHub-hosted runner as an independent check of the tag; this script is how a
+// release happens.
 import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
