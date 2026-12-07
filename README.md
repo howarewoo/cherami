@@ -13,7 +13,7 @@ The full walkthrough, with a check after each step, is the docs' [Quick start](a
    ```sh
    mkdir -p apps/feedback && cd apps/feedback
    pnpm init && pnpm pkg set type=module
-   pnpm add github:howarewoo/cherami#v0.1.0
+   pnpm add github:howarewoo/cherami#v0.2.0
    pnpm add -D wrangler
    ```
 
