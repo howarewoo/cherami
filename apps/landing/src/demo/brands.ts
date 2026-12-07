@@ -12,18 +12,20 @@ export interface Post {
   id: number;
   status: Status;
   votes: number;
+  /** Votes in the last 7 days: the Trending order. */
+  week: number;
   author: string;
   created: string;
 }
 
 export const POSTS: Post[] = [
-  { id: 2, status: "in_progress", votes: 214, author: "Jonas P.", created: "2026-08-19" },
-  { id: 6, status: "done", votes: 158, author: "Chris D.", created: "2026-05-04" },
-  { id: 1, status: "planned", votes: 128, author: "Maya R.", created: "2026-10-02" },
-  { id: 4, status: "open", votes: 73, author: "Tom W.", created: "2026-11-21" },
-  { id: 5, status: "planned", votes: 61, author: "Ana L.", created: "2026-09-30" },
-  { id: 11, status: "open", votes: 27, author: "Nora B.", created: "2026-12-04" },
-  { id: 10, status: "declined", votes: 12, author: "Rob M.", created: "2026-07-08" },
+  { id: 2, status: "in_progress", votes: 214, week: 3, author: "Jonas P.", created: "2026-08-19" },
+  { id: 6, status: "done", votes: 158, week: 0, author: "Chris D.", created: "2026-05-04" },
+  { id: 1, status: "planned", votes: 128, week: 9, author: "Maya R.", created: "2026-10-02" },
+  { id: 4, status: "open", votes: 73, week: 12, author: "Tom W.", created: "2026-11-21" },
+  { id: 5, status: "planned", votes: 61, week: 2, author: "Ana L.", created: "2026-09-30" },
+  { id: 11, status: "open", votes: 27, week: 19, author: "Nora B.", created: "2026-12-04" },
+  { id: 10, status: "declined", votes: 12, week: 0, author: "Rob M.", created: "2026-07-08" },
 ];
 
 type Ideas = Record<number, [title: string, excerpt: string]>;

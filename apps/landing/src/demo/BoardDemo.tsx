@@ -12,7 +12,13 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { BRANDS, POSTS, STATUSES, type Brand, type BrandId, type Status } from "./brands";
 
 type Filter = Status | "all";
-type Sort = "top" | "new";
+type Sort = "top" | "trending" | "new";
+const SORTS: { id: Sort; label: string; hint: string }[] = [
+  { id: "top", label: "Top", hint: "Most votes" },
+  { id: "trending", label: "Trending", hint: "Most votes this week" },
+  { id: "new", label: "New", hint: "Newest first" },
+];
+const sortLabel = (sort: Sort) => SORTS.find((s) => s.id === sort)?.label ?? "Top";
 const FILTERS: Filter[] = ["all", ...STATUSES];
 const ROWS = 4;
 
@@ -25,7 +31,7 @@ const countOf = (filter: Filter) => POSTS.filter((p) => filter === "all" || p.st
  * The "your colours" demo: real board rows (the board's markup and the package's own CSS) on an
  * example board, with a switch between the default theme and three invented brands. Each look is
  * scoped to [data-board-theme], so switching swaps the board's colours, fonts, radius, density,
- * logo, name and status labels with no reload. The filters and Top/New work on the sample data.
+ * logo, name and status labels with no reload. The filters and Top/Trending/New work on the sample data.
  */
 export function BoardDemo() {
   const [brandId, setBrandId] = useState<BrandId>("default");
@@ -38,7 +44,13 @@ export function BoardDemo() {
   const flip = useFlip(listRef);
 
   const posts = POSTS.filter((p) => filter === "all" || p.status === filter)
-    .toSorted((a, b) => (sort === "top" ? b.votes - a.votes : b.created.localeCompare(a.created)))
+    .toSorted((a, b) =>
+      sort === "top"
+        ? b.votes - a.votes
+        : sort === "trending"
+          ? b.week - a.week || b.votes - a.votes || b.created.localeCompare(a.created) || b.id - a.id
+          : b.created.localeCompare(a.created),
+    )
     .slice(0, ROWS);
 
   const change = (nextFilter: Filter, nextSort: Sort) => {
@@ -46,7 +58,7 @@ export function BoardDemo() {
     setFilter(nextFilter);
     setSort(nextSort);
     const n = Math.min(countOf(nextFilter), ROWS);
-    setMessage(`${n} ${n === 1 ? "idea" : "ideas"}, sorted by ${nextSort === "top" ? "Top" : "New"}`);
+    setMessage(`${n} ${n === 1 ? "idea" : "ideas"}, sorted by ${sortLabel(nextSort)}`);
   };
 
   const switchBrand = (id: BrandId) => {
@@ -127,13 +139,17 @@ export function BoardDemo() {
               aria-label="Sort posts"
               value={[sort]}
               onValueChange={(value: string[]) => {
-                const next = value[0];
-                if (next === "top" || next === "new") change(filter, next);
+                const next = SORTS.find((s) => s.id === value[0]);
+                if (next) change(filter, next.id);
               }}
             >
-              <Toggle value="top">Top</Toggle>
-              <Toggle value="new">New</Toggle>
+              {SORTS.map((s) => (
+                <Toggle key={s.id} value={s.id}>
+                  {s.label}
+                </Toggle>
+              ))}
             </ToggleGroup>
+            <SortMenu value={sort} container={boardRef} onChange={(next) => change(filter, next)} />
           </div>
           <ol data-ca="post-list" ref={listRef}>
             {posts.map((post) => {
@@ -204,6 +220,50 @@ function StatusMenu(props: {
                   <Select.Item key={filter} value={filter} data-ca="status-menu-option">
                     <Select.ItemText>{props.label(filter)}</Select.ItemText>
                     <span className="ca-count">{countOf(filter)}</span>
+                    <span>
+                      <Select.ItemIndicator render={<Check />} />
+                    </span>
+                  </Select.Item>
+                ))}
+              </Select.List>
+            </Select.Popup>
+          </Select.Positioner>
+        </Select.Portal>
+      </Select.Root>
+    </div>
+  );
+}
+
+/** The phone sort control: the board's sort menu (a Base UI Select), each sort with what it means. */
+function SortMenu(props: {
+  value: Sort;
+  container: React.RefObject<HTMLElement | null>;
+  onChange: (sort: Sort) => void;
+}) {
+  return (
+    <div data-ca="sort-menu">
+      <Select.Root
+        value={props.value}
+        modal={false}
+        onValueChange={(value: Sort | null) => {
+          if (value) props.onChange(value);
+        }}
+      >
+        <Select.Label className="ca-visually-hidden">Sort posts</Select.Label>
+        <Select.Trigger data-ca="sort-menu-button">
+          <span>{sortLabel(props.value)}</span>
+          <Select.Icon render={<ChevronDown />} />
+        </Select.Trigger>
+        <Select.Portal container={props.container}>
+          <Select.Positioner className="ca-menu-positioner" alignItemWithTrigger={false} sideOffset={4} align="end">
+            <Select.Popup data-ca="sort-menu-list">
+              <Select.List>
+                {SORTS.map((s) => (
+                  <Select.Item key={s.id} value={s.id} label={s.label} data-ca="sort-menu-option">
+                    <span className="ca-option-text">
+                      <Select.ItemText>{s.label}</Select.ItemText>
+                      <span data-ca="sort-menu-hint">{s.hint}</span>
+                    </span>
                     <span>
                       <Select.ItemIndicator render={<Check />} />
                     </span>

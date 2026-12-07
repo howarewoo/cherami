@@ -2,7 +2,7 @@ import { Select } from "@base-ui/react/select";
 import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
 import { useEffect, useRef, useState } from "react";
-import { STATUSES, type Sort, type Status } from "../../config/types";
+import { SORTS, STATUSES, type Labels, type Sort, type Status } from "../../config/types";
 import { fetchPost, fetchPosts, type PostDetail, type PostPage, type PostSummary } from "../api";
 import { useAuth } from "../auth";
 import { useConfig } from "../config-context";
@@ -15,6 +15,16 @@ import { HiddenBadge, PostMenu, useModerate } from "./Moderation";
 import { StatusBadge } from "./parts";
 import { PostSheet } from "./PostSheet";
 import { VoteButton } from "./Vote";
+
+const SORT_LABELS = { top: "sortTop", trending: "sortTrending", new: "sortNew" } as const satisfies Record<
+  Sort,
+  keyof Labels
+>;
+const SORT_HINTS = { top: "sortTopHint", trending: "sortTrendingHint", new: "sortNewHint" } as const satisfies Record<
+  Sort,
+  keyof Labels
+>;
+const isSort = (value: unknown): value is Sort => (SORTS as readonly unknown[]).includes(value);
 
 const emptyCounts = (): PostPage["counts"] => ({ all: 0, open: 0, planned: 0, in_progress: 0, done: 0, declined: 0 });
 const STATUS_FILTERS: Filter[] = ["all", ...STATUSES];
@@ -88,7 +98,7 @@ export function Board({ sort, status: requested, navigate, announce }: BoardProp
           const n = page.posts.length;
           const which =
             status === "all" ? labels.allStatuses : status === "hidden" ? labels.hidden : labels.statuses[status];
-          announce(`${n} ${n === 1 ? "post" : "posts"}, ${which}, ${sort === "top" ? labels.sortTop : labels.sortNew}`);
+          announce(`${n} ${n === 1 ? "post" : "posts"}, ${which}, ${labels[SORT_LABELS[sort]]}`);
         }
       })
       .catch(() => {
@@ -383,12 +393,16 @@ export function Board({ sort, status: requested, navigate, announce }: BoardProp
           value={[sort]}
           onValueChange={(value: string[]) => {
             const next = value[0];
-            if (next === "top" || next === "new") go(next, status);
+            if (isSort(next)) go(next, status);
           }}
         >
-          <Toggle value="top">{labels.sortTop}</Toggle>
-          <Toggle value="new">{labels.sortNew}</Toggle>
+          {SORTS.map((value) => (
+            <Toggle key={value} value={value}>
+              {labels[SORT_LABELS[value]]}
+            </Toggle>
+          ))}
         </ToggleGroup>
+        <SortMenu value={sort} onChange={(next) => go(next, status)} />
       </div>
 
       {posts.length === 0 && status === "hidden" ? (
@@ -508,6 +522,47 @@ function StatusMenu(props: {
                     {option("hidden")}
                   </>
                 ) : null}
+              </Select.List>
+            </Select.Popup>
+          </Select.Positioner>
+        </Select.Portal>
+      </Select.Root>
+    </div>
+  );
+}
+
+/** Phone sort control: a compact button opening the sorts, each with a line saying what it means (Base UI Select). */
+function SortMenu(props: { value: Sort; onChange: (sort: Sort) => void }) {
+  const { labels } = useConfig();
+  return (
+    <div data-ca="sort-menu">
+      <Select.Root
+        value={props.value}
+        modal={false}
+        onValueChange={(value: Sort | null) => {
+          if (isSort(value)) props.onChange(value);
+        }}
+      >
+        <Select.Label className="ca-visually-hidden">{labels.sortLabel}</Select.Label>
+        <Select.Trigger data-ca="sort-menu-button">
+          <span>{labels[SORT_LABELS[props.value]]}</span>
+          <Select.Icon render={<ChevronDown />} />
+        </Select.Trigger>
+        <Select.Portal>
+          <Select.Positioner className="ca-menu-positioner" alignItemWithTrigger={false} sideOffset={4} align="end">
+            <Select.Popup data-ca="sort-menu-list">
+              <Select.List>
+                {SORTS.map((value) => (
+                  <Select.Item key={value} value={value} label={labels[SORT_LABELS[value]]} data-ca="sort-menu-option">
+                    <span className="ca-option-text">
+                      <Select.ItemText>{labels[SORT_LABELS[value]]}</Select.ItemText>
+                      <span data-ca="sort-menu-hint">{labels[SORT_HINTS[value]]}</span>
+                    </span>
+                    <span>
+                      <Select.ItemIndicator render={<Check />} />
+                    </span>
+                  </Select.Item>
+                ))}
               </Select.List>
             </Select.Popup>
           </Select.Positioner>

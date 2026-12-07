@@ -33,7 +33,8 @@
 .ca-demo [data-ca="logo"] {
   color: var(--ca-color-text);
 }
-.ca-demo [data-ca="status-menu-button"] {
+.ca-demo [data-ca="status-menu-button"],
+.ca-demo [data-ca="sort-menu-button"] {
   white-space: nowrap;
 }
 

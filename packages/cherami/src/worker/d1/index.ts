@@ -1,5 +1,5 @@
 import { STATUSES, type Sort, type Status } from "../../config/types";
-import { InvalidCursor, type Database, type PostQuery, type SessionRecord } from "../database";
+import { InvalidCursor, TRENDING_WINDOW, type Database, type PostQuery, type SessionRecord } from "../database";
 import { excerpt, queryWords, type ModerationEvent, type PostDetail, type PostPage, type PostSummary } from "../posts";
 
 /**
@@ -198,6 +198,8 @@ interface PostRow {
   created_at: number;
   updated_at: number;
   voted?: number;
+  /** Trending only: votes cast in the window. */
+  recent?: number;
   hidden?: number;
   last_status?: string | null;
   last_visibility?: string | null;
@@ -210,16 +212,24 @@ interface EventRow {
   created_at: number;
 }
 
-/** Cursor: the last row's sort key and id, so pages stay stable as posts are added. */
-function encodeCursor(sort: Sort, row: PostRow) {
-  return btoa(JSON.stringify([sort === "top" ? row.vote_count : row.created_at, row.id]));
+/**
+ * Cursor: the last row's sort key and id, so pages stay stable as posts are added. Top and New
+ * keep [key, id]. Trending keeps [recent votes, votes, created_at, id, window end]: the window end
+ * pins "now" from the first page, so later pages count the same votes however much time passes.
+ */
+function encodeCursor(sort: Sort, row: PostRow, windowEnd: number) {
+  const value =
+    sort === "trending"
+      ? [row.recent ?? 0, row.vote_count, row.created_at, row.id, windowEnd]
+      : [sort === "top" ? row.vote_count : row.created_at, row.id];
+  return btoa(JSON.stringify(value));
 }
 
-function decodeCursor(cursor: string): [number, number] {
+function decodeCursor(sort: Sort, cursor: string): number[] {
   try {
     const value: unknown = JSON.parse(atob(cursor));
-    if (Array.isArray(value) && value.length === 2 && value.every(Number.isSafeInteger)) {
-      return value as [number, number];
+    if (Array.isArray(value) && value.length === (sort === "trending" ? 5 : 2) && value.every(Number.isSafeInteger)) {
+      return value as number[];
     }
   } catch {
     // Fall through.
@@ -271,9 +281,14 @@ const moderationColumns = (moderation: boolean) =>
     : "";
 
 async function listPosts(db: D1Database, query: PostQuery): Promise<PostPage> {
-  const { viewerId, limit } = query;
-  const cursor = query.cursor === null ? null : decodeCursor(query.cursor);
-  const key = query.sort === "top" ? "p.vote_count" : "p.created_at";
+  const { viewerId, limit, sort } = query;
+  const cursor = query.cursor === null ? null : decodeCursor(sort, query.cursor);
+  const trending = sort === "trending";
+  // Trending counts the votes in (windowEnd - 7 days, windowEnd]; a cursor carries its windowEnd.
+  const windowEnd = trending && cursor ? cursor[4]! : query.now;
+  const keys = trending
+    ? ["p.recent", "p.vote_count", "p.created_at", "p.id"]
+    : [sort === "top" ? "p.vote_count" : "p.created_at", "p.id"];
   const moderation = query.moderation ?? false;
   const where = [query.hidden ? "p.hidden = 1" : "p.hidden = 0"];
   const params: (string | number)[] = [];
@@ -291,18 +306,24 @@ async function listPosts(db: D1Database, query: PostQuery): Promise<PostPage> {
     params.push(JSON.stringify(words.map((word) => `%${word.replace(/[\\%_]/g, "\\$&")}%`)));
   }
   if (cursor) {
-    where.push(`(${key} < ? OR (${key} = ? AND p.id < ?))`);
-    params.push(cursor[0], cursor[0], cursor[1]);
+    // Every key sorts descending, so the next page is the rows below the last one's keys.
+    where.push(`(${keys.join(", ")}) < (${keys.map(() => "?").join(", ")})`);
+    params.push(...cursor.slice(0, keys.length));
   }
+  // Trending ranks by a per-post count of recent votes (cheap with the votes_recent index).
+  const source = trending
+    ? `(SELECT posts.*, (SELECT COUNT(*) FROM votes v WHERE v.post_id = posts.id AND v.created_at > ? AND v.created_at <= ?) AS recent FROM posts)`
+    : "posts";
+  const sourceParams = trending ? [windowEnd - TRENDING_WINDOW, windowEnd] : [];
   const list = db
     .prepare(
-      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${votedColumn(viewerId)}${moderationColumns(moderation)}
-       FROM posts p JOIN users u ON u.id = p.author_id
+      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${trending ? ", p.recent" : ""}${votedColumn(viewerId)}${moderationColumns(moderation)}
+       FROM ${source} p JOIN users u ON u.id = p.author_id
        WHERE ${where.join(" AND ")}
-       ORDER BY ${key} DESC, p.id DESC
+       ORDER BY ${keys.map((key) => `${key} DESC`).join(", ")}
        LIMIT ?`,
     )
-    .bind(...(viewerId === null ? [] : [viewerId]), ...params, limit + 1);
+    .bind(...(viewerId === null ? [] : [viewerId]), ...sourceParams, ...params, limit + 1);
   // Status counts are always the public ones; the admin view adds how many posts are hidden.
   const counts = db.prepare("SELECT hidden, status, COUNT(*) AS count FROM posts GROUP BY hidden, status");
   const [rows, countRows] = await db.batch<unknown>([list, counts]);
@@ -320,7 +341,7 @@ async function listPosts(db: D1Database, query: PostQuery): Promise<PostPage> {
 
   return {
     posts: page.map(summary),
-    nextCursor: posts.length > limit && last ? encodeCursor(query.sort, last) : null,
+    nextCursor: posts.length > limit && last ? encodeCursor(sort, last, windowEnd) : null,
     counts: { all, ...tally, ...(moderation ? { hidden } : {}) },
   };
 }

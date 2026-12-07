@@ -220,7 +220,7 @@
     --ca-badge-padding: 0 var(--ca-space-2);
     /* Edge of the sort control, selects and menus. */
     --ca-control-border: var(--ca-color-border);
-    /* Corners of the Top and New sort control. Use the pill radius with the option radius for a pill. */
+    /* Corners of the Top, Trending and New sort control. Use the pill radius with the option radius for a pill. */
     --ca-segmented-radius: var(--ca-radius-md);
     /* Space between the sort control's edge and its options. */
     --ca-segmented-padding: var(--ca-space-1);

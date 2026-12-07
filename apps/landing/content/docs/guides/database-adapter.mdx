@@ -34,6 +34,7 @@ Keep these rules from the interface in mind:
 - `createPost` writes the post and its author's vote together, or neither.
 - `useHandoff` returns false for a token ID it has already seen, even under concurrent requests. It's what makes each sign-in token work once.
 - `listPosts` throws `InvalidCursor` (exported from `cherami`) for a cursor it didn't issue.
+- `listPosts` handles all three sorts, `top`, `trending` and `new`. Trending counts the votes cast in the `TRENDING_WINDOW` (7 days) up to `query.now`, and its cursor carries that `now`, so every later page counts the same votes. Index votes by post and time so the count stays cheap.
 - Titles are 1 to 120 characters and details up to 5,000, counted in characters.
 - Times are Unix epoch milliseconds.
 

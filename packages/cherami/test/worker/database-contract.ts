@@ -11,6 +11,8 @@ export interface ContractSubject {
 
 const T0 = Date.UTC(2026, 10, 1);
 const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
 
 export function databaseContract(name: string, setup: () => Promise<ContractSubject>) {
   describe(`database adapter contract: ${name}`, () => {
@@ -23,7 +25,7 @@ export function databaseContract(name: string, setup: () => Promise<ContractSubj
     const post = (authorId: number, title: string, at: number, details = "") =>
       db.createPost(authorId, { title, details }, at);
     const list = (query: Partial<Parameters<Database["listPosts"]>[0]> = {}) =>
-      db.listPosts({ sort: "top", status: null, cursor: null, limit: 50, viewerId: null, ...query });
+      db.listPosts({ sort: "top", status: null, cursor: null, limit: 50, viewerId: null, now: T0, ...query });
     const hidePost = async (id: number) => {
       await db.moderatePost(id, await user("moderator"), { hidden: true }, T0);
     };
@@ -141,6 +143,100 @@ export function databaseContract(name: string, setup: () => Promise<ContractSubj
         expect(page.posts).toHaveLength(1);
         expect(page.counts.all).toBe(3);
         expect((await list({ query: "dark", cursor: page.nextCursor })).posts).toHaveLength(1);
+      });
+    });
+
+    describe("trending", () => {
+      // "Now" is 30 days after T0, so posts and votes at T0 are long out of the 7-day window.
+      const NOW = T0 + 30 * DAY;
+      const ids = async (query: Partial<Parameters<Database["listPosts"]>[0]>) =>
+        (await list({ now: NOW, ...query })).posts.map((p) => p.id);
+      const voters = (n: number, prefix: string) =>
+        Promise.all(Array.from({ length: n }, (_, i) => user(`${prefix}${i}`)));
+
+      it("ranks a few votes this week above many old ones, and Top the other way", async () => {
+        const a = await user("a");
+        const old = await post(a, "Old favourite", T0);
+        for (const v of await voters(5, "old")) await db.setVote(old.id, v, true, T0 + DAY);
+        const fresh = await post(a, "Fresh", T0);
+        for (const v of await voters(2, "new")) await db.setVote(fresh.id, v, true, NOW - DAY);
+        expect(await ids({ sort: "trending" })).toEqual([fresh.id, old.id]);
+        expect(await ids({ sort: "top" })).toEqual([old.id, fresh.id]);
+      });
+
+      it("counts only votes in the 7 days up to now, and a removed vote lowers the rank", async () => {
+        const [a, b, c, d] = [await user("a"), await user("b"), await user("c"), await user("d")];
+        const edge = await post(a, "Voted 7 days ago", T0);
+        const inside = await post(a, "Voted just inside the week", T0);
+        await db.setVote(edge.id, b, true, NOW - 7 * DAY);
+        await db.setVote(edge.id, c, true, NOW - 7 * DAY);
+        await db.setVote(inside.id, b, true, NOW - 7 * DAY + 1);
+        // Two recent votes put `edge` first only if votes exactly 7 days old counted; they don't.
+        expect(await ids({ sort: "trending" })).toEqual([inside.id, edge.id]);
+        const rising = await post(a, "Rising", T0);
+        await db.setVote(rising.id, c, true, NOW - HOUR);
+        await db.setVote(rising.id, d, true, NOW - HOUR);
+        expect(await ids({ sort: "trending" })).toEqual([rising.id, inside.id, edge.id]);
+        await db.setVote(rising.id, c, false, NOW);
+        await db.setVote(rising.id, d, false, NOW);
+        expect(await ids({ sort: "trending" })).toEqual([inside.id, edge.id, rising.id]);
+        // Votes after now aren't in the window either.
+        await db.setVote(rising.id, c, true, NOW + MINUTE);
+        expect(await ids({ sort: "trending" })).toEqual([inside.id, edge.id, rising.id]);
+      });
+
+      it("breaks ties by total votes, then the newer post, then the higher id", async () => {
+        const [a, b] = [await user("a"), await user("b")];
+        const first = await post(a, "First", T0);
+        const second = await post(a, "Second, same time", T0);
+        const newer = await post(a, "Newer", T0 + 1);
+        const popular = await post(a, "More votes in all", T0);
+        await db.setVote(popular.id, b, true, T0);
+        expect(await ids({ sort: "trending" })).toEqual([popular.id, newer.id, second.id, first.id]);
+      });
+
+      it("pages through every post exactly once while the clock moves on", async () => {
+        const a = await user("a");
+        const people = await voters(6, "v");
+        const posts = [];
+        for (let i = 0; i < 7; i++) posts.push(await post(a, `Post ${i}`, T0 + (i % 3)));
+        // Votes spread over the week, several near its start, so a moving window would drop them.
+        for (const [i, p] of posts.entries()) {
+          for (const v of people.slice(0, i % 4)) await db.setVote(p.id, v, true, NOW - 7 * DAY + (i + 1) * HOUR);
+          if (i % 2) await db.setVote(p.id, people[5]!, true, T0);
+        }
+        const expected = await ids({ sort: "trending" });
+        const seen: number[] = [];
+        let cursor: string | null = null;
+        let now = NOW;
+        do {
+          const page = await list({ sort: "trending", limit: 2, cursor, now });
+          seen.push(...page.posts.map((p) => p.id));
+          cursor = page.nextCursor;
+          now += 2 * DAY;
+        } while (cursor);
+        expect(seen).toEqual(expected);
+        expect(new Set(seen).size).toBe(7);
+        // A cursor from another sort isn't a trending cursor.
+        const top = await list({ sort: "top", limit: 1 });
+        await expect(list({ sort: "trending", cursor: top.nextCursor })).rejects.toBeInstanceOf(InvalidCursor);
+      });
+
+      it("works with a status filter, search words and the admin's hidden view", async () => {
+        const [a, b, admin] = [await user("a"), await user("b"), await user("admin")];
+        const planned = await post(a, "Dark mode", T0);
+        const open = await post(a, "Dark theme for charts", T0);
+        const hidden = await post(a, "Dark hidden", T0);
+        const other = await post(a, "Export", T0);
+        await db.moderatePost(planned.id, admin, { status: "planned" }, T0);
+        await db.setVote(open.id, b, true, NOW - HOUR);
+        await db.setVote(other.id, b, true, NOW - HOUR);
+        await db.setVote(hidden.id, b, true, NOW - HOUR);
+        await db.moderatePost(hidden.id, admin, { hidden: true }, T0);
+        expect(await ids({ sort: "trending" })).toEqual([other.id, open.id, planned.id]);
+        expect(await ids({ sort: "trending", status: "planned" })).toEqual([planned.id]);
+        expect(await ids({ sort: "trending", query: "dark" })).toEqual([open.id, planned.id]);
+        expect(await ids({ sort: "trending", hidden: true, moderation: true })).toEqual([hidden.id]);
       });
     });
 
