@@ -29,7 +29,13 @@ export interface Handoff {
   intent: Intent | null;
 }
 
-export type Notice = "progress" | "again" | "unavailable" | null;
+export type Notice = "progress" | "again" | "unavailable" | "refused" | null;
+
+/** A toast's optional action, such as Undo after hiding a post. */
+export interface ToastAction {
+  label: string;
+  run: () => void;
+}
 
 interface Auth {
   /** Null for a visitor without a session. */
@@ -49,7 +55,13 @@ interface Auth {
   signOut: () => Promise<void>;
   /** A write answered 401: the session ended. */
   sessionEnded: () => void;
-  toast: (text: string) => void;
+  /**
+   * An admin action answered 403: the viewer isn't an admin any more (for example, they were
+   * removed from the config). Admin controls go away and a notice says why.
+   */
+  adminRefused: () => void;
+  /** A short message near the bottom of the page; with an action it stays 6 seconds instead of 4. */
+  toast: (text: string, action?: ToastAction) => void;
   /** Reads a message to screen readers (the page's polite live region). */
   announce: (text: string) => void;
 }
@@ -129,17 +141,24 @@ export function AuthProvider(props: {
   const [generation, setGeneration] = useState(0);
   const [notice, setNotice] = useState<Notice>(handoff ? "progress" : null);
   const [prompt, setPrompt] = useState<{ reason: "vote" | "post"; intent?: Intent } | null>(null);
-  const [toastState, setToast] = useState<{ text: string; id: number } | null>(null);
+  const [toastState, setToast] = useState<{ text: string; id: number; action: ToastAction | null } | null>(null);
   const pendingHandoff = useRef<Handoff | null>(null);
   const promptOpener = useRef<HTMLElement | null>(null);
   const started = useRef(false);
 
-  const toast = useCallback((text: string) => setToast({ text, id: Date.now() }), []);
+  // A toast waits while the pointer is over it or focus is inside it (so Undo can be reached),
+  // then gets its full time again once both have left.
+  const [toastHeld, setToastHeld] = useState({ hover: false, focus: false });
+  const toast = useCallback((text: string, action?: ToastAction) => {
+    setToast({ text, id: Date.now(), action: action ?? null });
+    setToastHeld({ hover: false, focus: false });
+  }, []);
+  const held = toastHeld.hover || toastHeld.focus;
   useEffect(() => {
-    if (!toastState) return;
-    const timer = setTimeout(() => setToast(null), 4000);
+    if (!toastState || held) return;
+    const timer = setTimeout(() => setToast(null), toastState.action ? 6000 : 4000);
     return () => clearTimeout(timer);
-  }, [toastState]);
+  }, [toastState, held]);
 
   const finishHandoff = useCallback(
     (outcome: HandoffOutcome, attempt: Handoff) => {
@@ -240,6 +259,11 @@ export function AuthProvider(props: {
         setGeneration((n) => n + 1);
         setNotice("again");
       },
+      adminRefused: () => {
+        setViewer((current) => (current ? { ...current, admin: false } : current));
+        setGeneration((n) => n + 1);
+        setNotice("refused");
+      },
       toast,
       announce,
     }),
@@ -256,7 +280,33 @@ export function AuthProvider(props: {
         onSignIn={() => startSignIn(prompt?.intent)}
         returnFocus={() => promptOpener.current}
       />
-      <output data-ca="toast">{toastState ? <div key={toastState.id}>{toastState.text}</div> : null}</output>
+      <output data-ca="toast">
+        {toastState ? (
+          <div
+            key={toastState.id}
+            onMouseEnter={() => setToastHeld((h) => ({ ...h, hover: true }))}
+            onMouseLeave={() => setToastHeld((h) => ({ ...h, hover: false }))}
+            onFocus={() => setToastHeld((h) => ({ ...h, focus: true }))}
+            onBlur={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget)) setToastHeld((h) => ({ ...h, focus: false }));
+            }}
+          >
+            {toastState.text}
+            {toastState.action ? (
+              <button
+                type="button"
+                className="ca-toast-action"
+                onClick={() => {
+                  toastState.action?.run();
+                  setToast(null);
+                }}
+              >
+                {toastState.action.label}
+              </button>
+            ) : null}
+          </div>
+        ) : null}
+      </output>
     </AuthContext.Provider>
   );
 }

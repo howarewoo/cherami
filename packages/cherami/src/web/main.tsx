@@ -1,6 +1,7 @@
 import "../theme/contract.css";
 import "./styles/board.css";
 import "./styles/sign-in.css";
+import "./styles/moderation.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import type { PublicConfig } from "../config/types";

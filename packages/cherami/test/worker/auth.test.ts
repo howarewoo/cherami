@@ -44,7 +44,7 @@ beforeEach(async () => {
     return Response.json({ keys: published }, { headers: { "cache-control": "max-age=600" } });
   });
   await env.DB.batch(
-    ["votes", "posts", "sessions", "handoff_tokens", "rate_limits", "users"].map((t) =>
+    ["moderation_events", "votes", "posts", "sessions", "handoff_tokens", "rate_limits", "users"].map((t) =>
       env.DB.prepare(`DELETE FROM ${t}`),
     ),
   );

@@ -1,15 +1,69 @@
 import { STATUSES, type Sort, type Status } from "../../config/types";
 import { InvalidCursor, type Database, type PostQuery, type SessionRecord } from "../database";
-import { excerpt, type PostDetail, type PostPage, type PostSummary } from "../posts";
+import { excerpt, type ModerationEvent, type PostDetail, type PostPage, type PostSummary } from "../posts";
 
 /**
  * The built-in database adapter: Cloudflare D1. Its schema lives in ./migrations (applied with
- * `wrangler d1 migrations apply`); `posts.vote_count` is kept in step with `votes` by triggers.
+ * `wrangler d1 migrations apply`); `posts.vote_count` is kept in step with `votes` by triggers, and
+ * `moderation_events` records who changed a post's status, visibility or text, and when.
  */
 export function d1Database(db: D1Database): Database {
   return {
     listPosts: (query) => listPosts(db, query),
-    getPost: (id, viewerId) => getPost(db, id, viewerId),
+    getPost: (id, viewerId, options) => getPost(db, id, viewerId, options?.includeHidden ?? false),
+
+    async moderatePost(id, actorId, change, now) {
+      const exists = await db.prepare("SELECT 1 AS ok FROM posts WHERE id = ?").bind(id).first();
+      if (!exists) return null;
+      // One batch is one transaction. Each event is written only if its field really differs at
+      // that moment, before the update that changes it, so a repeat or a no-op records nothing.
+      const event = (kind: ModerationEvent["kind"], status: string | null, differs: string, ...params: unknown[]) =>
+        db
+          .prepare(
+            `INSERT INTO moderation_events (post_id, actor_id, kind, status, created_at)
+             SELECT id, ?, ?, ?, ? FROM posts WHERE id = ? AND (${differs})`,
+          )
+          .bind(actorId, kind, status, now, id, ...params);
+      const statements: D1PreparedStatement[] = [];
+      const sets: string[] = [];
+      const setValues: unknown[] = [];
+      const differs: string[] = [];
+      const differValues: unknown[] = [];
+      const field = (column: string, value: unknown) => {
+        sets.push(`${column} = ?`);
+        setValues.push(value);
+        differs.push(`${column} <> ?`);
+        differValues.push(value);
+      };
+      if (change.status !== undefined) {
+        statements.push(event("status", change.status, "status <> ?", change.status));
+        field("status", change.status);
+      }
+      if (change.hidden !== undefined) {
+        const hidden = change.hidden ? 1 : 0;
+        statements.push(event(change.hidden ? "hidden" : "unhidden", null, "hidden <> ?", hidden));
+        field("hidden", hidden);
+      }
+      const edits = (["title", "details"] as const).filter((key) => change[key] !== undefined);
+      if (edits.length) {
+        statements.push(
+          event("edited", null, edits.map((key) => `${key} <> ?`).join(" OR "), ...edits.map((key) => change[key])),
+        );
+        for (const key of edits) field(key, change[key]);
+      }
+      if (!sets.length) return getPost(db, id, actorId, true);
+      // SET expressions read the row as it was, so updated_at moves only when something changed.
+      statements.push(
+        db
+          .prepare(
+            `UPDATE posts SET ${sets.join(", ")}, updated_at = CASE WHEN ${differs.join(" OR ")} THEN ? ELSE updated_at END
+             WHERE id = ?`,
+          )
+          .bind(...setValues, ...differValues, now, id),
+      );
+      await db.batch(statements);
+      return getPost(db, id, actorId, true);
+    },
 
     async upsertUser(user, now) {
       const row = await db
@@ -38,7 +92,7 @@ export function d1Database(db: D1Database): Database {
       ]);
       const id = inserted?.results[0]?.id;
       if (id === undefined) throw new Error("post insert returned no row");
-      const post = await getPost(db, id, authorId);
+      const post = await getPost(db, id, authorId, false);
       if (!post) throw new Error("new post not found");
       return post;
     },
@@ -144,6 +198,16 @@ interface PostRow {
   created_at: number;
   updated_at: number;
   voted?: number;
+  hidden?: number;
+  last_status?: string | null;
+  last_visibility?: string | null;
+}
+
+interface EventRow {
+  kind: ModerationEvent["kind"];
+  status: Status | null;
+  display_name: string;
+  created_at: number;
 }
 
 /** Cursor: the last row's sort key and id, so pages stay stable as posts are added. */
@@ -165,6 +229,14 @@ function decodeCursor(cursor: string): [number, number] {
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
+const toEvent = (row: EventRow): ModerationEvent => ({
+  kind: row.kind,
+  status: row.status,
+  by: { displayName: row.display_name },
+  at: iso(row.created_at),
+});
+const parseEvent = (json: string | null | undefined) => (json ? toEvent(JSON.parse(json) as EventRow) : null);
+
 function summary(row: PostRow): PostSummary {
   return {
     id: row.id,
@@ -175,6 +247,12 @@ function summary(row: PostRow): PostSummary {
     author: { displayName: row.display_name },
     createdAt: iso(row.created_at),
     ...(row.voted === undefined ? {} : { voted: row.voted === 1 }),
+    ...(row.hidden === undefined
+      ? {}
+      : {
+          hidden: row.hidden === 1,
+          moderation: { status: parseEvent(row.last_status), visibility: parseEvent(row.last_visibility) },
+        }),
   };
 }
 
@@ -182,11 +260,22 @@ function summary(row: PostRow): PostSummary {
 const votedColumn = (viewerId: number | null) =>
   viewerId === null ? "" : ", EXISTS (SELECT 1 FROM votes v WHERE v.post_id = p.id AND v.user_id = ?) AS voted";
 
+// The admin view's columns: the hidden flag and the latest status and visibility changes (as JSON).
+const latestEvent = (kinds: string) =>
+  `(SELECT json_object('kind', e.kind, 'status', e.status, 'display_name', a.display_name, 'created_at', e.created_at)
+    FROM moderation_events e JOIN users a ON a.id = e.actor_id
+    WHERE e.post_id = p.id AND e.kind IN (${kinds}) ORDER BY e.id DESC LIMIT 1)`;
+const moderationColumns = (moderation: boolean) =>
+  moderation
+    ? `, p.hidden, ${latestEvent("'status'")} AS last_status, ${latestEvent("'hidden', 'unhidden'")} AS last_visibility`
+    : "";
+
 async function listPosts(db: D1Database, query: PostQuery): Promise<PostPage> {
   const { viewerId, limit } = query;
   const cursor = query.cursor === null ? null : decodeCursor(query.cursor);
   const key = query.sort === "top" ? "p.vote_count" : "p.created_at";
-  const where = ["p.hidden = 0"];
+  const moderation = query.moderation ?? false;
+  const where = [query.hidden ? "p.hidden = 1" : "p.hidden = 0"];
   const params: (string | number)[] = [];
   if (query.status) {
     where.push("p.status = ?");
@@ -198,42 +287,68 @@ async function listPosts(db: D1Database, query: PostQuery): Promise<PostPage> {
   }
   const list = db
     .prepare(
-      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${votedColumn(viewerId)}
+      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${votedColumn(viewerId)}${moderationColumns(moderation)}
        FROM posts p JOIN users u ON u.id = p.author_id
        WHERE ${where.join(" AND ")}
        ORDER BY ${key} DESC, p.id DESC
        LIMIT ?`,
     )
     .bind(...(viewerId === null ? [] : [viewerId]), ...params, limit + 1);
-  const counts = db.prepare("SELECT status, COUNT(*) AS count FROM posts WHERE hidden = 0 GROUP BY status");
+  // Status counts are always the public ones; the admin view adds how many posts are hidden.
+  const counts = db.prepare("SELECT hidden, status, COUNT(*) AS count FROM posts GROUP BY hidden, status");
   const [rows, countRows] = await db.batch<unknown>([list, counts]);
   const posts = (rows?.results ?? []) as PostRow[];
   const page = posts.slice(0, limit);
   const last = page.at(-1);
 
   const tally = Object.fromEntries(STATUSES.map((s) => [s, 0])) as Record<Status, number>;
-  for (const row of (countRows?.results ?? []) as { status: Status; count: number }[]) {
-    tally[row.status] = row.count;
+  let hidden = 0;
+  for (const row of (countRows?.results ?? []) as { hidden: number; status: Status; count: number }[]) {
+    if (row.hidden) hidden += row.count;
+    else tally[row.status] = row.count;
   }
   const all = Object.values(tally).reduce((sum, n) => sum + n, 0);
 
   return {
     posts: page.map(summary),
     nextCursor: posts.length > limit && last ? encodeCursor(query.sort, last) : null,
-    counts: { all, ...tally },
+    counts: { all, ...tally, ...(moderation ? { hidden } : {}) },
   };
 }
 
-async function getPost(db: D1Database, id: number, viewerId: number | null): Promise<PostDetail | null> {
-  const row = await db
+async function getPost(
+  db: D1Database,
+  id: number,
+  viewerId: number | null,
+  includeHidden: boolean,
+): Promise<PostDetail | null> {
+  const select = db
     .prepare(
-      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${votedColumn(viewerId)}
+      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${votedColumn(viewerId)}${moderationColumns(includeHidden)}
        FROM posts p JOIN users u ON u.id = p.author_id
-       WHERE p.id = ? AND p.hidden = 0`,
+       WHERE p.id = ?${includeHidden ? "" : " AND p.hidden = 0"}`,
     )
-    .bind(...(viewerId === null ? [] : [viewerId]), id)
-    .first<PostRow>();
+    .bind(...(viewerId === null ? [] : [viewerId]), id);
+  if (!includeHidden) {
+    const row = await select.first<PostRow>();
+    return row ? detail(row) : null;
+  }
+  const [rows, events] = await db.batch<unknown>([
+    select,
+    db
+      .prepare(
+        `SELECT e.kind, e.status, a.display_name, e.created_at
+         FROM moderation_events e JOIN users a ON a.id = e.actor_id
+         WHERE e.post_id = ? ORDER BY e.id DESC LIMIT 50`,
+      )
+      .bind(id),
+  ]);
+  const row = rows?.results[0] as PostRow | undefined;
   if (!row) return null;
+  return { ...detail(row), history: ((events?.results ?? []) as EventRow[]).map(toEvent) };
+}
+
+function detail(row: PostRow): PostDetail {
   const { excerpt: _excerpt, ...rest } = summary(row);
   return { ...rest, details: row.details, updatedAt: iso(row.updated_at) };
 }

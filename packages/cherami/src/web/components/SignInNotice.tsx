@@ -3,7 +3,10 @@ import { useConfig } from "../config-context";
 import { Close } from "./icons";
 import { SignInButton } from "./SignInSheet";
 
-/** The page-top message while signing in, or when a sign-in didn't work. Reading keeps working. */
+/**
+ * The page-top message while signing in, when a sign-in didn't work, or when an admin action was
+ * refused. Reading keeps working.
+ */
 export function SignInNotice() {
   const { labels } = useConfig();
   const auth = useAuth();
@@ -14,6 +17,19 @@ export function SignInNotice() {
         <output data-ca="notice" data-tone="progress">
           <h2>{labels.signingIn}</h2>
         </output>
+      </div>
+    );
+  }
+  if (auth.notice === "refused") {
+    return (
+      <div className="ca-notice-slot">
+        <div data-ca="notice" role="alert">
+          <h2>{labels.refusedTitle}</h2>
+          <button type="button" className="ca-icon-button" aria-label={labels.dismiss} onClick={auth.dismissNotice}>
+            <Close />
+          </button>
+          <p>{labels.refusedBody}</p>
+        </div>
       </div>
     );
   }

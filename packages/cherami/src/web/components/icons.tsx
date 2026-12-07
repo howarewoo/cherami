@@ -44,3 +44,32 @@ export const Close = () => (
     <path d="m4 4 8 8M12 4l-8 8" />
   </svg>
 );
+
+export const More = () => (
+  <svg {...common} fill="currentColor" stroke="none">
+    <circle cx="3.5" cy="8" r="1.3" />
+    <circle cx="8" cy="8" r="1.3" />
+    <circle cx="12.5" cy="8" r="1.3" />
+  </svg>
+);
+
+export const Pencil = () => (
+  <svg {...common}>
+    <path d="M10.5 3 13 5.5 6 12.5H3.5V10Z" />
+  </svg>
+);
+
+export const EyeOff = () => (
+  <svg {...common}>
+    <path d="M2 2l12 12" />
+    <path d="M6.6 3.7A6.6 6.6 0 0 1 8 3.5c3.5 0 5.5 4.5 5.5 4.5a10 10 0 0 1-1.7 2.3M4.2 4.9C2.9 6 2.5 8 2.5 8s2 4.5 5.5 4.5c1 0 1.9-.3 2.7-.8" />
+    <path d="M6.6 6.7a2 2 0 0 0 2.7 2.7" />
+  </svg>
+);
+
+export const Eye = () => (
+  <svg {...common}>
+    <path d="M1.5 8S3.8 3.5 8 3.5 14.5 8 14.5 8 12.2 12.5 8 12.5 1.5 8 1.5 8Z" />
+    <circle cx="8" cy="8" r="2" />
+  </svg>
+);

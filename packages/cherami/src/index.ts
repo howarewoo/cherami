@@ -9,5 +9,5 @@ export { jwtAuth } from "./worker/handoff";
 export { InvalidCursor } from "./worker/database";
 export type { Database, PostQuery, SessionRecord } from "./worker/database";
 export { d1Database } from "./worker/d1";
-export type { PostDetail, PostInput, PostPage, PostSummary } from "./worker/posts";
+export type { ModerationChange, ModerationEvent, PostDetail, PostInput, PostPage, PostSummary } from "./worker/posts";
 export type { BoardConfig, CheramiConfig, HostConfig, Labels, Sort, Status } from "./config/types";

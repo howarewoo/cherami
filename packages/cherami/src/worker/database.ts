@@ -1,5 +1,5 @@
 import type { Sort, Status } from "../config/types";
-import type { PostDetail, PostInput, PostPage } from "./posts";
+import type { ModerationChange, PostDetail, PostInput, PostPage } from "./posts";
 
 /**
  * The database adapter: all of a board's storage behind one small interface. Routes and the web
@@ -7,14 +7,27 @@ import type { PostDetail, PostInput, PostPage } from "./posts";
  * owns the SQL migrations); a host can pass its own through `loadBoard`. Every adapter must pass
  * the shared contract suite in `test/worker/database-contract.ts`.
  *
- * Times are Unix epoch milliseconds. Admin and moderation operations (#3) join this interface.
+ * Times are Unix epoch milliseconds. Whether a caller may use the admin options and
+ * `moderatePost` is decided by the routes (`can(viewer, "admin")`), never by the adapter.
  */
 export interface Database {
-  // Reading the board. Hidden posts never appear.
+  // Reading the board. Hidden posts appear only in the admin views asked for below.
   /** One page of posts. Throws `InvalidCursor` for a cursor this adapter didn't issue. */
   listPosts(query: PostQuery): Promise<PostPage>;
-  /** A visible post, or null when it doesn't exist or is hidden. */
-  getPost(id: number, viewerId: number | null): Promise<PostDetail | null>;
+  /**
+   * A visible post, or null when it doesn't exist or is hidden. With `includeHidden` (the admin
+   * view) hidden posts are returned too, with `hidden`, `moderation` and `history`.
+   */
+  getPost(id: number, viewerId: number | null, options?: { includeHidden?: boolean }): Promise<PostDetail | null>;
+
+  // Moderation (admins).
+  /**
+   * Applies an admin's change atomically and records one event per field that really changed
+   * (status, hidden or unhidden, edited), with the actor and time; a change that changes nothing
+   * records nothing. Votes are untouched: hiding keeps them, unhiding brings them back. Returns
+   * the admin view of the post, or null when it doesn't exist.
+   */
+  moderatePost(id: number, actorId: number, change: ModerationChange, now: number): Promise<PostDetail | null>;
 
   // Users from the host app: only their host user ID and display name.
   /** Creates the user, or refreshes their display name. Returns the board's user ID. */
@@ -55,6 +68,10 @@ export interface PostQuery {
   limit: number;
   /** The signed-in viewer, to mark the posts they voted for. */
   viewerId: number | null;
+  /** True lists only hidden posts (the admin's Hidden filter). Default: only visible posts. */
+  hidden?: boolean;
+  /** The admin view: each post carries `hidden` and `moderation`, and counts carry `hidden`. */
+  moderation?: boolean;
 }
 
 export interface SessionRecord {

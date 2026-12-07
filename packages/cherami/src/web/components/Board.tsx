@@ -3,21 +3,46 @@ import { Toggle } from "@base-ui/react/toggle";
 import { ToggleGroup } from "@base-ui/react/toggle-group";
 import { useEffect, useRef, useState } from "react";
 import { STATUSES, type Sort, type Status } from "../../config/types";
-import { fetchPosts, type PostDetail, type PostPage, type PostSummary } from "../api";
+import { fetchPost, fetchPosts, type PostDetail, type PostPage, type PostSummary } from "../api";
 import { useAuth } from "../auth";
 import { useConfig } from "../config-context";
-import { formatDate } from "../format";
-import { boardHref } from "../router";
+import { durationMs, fill, formatDate } from "../format";
+import { boardHref, type Filter } from "../router";
 import { useFlip } from "../use-flip";
 import { Check, ChevronDown, Plus } from "./icons";
 import { Link } from "./Link";
+import { HiddenBadge, PostMenu, useModerate } from "./Moderation";
 import { StatusBadge } from "./parts";
 import { PostSheet } from "./PostSheet";
 import { VoteButton } from "./Vote";
 
-type Filter = Status | "all";
 const emptyCounts = (): PostPage["counts"] => ({ all: 0, open: 0, planned: 0, in_progress: 0, done: 0, declined: 0 });
-const FILTERS: Filter[] = ["all", ...STATUSES];
+const STATUS_FILTERS: Filter[] = ["all", ...STATUSES];
+
+/** Whether a post belongs in a filter's list: hidden posts only under Hidden (admins). */
+const inFilter = (post: { status: Status; hidden?: boolean }, filter: Filter) =>
+  filter === "hidden" ? post.hidden === true : !post.hidden && (filter === "all" || post.status === filter);
+
+/** The counts after one post changed from `before` to `after` (status or visibility). */
+function recount(counts: PostPage["counts"], before: PostSummary, after: PostSummary) {
+  const next = { ...counts };
+  const add = (post: PostSummary, n: number) => {
+    if (post.hidden) next.hidden = (next.hidden ?? 0) + n;
+    else {
+      next.all += n;
+      next[post.status] += n;
+    }
+  };
+  add(before, -1);
+  add(after, 1);
+  return next;
+}
+
+const excerptOf = (details: string) => details.split(/\n\s*\n/)[0]?.trim() ?? "";
+const toSummary = ({ details, updatedAt: _updatedAt, history: _history, ...rest }: PostDetail): PostSummary => ({
+  ...rest,
+  excerpt: excerptOf(details),
+});
 
 interface BoardProps {
   sort: Sort;
@@ -31,9 +56,13 @@ type State =
   | { kind: "error" }
   | { kind: "ready"; posts: PostSummary[]; counts: PostPage["counts"]; nextCursor: string | null };
 
-export function Board({ sort, status, navigate, announce }: BoardProps) {
+export function Board({ sort, status: requested, navigate, announce }: BoardProps) {
   const { labels } = useConfig();
   const auth = useAuth();
+  const admin = auth.viewer?.admin === true;
+  // Hidden is an admin's filter; anyone else gets every status.
+  const status: Filter = requested === "hidden" && !admin ? "all" : requested;
+  const moderate = useModerate();
   const [attempt, setAttempt] = useState(0);
   // Signing in or out reloads the list, with the viewer's votes.
   const request = `${sort} ${status} ${attempt} ${auth.generation}`;
@@ -57,7 +86,8 @@ export function Board({ sort, status, navigate, announce }: BoardProps) {
         if (userChange.current) {
           userChange.current = false;
           const n = page.posts.length;
-          const which = status === "all" ? labels.allStatuses : labels.statuses[status];
+          const which =
+            status === "all" ? labels.allStatuses : status === "hidden" ? labels.hidden : labels.statuses[status];
           announce(`${n} ${n === 1 ? "post" : "posts"}, ${which}, ${sort === "top" ? labels.sortTop : labels.sortNew}`);
         }
       })
@@ -109,12 +139,13 @@ export function Board({ sort, status, navigate, announce }: BoardProps) {
     justPosted.current = true;
     setComposing(false);
     setFresh(post.id);
-    const { details: _details, updatedAt: _updatedAt, ...rest } = post;
-    const row: PostSummary = { ...rest, excerpt: post.details.split(/\n\s*\n/)[0]?.trim() ?? "" };
+    const row = toSummary(post);
     setResult((current) => {
       const base =
         current.state.kind === "ready" ? current.state : { posts: [], nextCursor: null, counts: emptyCounts() };
       const counts = { ...base.counts, all: base.counts.all + 1, [post.status]: base.counts[post.status] + 1 };
+      // A new post is visible: it belongs at the top unless the admin is looking at Hidden.
+      if (status === "hidden") return { request, state: { kind: "ready", ...base, counts } };
       return {
         request,
         state: { kind: "ready", ...base, counts, posts: [row, ...base.posts.filter((p) => p.id !== post.id)] },
@@ -130,6 +161,113 @@ export function Board({ sort, status, navigate, announce }: BoardProps) {
     title?.scrollIntoView({ block: "nearest" });
     title?.focus({ preventScroll: true });
   }, [fresh]);
+
+  // Admin changes. A post that no longer belongs in this list fades out and the rows below close
+  // the gap; otherwise it updates in place with a brief wash. Instant under reduced motion.
+  const [changed, setChanged] = useState<number | null>(null);
+  const [editing, setEditing] = useState<{ post: PostDetail; open: boolean } | null>(null);
+  const editOpener = useRef<HTMLElement | null>(null);
+  const focusAfter = useRef<number | null>(null);
+  const [focusTick, setFocusTick] = useState(0);
+  // Rows that left this list, so Undo can put a post back where it was.
+  const removed = useRef(new Map<number, { row: PostSummary; index: number }>());
+  const latestPosts = useRef<PostSummary[]>([]);
+  useEffect(() => {
+    latestPosts.current = posts;
+  });
+
+  useEffect(() => {
+    if (changed === null) return;
+    const timer = setTimeout(() => setChanged(null), 1600);
+    return () => clearTimeout(timer);
+  }, [changed]);
+
+  // After a row leaves, focus moves to the next row's title (or the heading when none is left).
+  useEffect(() => {
+    const id = focusAfter.current;
+    if (focusTick === 0 || id === null) return;
+    focusAfter.current = null;
+    const title = listRef.current?.querySelector<HTMLAnchorElement>(`[data-post-id="${id}"] [data-ca="post-title"] a`);
+    (title ?? document.querySelector<HTMLElement>('[data-ca="board-title"]'))?.focus({ preventScroll: true });
+  }, [focusTick]);
+
+  const applyChange = async (updated: PostDetail) => {
+    const after = toSummary(updated);
+    const belongs = inFilter(after, status);
+    const list = listRef.current;
+    const item = list?.querySelector<HTMLElement>(`[data-post-id="${updated.id}"]`) ?? null;
+    const shown = latestPosts.current.find((p) => p.id === updated.id);
+    const stashed = removed.current.get(updated.id);
+    if (item && shown && !belongs) {
+      const rows = [...(list?.querySelectorAll<HTMLElement>('[data-ca="post-item"]') ?? [])];
+      const index = rows.indexOf(item);
+      // Remembered as it is now (after the change), so a later change back counts from here.
+      removed.current.set(updated.id, { row: after, index });
+      const next = rows[index + 1] ?? rows[index - 1];
+      if (item.contains(document.activeElement) || document.activeElement === document.body) {
+        focusAfter.current = next ? Number(next.dataset.postId) : -1;
+      }
+      await fadeOut(item);
+    }
+    if (!shown && belongs) removed.current.delete(updated.id);
+    if ((shown && !belongs) || (!shown && belongs && stashed)) animateNextChange();
+    // The updater stays pure (React may run it twice).
+    setResult((current) => {
+      if (current.state.kind !== "ready") return current;
+      const rows = current.state.posts;
+      const index = rows.findIndex((p) => p.id === updated.id);
+      const before = index >= 0 ? rows[index] : stashed?.row;
+      const counts = before ? recount(current.state.counts, before, after) : current.state.counts;
+      let next = rows;
+      if (index >= 0)
+        next = belongs ? rows.map((p) => (p.id === updated.id ? after : p)) : rows.filter((p) => p.id !== updated.id);
+      else if (belongs && stashed) next = [...rows.slice(0, stashed.index), after, ...rows.slice(stashed.index)];
+      return { ...current, state: { ...current.state, counts, posts: next } };
+    });
+    if (focusAfter.current !== null) setFocusTick((n) => n + 1);
+    if (belongs) setChanged(updated.id);
+  };
+
+  const changeStatus = async (post: PostSummary, next: Status) => {
+    const updated = await moderate(post.id, { status: next });
+    if (!updated) return;
+    await applyChange(updated);
+    announce(fill(labels.statusChanged, { status: labels.statuses[next] }));
+  };
+
+  const setHidden = async (post: { id: number }, hidden: boolean): Promise<void> => {
+    const updated = await moderate(post.id, { hidden });
+    if (!updated) return;
+    await applyChange(updated);
+    if (hidden) auth.toast(labels.hiddenToast, { label: labels.undo, run: () => void setHidden(updated, false) });
+    else auth.toast(labels.unhiddenToast);
+    announce(hidden ? labels.hiddenToast : labels.unhiddenToast);
+  };
+
+  // The list has excerpts, so Edit loads the full post first.
+  const edit = async (post: PostSummary) => {
+    editOpener.current =
+      listRef.current?.querySelector<HTMLElement>(`[data-post-id="${post.id}"] .ca-row-action`) ?? null;
+    try {
+      setEditing({ post: await fetchPost(post.id), open: true });
+    } catch {
+      auth.toast(labels.loadErrorTitle);
+    }
+  };
+
+  const editSheet = editing ? (
+    <PostSheet
+      open={editing.open}
+      editing={editing.post}
+      onClose={() => setEditing({ ...editing, open: false })}
+      onPosted={(post) => {
+        setEditing({ post, open: false });
+        void applyChange(post);
+        auth.toast(labels.saved);
+      }}
+      returnFocus={() => editOpener.current}
+    />
+  ) : null;
 
   const head = (
     <div className="ca-board-head">
@@ -159,6 +297,7 @@ export function Board({ sort, status, navigate, announce }: BoardProps) {
         // After a post, focus moves to it in the list instead of back to New post.
         returnFocus={() => (justPosted.current ? false : newPostButton.current)}
       />
+      {editSheet}
     </div>
   );
 
@@ -187,7 +326,7 @@ export function Board({ sort, status, navigate, announce }: BoardProps) {
   }
 
   // An empty board has nothing to sort or filter: just the heading and the empty state.
-  if (state.counts.all === 0) {
+  if (state.counts.all === 0 && !(admin && (state.counts.hidden ?? 0) > 0)) {
     return (
       <div className="ca-page" data-ca="board">
         {head}
@@ -199,14 +338,15 @@ export function Board({ sort, status, navigate, announce }: BoardProps) {
     );
   }
 
-  const label = (filter: Filter) => (filter === "all" ? labels.allStatuses : labels.statuses[filter]);
+  const label = (filter: Filter) =>
+    filter === "all" ? labels.allStatuses : filter === "hidden" ? labels.hidden : labels.statuses[filter];
 
   return (
     <div className="ca-page" data-ca="board">
       {head}
       <div data-ca="board-controls">
         <nav data-ca="status-filter" aria-label={labels.statusFilter}>
-          {FILTERS.map((filter) => (
+          {STATUS_FILTERS.map((filter) => (
             <Link
               key={filter}
               href={boardHref(sort, filter)}
@@ -216,8 +356,27 @@ export function Board({ sort, status, navigate, announce }: BoardProps) {
               {label(filter)}
             </Link>
           ))}
+          {admin ? (
+            <>
+              <span className="ca-filter-divider" aria-hidden="true" />
+              <Link
+                href={boardHref(sort, "hidden")}
+                aria-current={status === "hidden" ? "page" : undefined}
+                navigate={() => go(sort, "hidden")}
+              >
+                {labels.hidden}
+                <span className="ca-count">{state.counts.hidden ?? 0}</span>
+              </Link>
+            </>
+          ) : null}
         </nav>
-        <StatusMenu value={status} counts={state.counts} label={label} onChange={(next) => go(sort, next)} />
+        <StatusMenu
+          value={status}
+          counts={state.counts}
+          label={label}
+          withHidden={admin}
+          onChange={(next) => go(sort, next)}
+        />
         <ToggleGroup
           data-ca="sort"
           aria-label={labels.sortLabel}
@@ -232,7 +391,12 @@ export function Board({ sort, status, navigate, announce }: BoardProps) {
         </ToggleGroup>
       </div>
 
-      {posts.length === 0 ? (
+      {posts.length === 0 && status === "hidden" ? (
+        <div data-ca="empty">
+          <h2>{labels.hiddenEmptyTitle}</h2>
+          <p>{labels.hiddenEmptyBody}</p>
+        </div>
+      ) : posts.length === 0 ? (
         <div data-ca="empty">
           <h2>{labels.filterEmptyTitle.replace("{status}", label(status))}</h2>
           <p>
@@ -250,6 +414,8 @@ export function Board({ sort, status, navigate, announce }: BoardProps) {
               data-post-id={post.id}
               data-status={post.status}
               data-fresh={post.id === fresh || undefined}
+              data-hidden={post.hidden || undefined}
+              data-changed={post.id === changed || undefined}
             >
               <article className="ca-row" data-vote="trail">
                 <div className="ca-row-body">
@@ -261,8 +427,20 @@ export function Board({ sort, status, navigate, announce }: BoardProps) {
                   {post.excerpt ? <p data-ca="post-excerpt">{post.excerpt}</p> : null}
                   <div data-ca="post-meta">
                     <StatusBadge status={post.status} />
+                    {post.hidden ? <HiddenBadge /> : null}
                     <span>{post.author.displayName}</span>
                     <time dateTime={post.createdAt}>{formatDate(post.createdAt)}</time>
+                    {admin ? (
+                      <span data-ca="row-admin">
+                        <PostMenu
+                          post={post}
+                          onStatus={(next) => void changeStatus(post, next)}
+                          onEdit={() => void edit(post)}
+                          onHidden={(hidden) => void setHidden(post, hidden)}
+                          openPost={{ href: `/posts/${post.id}`, navigate }}
+                        />
+                      </span>
+                    ) : null}
                   </div>
                 </div>
                 <VoteButton post={post} />
@@ -288,8 +466,19 @@ function StatusMenu(props: {
   value: Filter;
   counts: PostPage["counts"];
   label: (filter: Filter) => string;
+  /** Admins also get Hidden, after the statuses. */
+  withHidden: boolean;
   onChange: (filter: Filter) => void;
 }) {
+  const option = (filter: Filter) => (
+    <Select.Item key={filter} value={filter} data-ca="status-menu-option">
+      <Select.ItemText>{props.label(filter)}</Select.ItemText>
+      <span className="ca-count">{filter === "hidden" ? (props.counts.hidden ?? 0) : props.counts[filter]}</span>
+      <span>
+        <Select.ItemIndicator render={<Check />} />
+      </span>
+    </Select.Item>
+  );
   const { labels } = useConfig();
   return (
     <div data-ca="status-menu">
@@ -303,22 +492,22 @@ function StatusMenu(props: {
         <Select.Label className="ca-visually-hidden">{labels.statusFilter}</Select.Label>
         <Select.Trigger data-ca="status-menu-button">
           <span>{props.label(props.value)}</span>
-          <span className="ca-count">{props.counts[props.value]}</span>
+          <span className="ca-count">
+            {props.value === "hidden" ? (props.counts.hidden ?? 0) : props.counts[props.value]}
+          </span>
           <Select.Icon render={<ChevronDown />} />
         </Select.Trigger>
         <Select.Portal>
           <Select.Positioner className="ca-menu-positioner" alignItemWithTrigger={false} sideOffset={4} align="start">
             <Select.Popup data-ca="status-menu-list">
               <Select.List>
-                {FILTERS.map((filter) => (
-                  <Select.Item key={filter} value={filter} data-ca="status-menu-option">
-                    <Select.ItemText>{props.label(filter)}</Select.ItemText>
-                    <span className="ca-count">{props.counts[filter]}</span>
-                    <span>
-                      <Select.ItemIndicator render={<Check />} />
-                    </span>
-                  </Select.Item>
-                ))}
+                {STATUS_FILTERS.map(option)}
+                {props.withHidden ? (
+                  <>
+                    <Select.Separator className="ca-menu-separator" />
+                    {option("hidden")}
+                  </>
+                ) : null}
               </Select.List>
             </Select.Popup>
           </Select.Positioner>
@@ -326,4 +515,26 @@ function StatusMenu(props: {
       </Select.Root>
     </div>
   );
+}
+
+/** Fades a row out before it leaves the list (transform and opacity only). */
+async function fadeOut(item: HTMLElement) {
+  if (typeof item.animate !== "function" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const style = getComputedStyle(item);
+  const duration = durationMs(style.getPropertyValue("--ca-motion-duration-feedback"));
+  if (duration <= 0) return;
+  const easing = style.getPropertyValue("--ca-motion-ease").trim() || "ease-out";
+  await item
+    .animate(
+      [
+        { opacity: 1, transform: "none" },
+        { opacity: 0, transform: "scale(0.98)" },
+      ],
+      {
+        duration,
+        easing,
+        fill: "forwards",
+      },
+    )
+    .finished.catch(() => undefined);
 }

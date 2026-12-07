@@ -12,6 +12,7 @@ const T0 = Date.UTC(2026, 10, 1);
 
 async function seed() {
   await env.DB.batch([
+    env.DB.prepare("DELETE FROM moderation_events"),
     env.DB.prepare("DELETE FROM votes"),
     env.DB.prepare("DELETE FROM posts"),
     env.DB.prepare("DELETE FROM users"),

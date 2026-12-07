@@ -11,6 +11,8 @@ interface VotePost {
   title: string;
   voteCount: number;
   voted?: boolean;
+  /** Hidden posts (seen only by admins) keep their count but can't be voted on. */
+  hidden?: boolean;
 }
 
 /** A number that rolls up or down when it changes; instant under reduced motion. */
@@ -85,7 +87,8 @@ export function VoteButton({
   const setState = (next: { voted: boolean; count: number }) => setLocal({ source, ...next });
   const [busy, setBusy] = useState(false);
 
-  if (!auth.available) return <VoteCount count={post.voteCount} size={size === "pill" ? "inline" : "box"} />;
+  if (!auth.available || post.hidden)
+    return <VoteCount count={post.voteCount} size={size === "pill" ? "inline" : "box"} />;
   const voted = auth.viewer !== null && state.voted;
 
   const toggle = async () => {

@@ -258,6 +258,21 @@
     /* Width of a sheet on wide screens; phones use the full width. */
     --ca-dialog-width: 560px;
 
+    /* Moderation: seen only by admins */
+
+    /* Fill of admin-only notices, such as the one on a hidden post's page. */
+    --ca-admin-surface: var(--ca-color-surface-muted);
+    /* Title and excerpt colour of a hidden post in an admin's list. */
+    --ca-hidden-text: var(--ca-color-text-muted);
+    /* Text and icon of the Hidden badge. */
+    --ca-hidden-badge-text: var(--ca-color-text-muted);
+    /* Fill of the Hidden badge. */
+    --ca-hidden-badge-surface: transparent;
+    /* Dashed edge of the Hidden badge and the hidden-post notice. */
+    --ca-hidden-badge-border: var(--ca-color-border-strong);
+    /* Brief wash on a post an admin just changed. */
+    --ca-changed-surface: var(--ca-color-accent-soft);
+
     /* Shadows */
 
     /* Soft shadow under the post list. */

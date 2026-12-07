@@ -86,10 +86,12 @@ export default defineConfig({
     jwksUrl: "https://lantern.example/.well-known/jwks.json",
     issuer: "https://lantern.example",
     signInUrl: "https://lantern.example/feedback/sign-in?return_to={returnTo}",
-    adminUserIds: ["user_123"],
+    adminUserIds: ["user_123"], // who may moderate: host user IDs (the token's sub)
   },
 });
 ```
+
+`host.adminUserIds` lists the people who may moderate the board: their host user IDs, the same `sub` the host puts in its sign-in tokens. Signed in, they get a More (⋯) menu on each post to set its status, edit its title and details, and hide or unhide it, plus a Hidden filter. There are no separate admin accounts; see [Moderation](#moderation).
 
 Write `theme.css` by hand ([docs/theming.md](docs/theming.md)), or generate it from your design tokens:
 
@@ -241,7 +243,7 @@ export default defineConfig({
     issuer: "https://example.com", // recommended
     algorithms: ["RS256", "ES256"], // the default; public-key algorithms only
     signInUrl: "https://example.com/sign-in?next={returnTo}",
-    adminUserIds: ["user_123"], // host user IDs that may use admin actions (#3)
+    adminUserIds: ["user_123"], // host user IDs that may moderate the board
   },
 });
 ```
@@ -281,6 +283,16 @@ The session cookie is `__Host-cherami_session`: HttpOnly, Secure, SameSite=Lax, 
 Limits: titles 1 to 120 characters, details up to 5,000. Each user can post 5 times in 10 minutes and 20 times a day, and change votes 60 times a minute; each address can exchange 20 tokens a minute. A refused request gets 429 with `Retry-After` and doesn't count against the longer windows. Expired counters, sessions and token IDs are pruned after every write.
 
 API: `GET`, `POST` and `DELETE /api/session`; `POST /api/posts` (a new post goes live at once with its author's vote); `PUT` and `DELETE /api/posts/:id/vote` (idempotent). Lists and the post page include `voted` for a signed-in viewer.
+
+## Moderation
+
+Admins are signed-in users whose host user ID the auth adapter's `isAdmin` accepts; the built-in adapter checks `host.adminUserIds`. There are no separate admin accounts. Every admin route asks `can(viewer, "admin")` on the server: a visitor gets 401 and a signed-in non-admin 403.
+
+- `PATCH /api/posts/:id` with any of `status` (one of the five), `hidden` (true or false), `title` and `details` (the posting limits) changes the post and records each real change with who made it and when, in one transaction. It answers the admin view of the post.
+- `GET /api/posts?hidden=true` lists hidden posts, with the usual sort and cursor.
+- For admins, lists also carry `hidden` and the latest status and visibility change on each post, and `counts.hidden`; the post page also returns hidden posts, with their full history.
+
+A hidden post drops out of every public list, status filter, count and Top order, its page is a 404 and it can't be voted on. Its votes are kept, so unhiding brings it back with the same count.
 
 ## Adapters
 
@@ -345,5 +357,6 @@ The D1 schema (`packages/cherami/src/worker/d1/migrations/`):
 - `sessions`: the SHA-256 of each session cookie, its user and expiry.
 - `handoff_tokens`: each accepted token's `jti`, kept until the token would have expired.
 - `rate_limits`: fixed-window counters per user (or hashed address) and window.
+- `moderation_events`: each admin change to a post (new status, hidden, unhidden or edited), its admin and time. The old text isn't kept.
 
-Hidden posts never appear: every public query filters them out, and a hidden post's page is a 404.
+Hidden posts never appear publicly: every public query filters them out, and a hidden post's page is a 404.

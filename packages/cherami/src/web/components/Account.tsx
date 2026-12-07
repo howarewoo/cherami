@@ -46,6 +46,7 @@ export function Account() {
               <p>
                 {fill(labels.signedInWith, { app: auth.appName })}
                 <b>{name}</b>
+                {auth.viewer.admin ? <span className="ca-role">{labels.adminRole}</span> : null}
               </p>
               <Menu.Item data-ca="sign-out" onClick={() => void auth.signOut()}>
                 {labels.signOut}

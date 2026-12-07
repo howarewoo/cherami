@@ -12,7 +12,7 @@ const call = (app: ReturnType<typeof createApp>, method: string, path: string, i
 
 beforeEach(async () => {
   await env.DB.batch(
-    ["votes", "posts", "sessions", "handoff_tokens", "rate_limits", "users"].map((t) =>
+    ["moderation_events", "votes", "posts", "sessions", "handoff_tokens", "rate_limits", "users"].map((t) =>
       env.DB.prepare(`DELETE FROM ${t}`),
     ),
   );

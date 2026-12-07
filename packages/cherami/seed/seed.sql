@@ -1,5 +1,7 @@
--- Local development seed: a dozen posts across every status, one hidden post, and votes from
--- synthetic voters so Top sorting has something to sort. Safe to re-run: it clears the tables first.
+-- Local development seed: a dozen posts across every status, one hidden post, votes from
+-- synthetic voters so Top sorting has something to sort, and the admin's change record.
+-- Safe to re-run: it clears the tables first.
+DELETE FROM moderation_events;
 DELETE FROM votes;
 DELETE FROM posts;
 DELETE FROM users;
@@ -16,7 +18,9 @@ INSERT INTO users (id, host_user_id, display_name) VALUES
   (9, 'seed-ivy', 'Ivy C.'),
   (10, 'seed-rob', 'Rob M.'),
   (11, 'seed-nora', 'Nora B.'),
-  (12, 'seed-spam', 'Spam account');
+  (12, 'seed-spam', 'Spam account'),
+  -- The example config's admin (examples/demo-host: host.adminUserIds), as pnpm dev:host signs in.
+  (13, 'lantern-admin', 'Ada Admin');
 
 -- 220 synthetic voters, ids 101 to 320.
 WITH RECURSIVE n(i) AS (SELECT 101 UNION ALL SELECT i + 1 FROM n WHERE i < 320)
@@ -81,3 +85,14 @@ WITH targets(post_id, n) AS (
 voters(i) AS (SELECT id FROM users WHERE id BETWEEN 101 AND 320)
 INSERT INTO votes (post_id, user_id)
 SELECT t.post_id, v.i FROM targets t JOIN voters v ON v.i < 101 + t.n;
+
+-- Who set each status and hid the spam, as the admin's More menu shows it.
+INSERT INTO moderation_events (post_id, actor_id, kind, status, created_at) VALUES
+  (2, 13, 'status', 'in_progress', 1788393600000),
+  (1, 13, 'status', 'planned', 1791590400000),
+  (5, 13, 'status', 'planned', 1791590400000),
+  (3, 13, 'status', 'done', 1793232000000),
+  (6, 13, 'status', 'done', 1783036800000),
+  (9, 13, 'status', 'in_progress', 1794700800000),
+  (10, 13, 'status', 'declined', 1784505600000),
+  (12, 13, 'hidden', NULL, 1796432400000);

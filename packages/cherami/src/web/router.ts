@@ -1,8 +1,11 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { SORTS, STATUSES, type Sort, type Status } from "../config/types";
 
+/** A board filter: every status, one status, or (admins only) the hidden posts. */
+export type Filter = Status | "all" | "hidden";
+
 export type Route =
-  | { page: "board"; sort: Sort; status: Status | "all" }
+  | { page: "board"; sort: Sort; status: Filter }
   | { page: "post"; id: number }
   | { page: "not-found" };
 
@@ -16,11 +19,12 @@ export function parseRoute(location: { pathname: string; search: string }): Rout
   return {
     page: "board",
     sort: (SORTS as readonly (string | null)[]).includes(sort) ? (sort as Sort) : "top",
-    status: (STATUSES as readonly (string | null)[]).includes(status) ? (status as Status) : "all",
+    status:
+      status === "hidden" || (STATUSES as readonly (string | null)[]).includes(status) ? (status as Filter) : "all",
   };
 }
 
-export function boardHref(sort: Sort, status: Status | "all") {
+export function boardHref(sort: Sort, status: Filter) {
   const params = new URLSearchParams();
   if (sort !== "top") params.set("sort", sort);
   if (status !== "all") params.set("status", status);

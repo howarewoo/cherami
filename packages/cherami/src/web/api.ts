@@ -1,7 +1,7 @@
 import type { Sort, Status } from "../config/types";
-import type { PostDetail, PostPage } from "../worker/posts";
+import type { ModerationChange, PostDetail, PostPage } from "../worker/posts";
 
-export type { PostDetail, PostPage, PostSummary } from "../worker/posts";
+export type { ModerationChange, ModerationEvent, PostDetail, PostPage, PostSummary } from "../worker/posts";
 
 export class NotFoundError extends Error {}
 
@@ -12,11 +12,15 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   return (await response.json()) as T;
 }
 
+/** The board's list. `hidden` (admins only) lists hidden posts, the Hidden filter. */
 export function fetchPosts(
-  query: { sort: Sort; status: Status | "all"; cursor?: string | null },
+  query: { sort: Sort; status: Status | "all" | "hidden"; cursor?: string | null },
   signal?: AbortSignal,
 ) {
-  const params = new URLSearchParams({ sort: query.sort, status: query.status });
+  const params =
+    query.status === "hidden"
+      ? new URLSearchParams({ sort: query.sort, hidden: "true" })
+      : new URLSearchParams({ sort: query.sort, status: query.status });
   if (query.cursor) params.set("cursor", query.cursor);
   return getJson<PostPage>(`/api/posts?${params}`, signal);
 }
@@ -60,3 +64,6 @@ export const createPost = async (input: { title: string; details: string }) =>
   (await send<{ post: PostDetail }>("POST", "/api/posts", input)).post;
 export const vote = (id: number, voted: boolean) =>
   send<{ voted: boolean; voteCount: number }>(voted ? "PUT" : "DELETE", `/api/posts/${id}/vote`);
+/** An admin's change to a post (status, visibility, title, details). Answers the admin view. */
+export const moderate = async (id: number, change: ModerationChange) =>
+  (await send<{ post: PostDetail }>("PATCH", `/api/posts/${id}`, change)).post;
