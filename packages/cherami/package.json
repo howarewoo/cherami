@@ -1,6 +1,6 @@
 {
   "name": "cherami",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Cher Ami: a self-hosted feedback board on one Cloudflare Worker and D1 database.",
   "license": "MIT",

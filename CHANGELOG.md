@@ -2,7 +2,11 @@
 
 All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://semver.org/); each release is a `vX.Y.Z` tag that hosts install with `pnpm add github:howarewoo/cherami#vX.Y.Z`. To release, rename `Unreleased` to the version and date (`## [0.1.0] - 2027-01-15`), merge that to main, and run `pnpm release` (see the README).
 
-## [Unreleased]
+## [0.2.0] - 2026-12-07
+
+Boards now serve a read-only MCP server at `/mcp`, so agents can read posts, statuses and votes.
+
+To upgrade, install `github:howarewoo/cherami#v0.2.0` in the board and in your app's server if it uses `cherami/host`, then deploy. There are no new migrations and no config or Wrangler changes: `/mcp` is on as soon as you deploy, so set `mcp: false` first if you don't want it. A custom database adapter needs to support `query` (below).
 
 ### Added
 
@@ -10,10 +14,12 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
 - `mcp` in `cherami.config.ts`: `false` turns `/mcp` off (it answers 404). On by default.
 - `query` in the database adapter's `listPosts`: a case-insensitive word search over titles and details, at most 200 characters. The contract suite in `cherami/testing` checks it, so a custom database adapter needs to support it.
 
-### Changed
+### Contributors
 
-- The repository layout: the landing page and docs moved from `apps/site` to `apps/landing` (package `cherami-landing`), and the board's dev server, local D1 database, seed and preview moved from `packages/cherami` to `apps/app` (package `cherami-app`). `packages/cherami` is now the library only. Releases and what hosts install are unchanged.
-- One root `pnpm dev` (Turborepo) starts the board on http://localhost:5173, the stand-in host on http://localhost:5174 and the landing page and docs on http://localhost:4321, with labelled output, and Ctrl-C stops all three. It creates and seeds the local database the first time, and after that only applies pending migrations. `pnpm dev:host` is gone; the stand-in host runs with `pnpm dev`, or alone with `pnpm --filter cherami-demo-host dev`. The local database now lives in `apps/app/.wrangler/`; to keep existing local data, move `packages/cherami/.wrangler/` there before the first run.
+These change only how the repository is developed. What hosts install is unchanged.
+
+- The landing page and docs moved from `apps/site` to `apps/landing` (`cherami-landing`), and the board's dev server, local D1 database, seed and preview moved from `packages/cherami` to `apps/app` (`cherami-app`). `packages/cherami` is now the library only.
+- One root `pnpm dev` (Turborepo) starts the board (http://localhost:5173), the stand-in host (http://localhost:5174) and the landing page and docs (http://localhost:4321), and creates and seeds the local database on the first run. `pnpm dev:host` is gone. The local database is now in `apps/app/.wrangler/`; move `packages/cherami/.wrangler/` there to keep existing local data.
 
 ## [0.1.0] - 2026-12-07
 
