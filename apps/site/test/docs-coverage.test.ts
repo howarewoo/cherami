@@ -109,7 +109,9 @@ describe("docs coverage", () => {
     const guide = doc("guides/auth-adapter.mdx");
     const missing = ["aud", ...claims].filter((claim) => !guide.includes(`\`${claim}\``));
     assert.deepEqual(missing, [], "claims the auth adapter guide doesn't name");
-    assert.match(plain(guide), /audience is exactly this board's origin/);
+    // The rule must be in the prose, not only in a code sample's comment.
+    const prose = plain(guide.replace(/^```[^\n]*\n[\s\S]*?^```$/gm, ""));
+    assert.match(prose, /throw InvalidHandoff unless the audience is exactly this board's origin/);
   });
 
   it("writes install lines that the build sets to the package version", () => {
