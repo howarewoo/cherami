@@ -42,7 +42,7 @@ Type changes, for code beyond the config:
 - Breaking for code that reads the resolved labels: `Labels.hiddenNoticeBody` is `{ one, other }`, not a string. The config's `labels.hiddenNoticeBody` widened to a string or `{ one?, other? }`, so a string override keeps compiling and working.
 - Breaking for code that extends `MintOptions` as an interface: it's now a type taking exactly one of `secret` or `key`, so use an intersection (`&`). `handoffRedirect` takes the new `HandoffRedirectOptions`, whose `user` can be `null`. `checkReturnTo`'s second argument is the board's `url` (for a board at the root of its host, its origin, as before).
 - Breaking for code that extends `JwtAuthOptions` as an interface: it's now a type taking exactly one of `url` or `origin`, with an optional `secret`. `jwtAuth({ origin, host, keys })` compiles and works as before.
-- Breaking for an exhaustive `switch` over `ModerationChange.kind`: it can be `"image_removed"`.
+- Breaking for an exhaustive `switch` over `ModerationEvent.kind` (a post history entry): it can be `"image_removed"`.
 - Breaking only for code that builds these objects whole, such as a test fixture: `Labels` has new required labels (the launch banner's and the images'), `BoardConfig` has `url`, and `PublicConfig` has `basePath` and `images`.
 - New and optional, so existing code compiles: `Database.images` (`ImageRecords`), `AuthAdapter.verifyLaunch`, `Adapters.storage`, `BoardInputs.secret` and `storage`, `Env.CHERAMI_SECRET` and `IMAGES`, `secret` in `serve`'s and `createFunction`'s options, `PostInput.images`, `PostSummary.imageCount`, `PostDetail.images` and `PublicConfig.signIn.auto`.
 
