@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
-import { readFile, stat } from "node:fs/promises";
-import { extname, join, resolve, sep } from "node:path";
+import { readdirSync } from "node:fs";
+import { readFile } from "node:fs/promises";
+import { extname, join, posix, relative, resolve, sep } from "node:path";
 import type { Assets } from "../worker/board";
 
 // The content types Workers static assets send for the files a board serves. Text types carry a
@@ -43,32 +44,37 @@ interface File {
  * assets serve them for a board: the same content types and cache headers, an ETag, 304s, a
  * redirect from `/index.html` (or `x.html`) to the clean path, and the app's index.html for any
  * other path (`not_found_handling: "single-page-application"`). The build output never changes
- * while the server runs, so each file is read once and kept.
+ * while the server runs, so the folder is listed once, here, and only those files are ever
+ * served or kept in memory: one entry per file, whatever spelling a request uses.
  */
 export function nodeAssets(directory: string): Assets {
   const root = resolve(directory);
-  const files = new Map<string, Promise<File | null>>();
-
-  const load = (path: string) => {
-    let file = files.get(path);
-    if (!file) {
-      file = (async () => {
-        const full = join(root, path);
-        if (full !== root && !full.startsWith(root + sep)) return null;
-        if (!(await stat(full).catch(() => null))?.isFile()) return null;
-        const body = new Uint8Array(await readFile(full)) as Uint8Array<ArrayBuffer>;
+  let listing: string[];
+  try {
+    listing = readdirSync(root, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) => relative(root, join(entry.parentPath, entry.name)));
+  } catch (error) {
+    throw new Error(`cherami: can't read the board's files in ${directory}; run cherami build first`, {
+      cause: error,
+    });
+  }
+  // URL path (/brand/logo.svg) -> the file's contents, read on first use.
+  const files = new Map<string, () => Promise<File>>();
+  for (const file of listing) {
+    let read: Promise<File> | undefined;
+    const full = join(root, file);
+    files.set(`/${file.split(sep).join("/")}`, () => {
+      read ??= readFile(full).then((buffer) => {
+        const body = new Uint8Array(buffer) as Uint8Array<ArrayBuffer>;
         const etag = `"${createHash("sha256").update(body).digest("hex").slice(0, 32)}"`;
         return { body, etag, type: TYPES[extname(full).toLowerCase()] };
-      })();
-      files.set(path, file);
-      // Only files are kept: a request for a missing path mustn't grow the map.
-      void file.then(
-        (found) => found ?? files.delete(path),
-        () => files.delete(path),
-      );
-    }
-    return file;
-  };
+      });
+      return read;
+    });
+  }
+  // Only files from the listing: any other path is no file at all, and never grows the map.
+  const load = async (path: string) => files.get(path)?.() ?? null;
 
   return {
     async fetch(request) {
@@ -76,17 +82,25 @@ export function nodeAssets(directory: string): Assets {
         return new Response(null, { status: 405, headers: { allow: "GET, HEAD" } });
       }
       const url = new URL(request.url);
-      let path: string;
+      let decoded: string;
       try {
-        path = decodeURIComponent(url.pathname);
+        decoded = decodeURIComponent(url.pathname);
       } catch {
-        path = url.pathname;
+        decoded = url.pathname;
       }
-      // Clean URLs: /index.html and /index are /, and /page.html is /page.
+      const path = posix.normalize(decoded);
+      // Clean URLs: /index.html and /index are /, and /page.html is /page. Another spelling of a
+      // path (repeated slashes, %2f) redirects to the plain one too, in the same redirect, as on Workers.
       const html = path.endsWith(".html") ? path : path.endsWith("/index") ? `${path}.html` : null;
-      if (html && (await load(html))) {
-        const clean = html.endsWith("/index.html") ? html.slice(0, -"index.html".length) : html.slice(0, -5);
-        return new Response(null, { status: 307, headers: { location: clean + url.search } });
+      const clean =
+        html && files.has(html)
+          ? html.endsWith("/index.html")
+            ? html.slice(0, -"index.html".length)
+            : html.slice(0, -".html".length)
+          : path;
+      const canonical = clean.split("/").map(encodeURIComponent).join("/");
+      if (canonical !== url.pathname) {
+        return new Response(null, { status: 307, headers: { location: canonical + url.search } });
       }
       const file =
         (path.endsWith("/") ? await load(`${path}index.html`) : ((await load(path)) ?? (await load(`${path}.html`)))) ??

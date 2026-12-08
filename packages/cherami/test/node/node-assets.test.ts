@@ -31,6 +31,12 @@ const PATHS = [
   "/assets/",
   "/brand",
   "/index",
+  "/brand//theme.css",
+  "/brand%2ftheme.css",
+  "/brand/./theme.css",
+  "//index.html",
+  "/posts//12",
+  "/nope%2fthing",
   ...Object.keys(FILES).map((file) => `/${file}`),
 ];
 
@@ -68,7 +74,10 @@ const seen = (response: { status: number; headers: Headers }, body: string) => (
 });
 
 describe("cherami/node static files", () => {
-  const assets = nodeAssets(dir);
+  let assets: ReturnType<typeof nodeAssets>;
+  beforeAll(() => {
+    assets = nodeAssets(dir);
+  });
 
   it.each(PATHS)("serves %s as Workers static assets do", async (path) => {
     const workers = await mf.dispatchFetch(`http://localhost${path}`, { redirect: "manual" });

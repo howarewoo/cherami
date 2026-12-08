@@ -42,7 +42,7 @@ type BoardHandler = (
 ) => Promise<Response>;
 ```
 
-`inputs` can also be a function of the resolved `BoardConfig` that returns them. Leave `auth` out to keep the built-in signed-token sign-in, or pass `null` for a read-only board. `assets` serves what `cherami build` wrote; `nodeAssets(directory)` from `cherami/node` does that from a folder, the way Workers static assets do.
+`inputs` can also be a function of the resolved `BoardConfig` that returns them. Leave `auth` out to keep the built-in signed-token sign-in, or pass `null` for a read-only board. `assets` serves what `cherami build` wrote; `nodeAssets(directory)` from `cherami/node` does that from a folder, the way Workers static assets do. It lists the folder once, when it's called, and serves only the files it found, so run `cherami build` first.
 
 With each request the platform can pass `waitUntil`, which keeps the clean-up after a write going once the response has gone, and `clientIp`, the address the per-address rate limits on sign-in and `/mcp` count. Without `waitUntil` the clean-up still runs, unawaited; a failure is logged as `cherami: pruning expired rows failed` and never reaches the response.
 
