@@ -1,9 +1,9 @@
 ---
 title: Adapter interfaces
-description: The database and auth adapter interfaces, the platform entries that take them (Workers, Node and Vercel), the built-in D1, libSQL, Postgres and signed-token adapters, and the errors they throw.
+description: The database, auth and file storage adapter interfaces, the platform entries that take them (Workers, Node and Vercel), the built-in D1, libSQL, Postgres, signed-token and R2 adapters, and the errors they throw.
 ---
 
-The board keeps its storage and its sign-in behind two interfaces, so a project can replace either. It ships three database adapters, D1 for a Worker and libSQL or Postgres for a Node server or Vercel, and one for sign-in, the signed-token handoff. Everything here is exported from `cherami`; the contract suite is in `cherami/testing`, the Node server in `cherami/node`, and the Vercel Function in `cherami/vercel`.
+The board keeps its data, its sign-in and its uploaded files behind three interfaces, so a project can replace any of them. It ships three database adapters, D1 for a Worker and libSQL or Postgres for a Node server or Vercel, one for sign-in, the signed-token handoff, and one for files, an R2 bucket. Everything here is exported from `cherami`; the contract suites are in `cherami/testing`, the Node server in `cherami/node`, and the Vercel Function in `cherami/vercel`.
 
 ## createWorker adapters
 
@@ -13,6 +13,7 @@ The board keeps its storage and its sign-in behind two interfaces, so a project 
 interface Adapters {
   database?: (env: Env, config: BoardConfig) => Database;
   auth?: (env: Env, config: BoardConfig) => AuthAdapter | null;
+  storage?: (env: Env, config: BoardConfig) => FileStorage | null;
 }
 ```
 
@@ -22,8 +23,9 @@ Each is a factory, called with the Worker's bindings and the resolved config. Le
 | ---------- | -------------------------------------------------------------------------------------------------------- |
 | `database` | `d1Database(env.DB)`                                                                                     |
 | `auth`     | `jwtAuth({ origin, host })` when the config has `host` and `origin`; otherwise `null`, a read-only board |
+| `storage`  | `r2Storage(env.IMAGES)` when the Worker has an `IMAGES` binding; otherwise `null`, no file storage       |
 
-`Env` declares the two bindings the built-in adapters use, `DB` (a `D1Database`) and `ASSETS` (the Worker's static assets). The Worker receives all your bindings, so a factory can read others.
+`Env` declares the bindings the built-in adapters use: `DB` (a `D1Database`), `ASSETS` (the Worker's static assets) and, optionally, `IMAGES` (an `R2Bucket` for [image uploads](/docs/guides/images/)). The Worker receives all your bindings, so a factory can read others.
 
 ## createHandler inputs
 
@@ -34,6 +36,7 @@ interface BoardInputs {
   database: Database;
   auth?: AuthAdapter | null;
   assets: Assets; // { fetch(request: Request): Promise<Response> }
+  storage?: FileStorage | null;
 }
 
 type BoardHandler = (
@@ -42,7 +45,7 @@ type BoardHandler = (
 ) => Promise<Response>;
 ```
 
-`inputs` can also be a function of the resolved `BoardConfig` that returns them. Leave `auth` out to keep the built-in signed-token sign-in, or pass `null` for a read-only board. `assets` serves what `cherami build` wrote; `nodeAssets(directory)` from `cherami/node` does that from a folder, the way Workers static assets do. It lists the folder once, when it's called, and serves only the files it found, so run `cherami build` first.
+`inputs` can also be a function of the resolved `BoardConfig` that returns them. `storage` keeps uploaded images; a board with `images` on needs it, and `createHandler` throws as it's called when fixed inputs have none. Leave `auth` out to keep the built-in signed-token sign-in, or pass `null` for a read-only board. `assets` serves what `cherami build` wrote; `nodeAssets(directory)` from `cherami/node` does that from a folder, the way Workers static assets do. It lists the folder once, when it's called, and serves only the files it found, so run `cherami build` first.
 
 With each request the platform can pass `waitUntil`, which keeps the clean-up after a write going once the response has gone, and `clientIp`, the address the per-address rate limits on sign-in and `/mcp` count. Without `waitUntil` the clean-up still runs, unawaited; a failure is logged as `cherami: pruning expired rows failed` and never reaches the response.
 
@@ -75,21 +78,22 @@ With each request the platform can pass `waitUntil`, which keeps the clean-up af
 
 All of a board's storage. Routes and the web app never talk to a database directly. Times are Unix epoch milliseconds.
 
-| Method                                      | Returns                                 | Does                                                                                                                                                                                                                                                                       |
-| ------------------------------------------- | --------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `listPosts(query)`                          | `Promise<PostPage>`                     | One page of posts, with counts per status. Visible posts only, unless `query.hidden` asks for hidden ones. Throws `InvalidCursor` for a cursor this adapter didn't issue.                                                                                                  |
-| `getPost(id, viewerId, options?)`           | `Promise<PostDetail \| null>`           | A visible post, or null when it doesn't exist or is hidden. With `{ includeHidden: true }` (the admin view), hidden posts are returned too, with `hidden`, `moderation` and `history`.                                                                                     |
-| `moderatePost(id, actorId, change, now)`    | `Promise<PostDetail \| null>`           | Applies an admin's `ModerationChange` (any of `status`, `hidden`, `title`, `details`) in one transaction, and records one event per field that really changed, with the actor and time. Votes are kept. Returns the admin view of the post, or null when it doesn't exist. |
-| `upsertUser(user, now)`                     | `Promise<number>`                       | Creates the user from `{ hostUserId, displayName }`, or refreshes their display name. Returns the board's own user ID.                                                                                                                                                     |
-| `createPost(authorId, input, now)`          | `Promise<PostDetail>`                   | A new post from `{ title, details }`, live at once, with its author's vote. Both are written or neither is.                                                                                                                                                                |
-| `setVote(postId, userId, voted, now)`       | `Promise<{ voted, voteCount } \| null>` | Sets one user's vote on a visible post; repeating it changes nothing. Null for a hidden or missing post.                                                                                                                                                                   |
-| `useHandoff(tokenId, expiresAt)`            | `Promise<boolean>`                      | Remembers a sign-in token's ID until it expires. False when it was already used.                                                                                                                                                                                           |
-| `createSession(session, now)`               | `Promise<void>`                         | Stores a session: `{ idHash, userId, expiresAt }`.                                                                                                                                                                                                                         |
-| `findSession(idHash, now)`                  | `Promise<SessionRecord \| null>`        | A live session and its user, by the hash of the cookie value.                                                                                                                                                                                                              |
-| `extendSession(idHash, expiresAt)`          | `Promise<void>`                         | Moves a session's expiry.                                                                                                                                                                                                                                                  |
-| `deleteSession(idHash)`                     | `Promise<void>`                         | Ends a session.                                                                                                                                                                                                                                                            |
-| `countRequest(key, windowStart, expiresAt)` | `Promise<number>`                       | Adds one to a fixed-window rate-limit counter and returns the new count.                                                                                                                                                                                                   |
-| `pruneExpired(now)`                         | `Promise<void>`                         | Deletes expired token IDs, sessions and counters, a bounded number at a time. Runs after every write.                                                                                                                                                                      |
+| Method                                      | Returns                                 | Does                                                                                                                                                                                                                                                                                                                                 |
+| ------------------------------------------- | --------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `listPosts(query)`                          | `Promise<PostPage>`                     | One page of posts, with counts per status. Visible posts only, unless `query.hidden` asks for hidden ones. Throws `InvalidCursor` for a cursor this adapter didn't issue.                                                                                                                                                            |
+| `getPost(id, viewerId, options?)`           | `Promise<PostDetail \| null>`           | A visible post, or null when it doesn't exist or is hidden. With `{ includeHidden: true }` (the admin view), hidden posts are returned too, with `hidden`, `moderation` and `history`.                                                                                                                                               |
+| `moderatePost(id, actorId, change, now)`    | `Promise<PostDetail \| null>`           | Applies an admin's `ModerationChange` (any of `status`, `hidden`, `title`, `details`) in one transaction, and records one event per field that really changed, with the actor and time. Votes are kept. Returns the admin view of the post, or null when it doesn't exist.                                                           |
+| `upsertUser(user, now)`                     | `Promise<number>`                       | Creates the user from `{ hostUserId, displayName }`, or refreshes their display name. Returns the board's own user ID.                                                                                                                                                                                                               |
+| `createPost(authorId, input, now)`          | `Promise<PostDetail>`                   | A new post from `{ title, details, images? }`, live at once, with its author's vote. Both are written or neither is. `images` are up to 4 image IDs to attach in that order, all or none: each the author's own upload, unattached, under an hour old and not being deleted; otherwise it throws `InvalidImages` and writes nothing. |
+| `setVote(postId, userId, voted, now)`       | `Promise<{ voted, voteCount } \| null>` | Sets one user's vote on a visible post; repeating it changes nothing. Null for a hidden or missing post.                                                                                                                                                                                                                             |
+| `useHandoff(tokenId, expiresAt)`            | `Promise<boolean>`                      | Remembers a sign-in token's ID until it expires. False when it was already used.                                                                                                                                                                                                                                                     |
+| `createSession(session, now)`               | `Promise<void>`                         | Stores a session: `{ idHash, userId, expiresAt }`.                                                                                                                                                                                                                                                                                   |
+| `findSession(idHash, now)`                  | `Promise<SessionRecord \| null>`        | A live session and its user, by the hash of the cookie value.                                                                                                                                                                                                                                                                        |
+| `extendSession(idHash, expiresAt)`          | `Promise<void>`                         | Moves a session's expiry.                                                                                                                                                                                                                                                                                                            |
+| `deleteSession(idHash)`                     | `Promise<void>`                         | Ends a session.                                                                                                                                                                                                                                                                                                                      |
+| `countRequest(key, windowStart, expiresAt)` | `Promise<number>`                       | Adds one to a fixed-window rate-limit counter and returns the new count.                                                                                                                                                                                                                                                             |
+| `pruneExpired(now)`                         | `Promise<void>`                         | Deletes expired token IDs, sessions and counters, a bounded number at a time. Runs after every write.                                                                                                                                                                                                                                |
+| `images`                                    | `ImageRecords`, optional                | Uploaded images' records, for boards with `images` on. An adapter without it works on every other board. See [ImageRecords](#imagerecords).                                                                                                                                                                                          |
 
 `PostQuery`, the argument to `listPosts`:
 
@@ -105,11 +109,36 @@ All of a board's storage. Routes and the web app never talk to a database direct
 | `now`        | `number`                         | The current time, in milliseconds. Trending's first page counts back 7 days from it.                                                                                                                                                                                                                                                                                                                                                                                    |
 | `query`      | `string \| null`, optional       | Words to search for. A post matches when every word appears in its title or details, ignoring case (A to Z). `%`, `_` and `\` are plain characters. Trimmed; empty or absent means no filter. Callers pass at most 200 characters. The counts are never narrowed by it.                                                                                                                                                                                                 |
 
-`SessionRecord` has `userId`, `hostUserId`, `displayName` and `expiresAt`. `PostPage`, `PostSummary`, `PostDetail`, `PostInput`, `ModerationChange` and `ModerationEvent` are exported as types too.
+`SessionRecord` has `userId`, `hostUserId`, `displayName` and `expiresAt`. `PostPage`, `PostSummary`, `PostDetail`, `PostImage`, `PostInput`, `ModerationChange` and `ModerationEvent` are exported as types too.
+
+With `images`, a post that has images carries `imageCount` in `listPosts` and `getPost`, and `images` in `getPost`: each `{ id, url, width, height }`, in order, where `url` is `/api/images/<id>`. Removed images count nowhere, and a post without images has neither field. An image removal is a `ModerationEvent` of kind `image_removed` in the admin view's `history`.
 
 The routes decide who may use the admin options and `moderatePost`; the adapter never checks permissions.
 
 Adapters enforce the same limits as the board: titles of 1 to 120 characters and details up to 5,000, counted in characters, not bytes.
+
+### ImageRecords
+
+The records of a board's uploaded images; the files themselves are in its [file storage](#filestorage). An upload is unattached until `createPost` attaches it. Every method is atomic with the others: an image claimed for deletion can't be attached or restored, and an attached or restored one isn't claimed.
+
+| Method                                   | Returns                        | Does                                                                                                                                                                                                                                          |
+| ---------------------------------------- | ------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `add(image, now)`                        | `Promise<void>`                | Records a new unattached upload: `{ id, uploaderId, type, size, width, height }`.                                                                                                                                                             |
+| `find(id)`                               | `Promise<ImageRecord \| null>` | `{ id, type, size, postId, hidden, removed }`: the post it's on (null while unattached), whether that post is hidden and whether an admin removed it. Null when there's no record.                                                            |
+| `remove(postId, imageId, actorId, now)`  | `Promise<PostDetail \| null>`  | An admin removes an image: it stops being listed and served, and the history gets an `image_removed` event. Returns the admin view of the post, or null when the post has no such image.                                                      |
+| `restore(postId, imageId, actorId, now)` | `Promise<PostDetail \| null>`  | Undoes a removal made less than `IMAGE_UNDO_WINDOW` (20 seconds) ago, unless its file is claimed for deletion, and drops its history event. Returns the admin view as `remove` does, with the admin's own vote. Null when it can't be undone. |
+| `claimFiles(now)`                        | `Promise<string[]>`            | Marks a bounded batch of images whose files should be deleted and returns their IDs: uploads unattached for `IMAGE_UPLOAD_TTL` (an hour), images removed `IMAGE_DELETE_AFTER` (30 seconds) ago, and claims that never finished.               |
+| `forgetFiles(ids, now)`                  | `Promise<void>`                | After the files are deleted: drops the unattached uploads' records, and marks the removed images' files as gone. Their history stays.                                                                                                         |
+
+## FileStorage
+
+Where uploaded images are kept, under the board's own random IDs. The board checks every file before it stores it and decides who may read it; the adapter only keeps bytes.
+
+| Method                            | Returns                       | Does                                                                        |
+| --------------------------------- | ----------------------------- | --------------------------------------------------------------------------- |
+| `put(key, body, { contentType })` | `Promise<void>`               | Stores a file (`Uint8Array`) under a key, replacing any file already there. |
+| `get(key)`                        | `Promise<StoredFile \| null>` | `{ body, size, contentType }`, with `body` a `ReadableStream`, or null.     |
+| `delete(keys)`                    | `Promise<void>`               | Deletes the files under these keys. Keys with no file are ignored.          |
 
 ## AuthAdapter
 
@@ -136,6 +165,7 @@ Turns your app's sign-in handoff into a verified user, and says who's an admin. 
 | `InvalidHandoff`    | `AuthAdapter.verifyHandoff` | 401 `sign_in_again`; the page says "Please sign in again".                                              |
 | `SignInUnavailable` | `AuthAdapter.verifyHandoff` | 503 `sign_in_unavailable`; the page says "Sign-in isn't available right now" and reading keeps working. |
 | `InvalidCursor`     | `Database.listPosts`        | 400 `invalid cursor`.                                                                                   |
+| `InvalidImages`     | `Database.createPost`       | 400 `invalid`, with the field `images`; nothing is posted.                                              |
 
 ## Built-in adapters
 
@@ -144,6 +174,7 @@ Turns your app's sign-in handoff into a verified user, and says who's an admin. 
 | `d1Database(db)`                   | `Database`    | Takes a `D1Database` binding. Its schema ships in `dist/migrations`, applied with `wrangler d1 migrations apply`.                                                                                                                 |
 | `libsqlDatabase(client)`           | `Database`    | Takes a `@libsql/client` client, for a local `file:` database or Turso. It runs the D1 adapter's SQL on the same migrations, applied with [`cherami migrate`](/docs/reference/cli/#cherami-migrate).                              |
 | `postgresDatabase(pool)`           | `Database`    | Takes a `pg` `Pool`, for Neon, Supabase or any Postgres. Its own migrations, the same schema, ship in `dist/migrations-postgres`, applied with [`cherami migrate`](/docs/reference/cli/#cherami-migrate). See below.              |
+| `r2Storage(bucket)`                | `FileStorage` | Takes an `R2Bucket` binding. `createWorker` uses it for the `IMAGES` binding.                                                                                                                                                     |
 | `jwtAuth({ origin, host, keys? })` | `AuthAdapter` | Takes the board's origin and resolved `host` settings. Verifies a signed JWT against `host.jwksUrl`, as described in [How sign-in works](/docs/explanation/sign-in/). `isAdmin` checks `host.adminUserIds`. See below for `keys`. |
 
 ### jwtAuth
@@ -171,6 +202,8 @@ It behaves as the D1 and libSQL adapters do, down to the details: search ignores
 
 ## Contract suite
 
-`databaseContract(name, setup)` from `cherami/testing` defines a Vitest suite that every database adapter must pass, including moderation. `setup` returns a `ContractSubject`, `{ db }`, with the adapter under test on a fresh, empty database, for each test.
+`databaseContract(name, setup)` from `cherami/testing` defines a Vitest suite that every database adapter must pass, including moderation and, for an adapter with `images`, image records. `setup` returns a `ContractSubject`, `{ db }`, with the adapter under test on a fresh, empty database, for each test.
+
+`storageContract(name, setup)` does the same for a file storage adapter. `setup` returns `{ storage }`; the suite uses keys starting with `contract-` and deletes them before each test. The R2 adapter passes it in the Workers runtime.
 
 Vitest is an optional peer dependency: install it to use `cherami/testing`. See [Write a database adapter](/docs/guides/database-adapter/#2-run-the-contract-suite).

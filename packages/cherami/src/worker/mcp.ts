@@ -41,6 +41,16 @@ export function boardMcpServer(board: Board, origin: string): McpServer {
     voteCount: post.voteCount,
     createdAt: post.createdAt,
     url: url(post.id),
+    ...(post.imageCount ? { imageCount: post.imageCount } : {}),
+    ...("images" in post && post.images
+      ? {
+          images: post.images.map((image) => ({
+            url: `${origin}${image.url}`,
+            width: image.width,
+            height: image.height,
+          })),
+        }
+      : {}),
   });
 
   const server = new McpServer(
@@ -101,7 +111,7 @@ export function boardMcpServer(board: Board, origin: string): McpServer {
     "get_post",
     {
       title: "Get a post",
-      description: "One post by its id, with its full details.",
+      description: "One post by its id, with its full details and the addresses of its images, if it has any.",
       inputSchema: { id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).describe("The post's id.") },
       annotations,
     },

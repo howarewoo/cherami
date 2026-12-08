@@ -24,7 +24,7 @@ describe.skipIf(!POSTGRES_URL)("Postgres", () => {
       pool = new Pool({ connectionString: database.url, max: 10 });
     } else {
       await pool.query(
-        "TRUNCATE users, posts, votes, handoff_tokens, sessions, rate_limits, moderation_events RESTART IDENTITY CASCADE",
+        "TRUNCATE post_images, users, posts, votes, handoff_tokens, sessions, rate_limits, moderation_events RESTART IDENTITY CASCADE",
       );
     }
     return { db: postgresDatabase(pool) };

@@ -1,4 +1,5 @@
 import { STATUSES, type Status } from "../config/types";
+import { IMAGES_PER_POST, isImageId } from "./images";
 
 /** Posts per page in the public list. */
 export const PAGE_SIZE = 50;
@@ -39,11 +40,29 @@ export interface PostSummary {
   hidden?: boolean;
   /** Admin views only: who last changed its status and its visibility, and when. */
   moderation?: { status: ModerationEvent | null; visibility: ModerationEvent | null };
+  /** How many images the post has, not counting removed ones. Absent when it has none. */
+  imageCount?: number;
 }
+
+/** One of a post's images, served from the board's own origin. */
+export interface PostImage {
+  /** The image's random ID. */
+  id: string;
+  /** Its path on the board, like /api/images/<id>. */
+  url: string;
+  /** Pixels, so the page can size it before it loads. */
+  width: number;
+  height: number;
+}
+
+/** Where the board serves an image. */
+export const imageUrl = (id: string) => `/api/images/${id}`;
 
 export interface PostDetail extends Omit<PostSummary, "excerpt"> {
   details: string;
   updatedAt: string;
+  /** The post's images in order, without removed ones. Absent when it has none. */
+  images?: PostImage[];
   /** Admin views only: every recorded change, newest first (at most 50). */
   history?: ModerationEvent[];
 }
@@ -55,9 +74,12 @@ export interface PostPage {
   counts: Record<Status | "all", number> & { hidden?: number };
 }
 
-/** One recorded admin change: a new status, hiding, unhiding or an edit to the title or details. */
+/**
+ * One recorded admin change: a new status, hiding, unhiding, an edit to the title or details, or
+ * removing an image.
+ */
 export interface ModerationEvent {
-  kind: "status" | "hidden" | "unhidden" | "edited";
+  kind: "status" | "hidden" | "unhidden" | "edited" | "image_removed";
   /** The new status, for `kind: "status"`; otherwise null. */
   status: Status | null;
   by: { displayName: string };
@@ -86,10 +108,15 @@ const normalizeTitle = (text: string) => withoutNul(text).replace(/\s+/g, " ").t
 const normalizeDetails = (text: string) => withoutNul(text).replace(/\r\n?/g, "\n").trim();
 const isStatus = (value: unknown): value is Status => (STATUSES as readonly unknown[]).includes(value);
 
-export type PostInput = { title: string; details: string };
-export type PostInputError = { field: "title" | "details"; error: "required" | "too_long"; max?: number };
+/** A new post. `images` are the IDs of the author's own uploads to attach, in order. */
+export type PostInput = { title: string; details: string; images?: string[] };
+type TextInputError = { field: "title" | "details"; error: "required" | "too_long"; max?: number };
+export type PostInputError = TextInputError | { field: "images"; error: "invalid" | "too_many"; max?: number };
 
-/** Validates and normalizes a new post: a one-line title of 1–120 characters, details up to 5,000. */
+/**
+ * Validates and normalizes a new post: a one-line title of 1–120 characters, details up to 5,000,
+ * and optionally up to 4 different image IDs.
+ */
 export function parsePostInput(
   body: unknown,
 ): { ok: true; value: PostInput } | { ok: false; errors: PostInputError[] } {
@@ -100,11 +127,24 @@ export function parsePostInput(
   if (!title) errors.push({ field: "title", error: "required" });
   else if (length(title) > TITLE_MAX) errors.push({ field: "title", error: "too_long", max: TITLE_MAX });
   if (length(details) > DETAILS_MAX) errors.push({ field: "details", error: "too_long", max: DETAILS_MAX });
-  return errors.length ? { ok: false, errors } : { ok: true, value: { title, details } };
+  const images: string[] = [];
+  if (input.images !== undefined) {
+    if (
+      !Array.isArray(input.images) ||
+      !input.images.every(isImageId) ||
+      new Set(input.images).size !== input.images.length
+    ) {
+      errors.push({ field: "images", error: "invalid" });
+    } else if (input.images.length > IMAGES_PER_POST) {
+      errors.push({ field: "images", error: "too_many", max: IMAGES_PER_POST });
+    } else images.push(...input.images);
+  }
+  if (errors.length) return { ok: false, errors };
+  return { ok: true, value: { title, details, ...(images.length ? { images } : {}) } };
 }
 
 export type ModerationInputError =
-  | PostInputError
+  | TextInputError
   | { field: "status" | "hidden"; error: "invalid" }
   | { field: null; error: "empty" };
 

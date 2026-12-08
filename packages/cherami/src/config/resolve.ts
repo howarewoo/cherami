@@ -50,6 +50,7 @@ export function resolveConfig(config: CheramiConfig, assetUrl: (path: string) =>
     theme: config.theme ? assetUrl(config.theme) : null,
     customCss: config.customCss ? assetUrl(config.customCss) : null,
     mcp: config.mcp ?? true,
+    images: config.images ?? false,
     name: config.name,
     label: config.label ?? null,
     logo: config.logo

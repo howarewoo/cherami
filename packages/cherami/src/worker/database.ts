@@ -1,4 +1,5 @@
 import type { Sort, Status } from "../config/types";
+import type { ImageType } from "./images";
 import type { ModerationChange, PostDetail, PostInput, PostPage } from "./posts";
 
 /**
@@ -34,7 +35,12 @@ export interface Database {
   upsertUser(user: { hostUserId: string; displayName: string }, now: number): Promise<number>;
 
   // Posting and voting.
-  /** A new post, live at once, with its author's vote. Atomic: both are written or neither is. */
+  /**
+   * A new post, live at once, with its author's vote. Atomic: both are written or neither is.
+   * With `input.images`, it also attaches those images in that order, all or none: each must be
+   * the author's own upload, not attached to a post, not expired and not being deleted. Otherwise
+   * it throws `InvalidImages` and writes nothing.
+   */
   createPost(authorId: number, input: PostInput, now: number): Promise<PostDetail>;
   /** Sets one user's vote on a visible post; repeating it changes nothing. Null for a hidden or missing post. */
   setVote(
@@ -59,7 +65,84 @@ export interface Database {
 
   /** Deletes expired handoff IDs, sessions and counters, a bounded number at a time. Runs after every write. */
   pruneExpired(now: number): Promise<void>;
+
+  /**
+   * Image records, for boards with image uploads. Optional: an adapter without it works on every
+   * board that leaves `images` off. The built-in adapters have it. With it, `listPosts` and
+   * `getPost` give each post with images its `imageCount`, and `getPost` its `images`; removed
+   * images count nowhere.
+   */
+  images?: ImageRecords;
 }
+
+/**
+ * A board's uploaded images. The files live in file storage; these are their records: who
+ * uploaded each, which post it's on, and whether an admin removed it. An upload is unattached
+ * until `createPost` attaches it. The file of an upload left unattached for `IMAGE_UPLOAD_TTL`,
+ * or of an image removed `IMAGE_DELETE_AFTER` ago, is deleted by the prune after a write:
+ * `claimFiles` marks the records, the board deletes the files, then `forgetFiles`.
+ */
+export interface ImageRecords {
+  /** Records a new, unattached upload. */
+  add(image: NewImage, now: number): Promise<void>;
+  /** An image's record, or null when there's none (or its unattached upload's record is gone). */
+  find(id: string): Promise<ImageRecord | null>;
+  /**
+   * An admin removes one of a post's images: it's no longer listed or served, and the post's
+   * history gets an `image_removed` event. Returns the admin view of the post, or null when the
+   * post has no such image (or it's already removed).
+   */
+  remove(postId: number, imageId: string, actorId: number, now: number): Promise<PostDetail | null>;
+  /**
+   * Undoes a removal made less than `IMAGE_UNDO_WINDOW` ago whose file isn't claimed for
+   * deletion, and drops its history event. Returns the admin view of the post, with the admin's
+   * own vote as `remove` gives it, or null when it can't be undone.
+   */
+  restore(postId: number, imageId: string, actorId: number, now: number): Promise<PostDetail | null>;
+  /**
+   * Marks a bounded batch of images whose files should be deleted, and returns their IDs: uploads
+   * unattached for `IMAGE_UPLOAD_TTL`, removed images past `IMAGE_DELETE_AFTER`, and claims older
+   * than `IMAGE_CLAIM_RETRY` whose delete never finished. Atomic with `createPost` and `restore`: a
+   * claimed image can't be attached or restored, and an attached or restored one isn't claimed.
+   */
+  claimFiles(now: number): Promise<string[]>;
+  /** After their files are deleted: drops unattached uploads' records and marks removed images' files gone. */
+  forgetFiles(ids: string[], now: number): Promise<void>;
+}
+
+export interface NewImage {
+  id: string;
+  uploaderId: number;
+  type: ImageType;
+  /** Bytes. */
+  size: number;
+  width: number;
+  height: number;
+}
+
+export interface ImageRecord {
+  id: string;
+  type: ImageType;
+  size: number;
+  /** The post it's attached to, or null for an unattached upload. */
+  postId: number | null;
+  /** Whether that post is hidden. */
+  hidden: boolean;
+  /** Whether an admin removed it (its file may already be gone). */
+  removed: boolean;
+}
+
+/** An unattached upload is deleted after an hour. */
+export const IMAGE_UPLOAD_TTL = 60 * 60 * 1000;
+/** A removed image can be put back for 20 seconds (the Undo toast shows for 6). */
+export const IMAGE_UNDO_WINDOW = 20 * 1000;
+/** A removed image's file is deleted by the first prune 30 seconds or more after it was removed. */
+export const IMAGE_DELETE_AFTER = 30 * 1000;
+/** A claimed file whose delete didn't finish is claimed again after 10 minutes. */
+export const IMAGE_CLAIM_RETRY = 10 * 60 * 1000;
+
+/** `createPost` was given an image that isn't the author's own unattached, live upload. */
+export class InvalidImages extends Error {}
 
 export interface PostQuery {
   /**
