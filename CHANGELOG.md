@@ -50,6 +50,10 @@ To upgrade, apply the new migration `0005_images.sql` (the `post_images` table f
 - `host.issuer` is optional in the docs and `cherami init`. Without it, tokens with any issuer (or none) are accepted, as before.
 - The docs lead with the secret and the handler: the Quick start and Connect sign-in use them, the key-pair steps moved to "Use a key pair", and How sign-in works, the troubleshooting tables and the configuration reference (`CHERAMI_SECRET`) cover both. The demo host, `examples/node-host` and `examples/vercel-host` sign in with the secret, and their smoke tests sign in end to end through `signInHandler`.
 
+### Fixed
+
+- The note an admin sees on a hidden post with 1 vote reads "Its 1 vote is kept and counts again once it’s back." in place of "Its 1 vote are kept and count again". `labels.hiddenNoticeBody` now has a form for 1 vote and one for any other count, `{ one, other }` like `labels.imagesCount`; 0 votes uses `other` ("Its 0 votes are kept…"). A plain string still works and is used for every count, so existing overrides keep working unchanged.
+
 ## [0.3.0] - 2026-12-07
 
 A board can now run outside Cloudflare: on a plain Node server with a libSQL database (a SQLite file or Turso) or Postgres (Neon, Supabase or any Postgres server), in Docker, on Fly, Railway, Render or any VPS, or on Vercel with Turso or Postgres. Cloudflare Workers with D1 stays the default. `jwtAuth` can take your app's public keys in-process, so an app can serve the board from its own Worker. The board gains a Trending sort, and the new `cherami init` and `cherami upgrade` commands set a board up and move it to a newer release.

@@ -299,4 +299,31 @@ describe("the post page", () => {
     renderApp();
     expect(await screen.findByText("This post isn’t here")).toBeTruthy();
   });
+
+  it.each([
+    [0, "Only admins can see this post. Its 0 votes are kept and count again once it’s back."],
+    [1, "Only admins can see this post. Its 1 vote is kept and counts again once it’s back."],
+    [3, "Only admins can see this post. Its 3 votes are kept and count again once it’s back."],
+  ])("says what happens to a hidden post's %i votes", async (votes, text) => {
+    server.posts[3]!.voteCount = votes;
+    history.replaceState(null, "", "/posts/4");
+    renderApp();
+    expect(await screen.findByText(text)).toBeTruthy();
+  });
+
+  it("uses a host's one-string hidden notice for every count", async () => {
+    const body = "Hidden: {n} {votes} on hold.";
+    const custom = publicConfig(resolveConfig({ ...example, labels: { ...example.labels, hiddenNoticeBody: body } }));
+    expect(custom.labels.hiddenNoticeBody).toEqual({ one: body, other: body });
+    history.replaceState(null, "", "/posts/4");
+    for (const [votes, text] of [
+      [1, "Hidden: 1 vote on hold."],
+      [3, "Hidden: 3 votes on hold."],
+    ] as const) {
+      server.posts[3]!.voteCount = votes;
+      const { unmount } = render(<App config={custom} />);
+      expect(await screen.findByText(text)).toBeTruthy();
+      unmount();
+    }
+  });
 });
