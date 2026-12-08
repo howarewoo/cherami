@@ -175,6 +175,28 @@ describe("cherami check", () => {
     expect(steps.find((step) => step.title.includes("refuses a return_to"))).toMatchObject({ status: "skip" });
   });
 
+  it("skips, never passes, a route that refuses every prompt=none request", async () => {
+    // Auto sign-in off in the app: any "don't prompt" request is a 400, return_to unchecked otherwise.
+    const noPromptRefused: Handler = (request) =>
+      isNoPrompt(request)
+        ? new Response("prompt=none isn't supported", { status: 400 })
+        : Response.redirect(`${LANTERN}/login?next=${encodeURIComponent(request.url)}`, 303);
+    for (const url of ["https://feedback.lantern.example", "https://lantern.example/feedback"]) {
+      const { steps } = await run({ url, lantern: noPromptRefused });
+      expect(failures(steps)).toEqual([]);
+      const step = steps.find((each) => each.title.includes("refuses a return_to"))!;
+      expect(step.status).toBe("skip");
+      expect(step.detail).toMatch(/refuses prompt=none for the board's own address too/);
+    }
+  });
+
+  it("passes the handoffRedirect example's refusal, which the board's own address doesn't get", async () => {
+    const { steps } = await run({
+      lantern: documented["the handoffRedirect example"]!.route("https://feedback.lantern.example"),
+    });
+    expect(steps.find((step) => step.title.includes("refuses a return_to"))).toMatchObject({ status: "pass" });
+  });
+
   // Every route shape the sign-in guide documents passes, or skips what it can't see signed out.
   const documented: Record<string, { route: (boardUrl: string) => Handler; auto: boolean[] }> = {
     signInHandler: { route: lanternFor, auto: [false, true] },

@@ -279,10 +279,12 @@ export async function checkBoard(options: CheckOptions, deps: CheckDeps = {}): P
   // URL may keep it in the app's session, as the guide allows, so that's not a failure.
   const route = "Your app's sign-in route sends someone signed out to sign in, keeping the return URL";
   let routeAnswers = false;
+  let routeStatus: number | null = null;
   try {
     const response = await request(routeUrl(returnTo));
     const location = response.headers.get("location");
     routeAnswers = response.status !== 404;
+    routeStatus = response.status;
     const inSession = "if your app keeps it in its session, that's fine; sign in from the board to be sure";
     if (response.status === 404) fail(route, "routeMissing", short(signIn.url));
     else if (response.status === 400) fail(route, "routeRefusesBoard", `it answered 400 for ${home}`);
@@ -305,15 +307,33 @@ export async function checkBoard(options: CheckOptions, deps: CheckDeps = {}): P
   // 6. Anything off the board: another host, and for a board on a path, a path only starting like it.
   // Signed out, a route may send someone to its login before it checks return_to, as the guide's
   // handoffRedirect example does: that proves nothing either way. Asked "don't prompt", a route
-  // answers at once, so it shows whether it honours the return URL. Only an answer that goes to the
-  // foreign address, or carries a token, fails.
+  // answers at once, so it shows whether it honours the return URL. A 4xx counts as a refusal only
+  // when the same request with the board's own return URL isn't refused too (a route may refuse
+  // every prompt=none request). Only an answer that goes to the foreign address, or carries a
+  // token, fails.
   const foreign = "Your app's sign-in route refuses a return_to that isn't the board";
   const off = [`https://cherami-check.invalid/?${STATE_PARAM}=${state}`];
   if (config.basePath) off.push(`${signIn.origin}${config.basePath}x/?${STATE_PARAM}=${state}`);
+  const is4xx = (status: number | null) => status !== null && status >= 400 && status < 500;
   if (!routeAnswers) skip(foreign, "the sign-in route didn't answer");
   else {
+    // What the route answers the board's own return URL, signed out, plain and "don't prompt".
+    const baseline = new Map<boolean, number | null>([[false, routeStatus]]);
+    const baselineFor = async (noPrompt: boolean) => {
+      if (!baseline.has(noPrompt)) {
+        baseline.set(
+          noPrompt,
+          await request(routeUrl(returnTo, noPrompt)).then(
+            (r) => r.status,
+            () => null,
+          ),
+        );
+      }
+      return baseline.get(noPrompt)!;
+    };
     const honoured: string[] = [];
     const unclear: string[] = [];
+    let refusesAll = false;
     for (const back of off) {
       let verdict: "refused" | "honoured" | "unclear" = "unclear";
       for (const noPrompt of [false, true]) {
@@ -321,8 +341,11 @@ export async function checkBoard(options: CheckOptions, deps: CheckDeps = {}): P
           const response = await request(routeUrl(back, noPrompt));
           const location = response.headers.get("location");
           const target = location && URL.canParse(location, signIn.url) ? new URL(location, signIn.url) : null;
-          if (response.status >= 400 && response.status < 500) verdict = "refused";
-          else if (target?.href.startsWith(short(back)) || target?.hash.startsWith("#token=")) verdict = "honoured";
+          if (target?.href.startsWith(short(back)) || target?.hash.startsWith("#token=")) verdict = "honoured";
+          else if (is4xx(response.status)) {
+            if (!is4xx(await baselineFor(noPrompt))) verdict = "refused";
+            else refusesAll = true;
+          }
         } catch {
           // Unreachable for this one request: it tells nothing.
         }
@@ -335,7 +358,9 @@ export async function checkBoard(options: CheckOptions, deps: CheckDeps = {}): P
     else if (unclear.length) {
       skip(
         foreign,
-        `signed out, it sends ${unclear.join(" and ")} to its login, so this can't tell; it must refuse a return_to off the board, as signInHandler and handoffRedirect do, and answering prompt=none (host.autoSignIn) lets the check see it`,
+        refusesAll
+          ? `it refuses prompt=none for the board's own address too, and sends someone signed out to its login otherwise, so this can't tell; it must refuse a return_to off the board, as signInHandler and handoffRedirect do`
+          : `signed out, it sends ${unclear.join(" and ")} to its login, so this can't tell; it must refuse a return_to off the board, as signInHandler and handoffRedirect do, and answering prompt=none (host.autoSignIn) lets the check see it`,
       );
     } else pass(foreign);
   }
