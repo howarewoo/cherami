@@ -24,7 +24,7 @@ From your project's root, create the folder and install a release tag and Wrangl
 mkdir -p apps/feedback && cd apps/feedback
 pnpm init
 pnpm pkg set type=module
-pnpm add github:howarewoo/cherami#v0.3.0
+pnpm add github:howarewoo/cherami#v0.4.0
 pnpm add -D wrangler
 ```
 
@@ -32,7 +32,7 @@ Cher Ami has no npm package: each release is a git tag. `type=module` lets Node 
 
 pnpm may say it ignored build scripts for `esbuild` and `workerd`. Those are Wrangler's, and this tutorial works without them. Cher Ami itself runs no install scripts.
 
-**Check:** `pnpm exec cherami help` prints the `cherami init`, `cherami upgrade`, `cherami build`, `cherami theme` and `cherami migrate` commands.
+**Check:** `pnpm exec cherami help` prints the `cherami init`, `cherami upgrade`, `cherami build`, `cherami theme`, `cherami migrate` and `cherami check` commands.
 
 ## 2. Set up the board
 
@@ -106,7 +106,7 @@ The board keeps its posts, votes and sessions in Cloudflare D1. The `dev` script
 pnpm dev
 ```
 
-**Check:** Wrangler lists each migration, `0001_initial.sql`, `0002_sign_in.sql`, `0003_moderation.sql` and `0004_trending.sql`, with a ✅. Then open [http://localhost:8787](http://localhost:8787). You see Lantern's logo and name in the header, a "Feedback" heading in Georgia, and "No feedback yet". Leave it running.
+**Check:** Wrangler lists each migration, `0001_initial.sql`, `0002_sign_in.sql`, `0003_moderation.sql`, `0004_trending.sql` and `0005_images.sql`, with a ✅. Then open [http://localhost:8787](http://localhost:8787). You see Lantern's logo and name in the header, a "Feedback" heading in Georgia, and "No feedback yet". Leave it running.
 
 Don't sign in yet: Lantern's side isn't running, so the button leads nowhere.
 

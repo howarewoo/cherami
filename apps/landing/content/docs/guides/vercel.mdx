@@ -21,7 +21,7 @@ You need:
 mkdir -p apps/feedback && cd apps/feedback
 pnpm init
 pnpm pkg set type=module
-pnpm add github:howarewoo/cherami#v0.3.0 @vercel/functions @libsql/client
+pnpm add github:howarewoo/cherami#v0.4.0 @vercel/functions @libsql/client
 ```
 
 `@vercel/functions` gives the board Vercel's `waitUntil` and the client's address, and `@libsql/client` is Turso's driver. For Postgres, add `pg` instead of `@libsql/client`. A Worker needs none of them, so the package leaves them to you.
@@ -214,7 +214,7 @@ or push to the branch Vercel deploys from. The build runs `cherami build`, then 
 
 Preview deployments build with the Preview environment's variables, and their build migrates that database too. Give Preview its own database (another Turso database, or a Neon branch), or don't give it a `DATABASE_URL`, which fails preview builds rather than migrating your production board's database from a branch.
 
-**Check:** the build log lists `cherami: applied 0001_initial.sql` to `0004_trending.sql` on the first deploy, and `cherami: no migrations to apply` after that.
+**Check:** the build log lists `cherami: applied 0001_initial.sql` to `0005_images.sql` on the first deploy, and `cherami: no migrations to apply` after that.
 
 ## 7. Serve it on your domain
 
