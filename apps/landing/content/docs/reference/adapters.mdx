@@ -1,9 +1,9 @@
 ---
 title: Adapter interfaces
-description: The database and auth adapter interfaces, the platform entries that take them, the built-in D1, libSQL and signed-token adapters, and the errors they throw.
+description: The database and auth adapter interfaces, the platform entries that take them, the built-in D1, libSQL, Postgres and signed-token adapters, and the errors they throw.
 ---
 
-The board keeps its storage and its sign-in behind two interfaces, so a project can replace either. It ships two database adapters, D1 for a Worker and libSQL for a Node server, and one for sign-in, the signed-token handoff. Everything here is exported from `cherami`; the contract suite is in `cherami/testing`, and the Node server in `cherami/node`.
+The board keeps its storage and its sign-in behind two interfaces, so a project can replace either. It ships three database adapters, D1 for a Worker and libSQL or Postgres for a Node server, and one for sign-in, the signed-token handoff. Everything here is exported from `cherami`; the contract suite is in `cherami/testing`, and the Node server in `cherami/node`.
 
 ## createWorker adapters
 
@@ -53,7 +53,7 @@ With each request the platform can pass `waitUntil`, which keeps the clean-up af
 | Option           | Default                  | Meaning                                                                                                                                                                                                                                |
 | ---------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `config`         | required                 | The board's config. Requests are answered as its `origin`, so cookies, sign-in and links are right behind a proxy.                                                                                                                     |
-| `database`       | required                 | A `Database`, such as `libsqlDatabase(client)`.                                                                                                                                                                                        |
+| `database`       | required                 | A `Database`, such as `libsqlDatabase(client)` or `postgresDatabase(pool)`.                                                                                                                                                            |
 | `auth`           | the signed-token handoff | An `AuthAdapter`, or `null` for a read-only board.                                                                                                                                                                                     |
 | `assets`         | `dist/client`            | The folder `cherami build` wrote.                                                                                                                                                                                                      |
 | `port`           | `3000`                   | The port to listen on.                                                                                                                                                                                                                 |
@@ -128,11 +128,25 @@ Turns your app's sign-in handoff into a verified user, and says who's an admin. 
 
 ## Built-in adapters
 
-| Export                      | Implements    | Notes                                                                                                                                                                                                       |
-| --------------------------- | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `d1Database(db)`            | `Database`    | Takes a `D1Database` binding. Its schema ships in `dist/migrations`, applied with `wrangler d1 migrations apply`.                                                                                           |
-| `libsqlDatabase(client)`    | `Database`    | Takes a `@libsql/client` client, for a local `file:` database or Turso. It runs the D1 adapter's SQL on the same migrations, applied with [`cherami migrate`](/docs/reference/cli/#cherami-migrate).        |
-| `jwtAuth({ origin, host })` | `AuthAdapter` | Takes the board's origin and resolved `host` settings. Verifies a signed JWT against `host.jwksUrl`, as described in [How sign-in works](/docs/explanation/sign-in/). `isAdmin` checks `host.adminUserIds`. |
+| Export                      | Implements    | Notes                                                                                                                                                                                                                |
+| --------------------------- | ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `d1Database(db)`            | `Database`    | Takes a `D1Database` binding. Its schema ships in `dist/migrations`, applied with `wrangler d1 migrations apply`.                                                                                                    |
+| `libsqlDatabase(client)`    | `Database`    | Takes a `@libsql/client` client, for a local `file:` database or Turso. It runs the D1 adapter's SQL on the same migrations, applied with [`cherami migrate`](/docs/reference/cli/#cherami-migrate).                 |
+| `postgresDatabase(pool)`    | `Database`    | Takes a `pg` `Pool`, for Neon, Supabase or any Postgres. Its own migrations, the same schema, ship in `dist/migrations-postgres`, applied with [`cherami migrate`](/docs/reference/cli/#cherami-migrate). See below. |
+| `jwtAuth({ origin, host })` | `AuthAdapter` | Takes the board's origin and resolved `host` settings. Verifies a signed JWT against `host.jwksUrl`, as described in [How sign-in works](/docs/explanation/sign-in/). `isAdmin` checks `host.adminUserIds`.          |
+
+### postgresDatabase
+
+`postgresDatabase(pool)` takes a `Pool` from [`pg`](https://node-postgres.com), which you install beside `cherami` (`pnpm add pg`). Anything with the same `query` and `connect` methods works, such as the `Pool` of `@neondatabase/serverless`. A Worker never loads `pg`.
+
+```ts
+import { postgresDatabase } from "cherami";
+import { Pool } from "pg";
+
+const database = postgresDatabase(new Pool({ connectionString: process.env.DATABASE_URL }));
+```
+
+It behaves as the D1 and libSQL adapters do, down to the details: search ignores case for A to Z only and finds `%` and `_` as plain characters, lengths are counted in characters, and times and the order of ties are the same. Writes that belong together run in one transaction. It never names a prepared statement, so it works through transaction-mode poolers such as Neon's pooled URL and Supabase's transaction pooler. Make one pool per server process, or per serverless instance, outside the request handler. [Deploy on a Node server](/docs/guides/node/#postgres-connections) covers connection strings and pooling.
 
 ## Contract suite
 

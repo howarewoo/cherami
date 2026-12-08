@@ -144,6 +144,24 @@ export function databaseContract(name: string, setup: () => Promise<ContractSubj
         expect(page.counts.all).toBe(3);
         expect((await list({ query: "dark", cursor: page.nextCursor })).posts).toHaveLength(1);
       });
+
+      it("ignores case for A to Z only", async () => {
+        const a = await user("a");
+        const cafe = await post(a, "Café ÉTÉ", T0);
+        const ids = async (query: string) => (await list({ query })).posts.map((p) => p.id);
+        expect(await ids("CAFé")).toEqual([cafe.id]);
+        expect(await ids("ÉTÉ")).toEqual([cafe.id]);
+        expect(await ids("été")).toEqual([]);
+        expect(await ids("CAFÉ")).toEqual([]);
+      });
+
+      it("limits titles and details by characters, not bytes", async () => {
+        const a = await user("a");
+        expect((await post(a, "😀".repeat(120), T0, "é".repeat(5000))).title).toBe("😀".repeat(120));
+        await expect(post(a, "😀".repeat(121), T0)).rejects.toBeInstanceOf(Error);
+        await expect(post(a, "Idea", T0, "é".repeat(5001))).rejects.toBeInstanceOf(Error);
+        expect((await list()).counts.all).toBe(1);
+      });
     });
 
     describe("trending", () => {
@@ -399,6 +417,11 @@ export function databaseContract(name: string, setup: () => Promise<ContractSubj
         expect(await db.useHandoff("jti-1", T0 + MINUTE)).toBe(true);
         expect(await db.useHandoff("jti-1", T0 + MINUTE)).toBe(false);
         expect(await db.useHandoff("jti-2", T0 + MINUTE)).toBe(true);
+      });
+
+      it("accepts a handoff token ID once when it's used many times at once", async () => {
+        const results = await Promise.all(Array.from({ length: 10 }, () => db.useHandoff("jti-race", T0 + MINUTE)));
+        expect(results.filter(Boolean)).toHaveLength(1);
       });
 
       it("finds live sessions with their user, extends and deletes them", async () => {

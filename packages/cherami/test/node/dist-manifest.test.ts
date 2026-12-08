@@ -51,12 +51,16 @@ describe("build:package outputs", () => {
     buildFresh(dist, () => {
       build();
       rmSync(join(dist, "lib/node.js"));
-      write("lib/chunk.js", 'import { readFile } from "node:fs/promises";\nconst client = import("@libsql/client");');
+      write(
+        "lib/chunk.js",
+        'import { readFile } from "node:fs/promises";\nconst client = import("@libsql/client");\nimport pg from "pg";',
+      );
     });
     expect(distProblems(dist)).toEqual([
       "no entry point: lib/node.js",
       "lib/chunk.js, which Workers hosts bundle, imports node:fs/promises",
       "lib/chunk.js, which Workers hosts bundle, imports @libsql/client",
+      "lib/chunk.js, which Workers hosts bundle, imports pg",
     ]);
   });
 

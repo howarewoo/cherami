@@ -51,11 +51,11 @@ export function distProblems(distDir: string): string[] {
   ];
 }
 
-const NODE_ONLY = /^(node:|@libsql\/|@hono\/node-server)/;
+const NODE_ONLY = /^(node:|@libsql\/|@hono\/node-server|pg(\/|$)|pg-)/;
 
 /**
  * What a Workers host bundles is lib/index.js and every file it imports. Node-only code (node:
- * modules, @libsql/client, Hono's Node server) belongs in lib/node.js and lib/cli.js, never there.
+ * modules, @libsql/client, pg, Hono's Node server) belongs in lib/node.js and lib/cli.js, never there.
  */
 export function workersProblems(distDir: string): string[] {
   const problems: string[] = [];

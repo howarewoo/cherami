@@ -20,7 +20,8 @@ export default defineConfig({
   clean: true,
   // Workers hosts install no dependencies: Hono, jose and the MCP SDK (with zod) are bundled, and
   // so is Hono's Node server for cherami/node (node.js only). Vitest stays the host's own, and so
-  // does @libsql/client, which a libSQL host installs (it has native parts, so can't be bundled).
+  // does @libsql/client, which a libSQL host installs (it has native parts, so can't be bundled), and
+  // pg, which a Postgres host installs (only `cherami migrate` imports it; the adapter takes a Pool).
   deps: {
     alwaysBundle: [
       /^hono(\/|$)/,
@@ -29,7 +30,7 @@ export default defineConfig({
       /^@modelcontextprotocol\/sdk(\/|$)/,
       /^zod(\/|$)/,
     ],
-    neverBundle: [/^node:/, "vitest", /^@libsql\//],
+    neverBundle: [/^node:/, "vitest", /^@libsql\//, /^pg(\/|$)/],
     onlyBundle: false,
     dts: { alwaysBundle: [/^jose(\/|$)/] },
   },
@@ -39,6 +40,7 @@ export default defineConfig({
   copy: [
     { from: "src/theme/contract.css", to: "../../dist/theme" },
     { from: "src/worker/d1/migrations/*.sql", to: "../../dist/migrations", flatten: true },
+    { from: "src/worker/postgres/migrations/*.sql", to: "../../dist/migrations-postgres", flatten: true },
   ],
   plugins: [
     {

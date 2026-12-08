@@ -1,9 +1,9 @@
 ---
 title: Write a database adapter
-description: Store a board somewhere other than D1 or libSQL by implementing the Database interface, testing it with the shared contract suite and passing it to createWorker or serve.
+description: Store a board somewhere other than D1, libSQL or Postgres by implementing the Database interface, testing it with the shared contract suite and passing it to createWorker or serve.
 ---
 
-The board stores everything through one interface, `Database`. Two adapters ship: `d1Database` for Cloudflare D1 on a Worker, and `libsqlDatabase` for libSQL (a local SQLite file or Turso) on a [Node server](/docs/guides/node/). Write your own when your board's data has to live elsewhere.
+The board stores everything through one interface, `Database`. Three adapters ship: `d1Database` for Cloudflare D1 on a Worker, and `libsqlDatabase` for libSQL (a local SQLite file or Turso) and `postgresDatabase` for Postgres (Neon, Supabase or any Postgres) on a [Node server](/docs/guides/node/). Write your own when your board's data has to live elsewhere.
 
 Before you start, read the [`Database` interface](/docs/reference/adapters/#database). Your adapter has to behave exactly as it describes; the contract suite checks that it does.
 
@@ -40,7 +40,7 @@ Keep these rules from the interface in mind:
 
 ## 2. Run the contract suite
 
-`cherami/testing` exports `databaseContract`, the same suite the D1 and libSQL adapters pass. Install Vitest, then call it with a setup function that returns a fresh, empty database for each test:
+`cherami/testing` exports `databaseContract`, the same suite the D1, libSQL and Postgres adapters pass. Install Vitest, then call it with a setup function that returns a fresh, empty database for each test:
 
 ```sh
 pnpm add -D vitest
@@ -86,7 +86,7 @@ On a Node server, pass your adapter to `serve` from `cherami/node` instead: `ser
 
 ## Ship its migrations
 
-Your adapter owns its schema. The board's migrations in `node_modules/cherami/dist/migrations` are for its SQLite adapters, `d1Database` and `libsqlDatabase`, only, so:
+Your adapter owns its schema. The board's migrations are for its own adapters only: `node_modules/cherami/dist/migrations` for `d1Database` and `libsqlDatabase`, and `node_modules/cherami/dist/migrations-postgres` for `postgresDatabase`. Each folder has the same numbered migrations, so a schema change reaches every adapter in the same release. For your own adapter:
 
 1. Keep your schema changes as migration files beside your adapter, in the order they apply.
 2. Apply them with your database's own tool before you deploy a board that needs them, the same way the board's own migrations are applied before a deploy.

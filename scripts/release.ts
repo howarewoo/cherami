@@ -69,9 +69,14 @@ function releaseManifest(version: string) {
     },
     bin: { cherami: "./dist/lib/cli.js" },
     files: ["dist", "LICENSE", "README.md", "CHANGELOG.md"],
-    // Workers hosts install neither: Vitest is for adapter tests, and @libsql/client for a libSQL database.
-    peerDependencies: { vitest: ">=3", "@libsql/client": ">=0.15" },
-    peerDependenciesMeta: { vitest: { optional: true }, "@libsql/client": { optional: true } },
+    // Workers hosts install none: Vitest is for adapter tests, @libsql/client for a libSQL database
+    // and pg for a Postgres one.
+    peerDependencies: { vitest: ">=3", "@libsql/client": ">=0.15", pg: ">=8.11" },
+    peerDependenciesMeta: {
+      vitest: { optional: true },
+      "@libsql/client": { optional: true },
+      pg: { optional: true },
+    },
   };
 }
 

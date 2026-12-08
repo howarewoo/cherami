@@ -1,6 +1,6 @@
 # Cher Ami
 
-A self-hosted feedback board. Each project deploys its own board, usually at `feedback.<domain>`, as one Cloudflare Worker with one D1 database, or on a Node server (Docker, Fly, Railway, Render or any VPS) with a libSQL database: a SQLite file or Turso. Anyone can read the board. People already signed in to the host app arrive signed in, with no second login, and can post suggestions and vote; the board has no accounts of its own. Admins named in the config moderate it from the board itself.
+A self-hosted feedback board. Each project deploys its own board, usually at `feedback.<domain>`, as one Cloudflare Worker with one D1 database, or on a Node server (Docker, Fly, Railway, Render or any VPS) with a libSQL database (a SQLite file or Turso) or Postgres (Neon, Supabase or any Postgres). Anyone can read the board. People already signed in to the host app arrive signed in, with no second login, and can post suggestions and vote; the board has no accounts of its own. Admins named in the config moderate it from the board itself.
 
 It has the public board (Top, Trending or New, filtered by status, which doubles as the roadmap), the post page, posting and voting through a sign-in handoff from the host app, and a theme contract that lets a host restyle everything from its own design system. The docs for host projects are in `apps/landing/content/docs/`, served at `/docs/` on the project site.
 
@@ -71,11 +71,11 @@ To build the installable package (`dist/` at the repository root: the prebuilt U
 pnpm lint          # Oxlint, plus Stylelint's token-only rule for component CSS
 pnpm format:check  # Oxfmt (pnpm format writes)
 pnpm typecheck     # TypeScript
-pnpm test          # Vitest: Worker and D1 (in workerd), web app, theme contract, Node and libSQL
+pnpm test          # Vitest: Worker and D1 (in workerd), web app, theme contract, Node, libSQL and Postgres
 pnpm check         # all of the above
 ```
 
-CI (`.github/workflows/ci.yml`) runs on GitHub-hosted runners for every pull request and every push to main, and can be started by hand. It runs `pnpm check`, the landing page build, `pnpm build:package` and the `dist/` manifest check, the same as `pnpm release`. The manifest check also refuses a build whose Workers entry (`dist/lib/index.js` and what it imports) pulls in Node-only code. A second job builds the package and runs `examples/node-host`'s smoke test on it: the board on a libSQL file, signed in through a stand-in host, posting, voting, moderating and answering `/mcp`. Run it locally with `pnpm build:package && pnpm --filter cherami-node-host smoke`. A pull request's CI run is the merge gate.
+CI (`.github/workflows/ci.yml`) runs on GitHub-hosted runners for every pull request and every push to main, and can be started by hand. It runs `pnpm check` (with the Postgres tests, on a Postgres service container), the landing page build, `pnpm build:package` and the `dist/` manifest check, the same as `pnpm release`. The manifest check also refuses a build whose Workers entry (`dist/lib/index.js` and what it imports) pulls in Node-only code. A second job builds the package and runs `examples/node-host`'s smoke test on it: the board on a libSQL file, and again on Postgres, signed in through a stand-in host, posting, voting, moderating and answering `/mcp`. Run it locally with `pnpm build:package && pnpm --filter cherami-node-host smoke`, with `DATABASE_URL` set to an empty Postgres database for the Postgres run. A pull request's CI run is the merge gate.
 
 ## Layout
 
@@ -87,6 +87,7 @@ packages/cherami/  the library that releases ship; it has no dev server of its o
     database.ts    the database adapter interface
     d1/            the SQLite SQL and its migrations, for the built-in D1 adapter
     libsql/        the libSQL adapter, running d1/'s SQL over a libSQL client
+    postgres/      the Postgres adapter over a pg Pool, and its migrations
     auth.ts        the auth adapter interface
     handoff.ts     the built-in auth adapter: the host's signed token (jwks.ts caches its keys)
     identity.ts    the one place for request identity and permission checks (getViewer, can)
@@ -191,9 +192,9 @@ A hidden post drops out of every public list, status filter, count and Top order
 
 ## Adapters
 
-Storage and sign-in sit behind two small interfaces, so a host can bring its own. Two database adapters ship, D1 and libSQL, and one auth adapter.
+Storage and sign-in sit behind two small interfaces, so a host can bring its own. Three database adapters ship, D1, libSQL and Postgres, and one auth adapter.
 
-- **Database adapter** (`src/worker/database.ts`): every read and write the board makes, from listing posts to sessions and rate-limit counters. Routes and the web app never touch D1 directly. The built-in adapter is D1 (`src/worker/d1/`), which owns the SQL migrations. The libSQL adapter (`src/worker/libsql/`) runs the same SQL and migrations over a libSQL client, so a schema change is written once for both. Any adapter must pass the shared contract suite in `packages/cherami/test/worker/database-contract.ts`, which the D1 adapter runs in `d1-database.test.ts` and the libSQL adapter, in memory and on a file, in `test/node/libsql-database.test.ts`.
+- **Database adapter** (`src/worker/database.ts`): every read and write the board makes, from listing posts to sessions and rate-limit counters. Routes and the web app never touch D1 directly. The built-in adapter is D1 (`src/worker/d1/`), which owns the SQL migrations. The libSQL adapter (`src/worker/libsql/`) runs the same SQL and migrations over a libSQL client, so a schema change is written once for both. The Postgres adapter (`src/worker/postgres/`) has its own SQL and migrations with the same numbers; a test fails when a SQLite migration has no Postgres counterpart, so a schema change lands in both dialects in the same pull request. Any adapter must pass the shared contract suite in `packages/cherami/test/worker/database-contract.ts`, which the D1 adapter runs in `d1-database.test.ts`, the libSQL adapter, in memory and on a file, in `test/node/libsql-database.test.ts`, and the Postgres adapter in `test/node/postgres-database.test.ts`. The Postgres tests need a server: set `CHERAMI_TEST_POSTGRES_URL` (say `postgres://postgres:postgres@127.0.0.1:5433/postgres` for a throwaway `docker run -d --rm -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:5433:5432 postgres:17`); without it they're skipped locally. CI always runs them on a Postgres service container.
 - **Auth adapter** (`src/worker/auth.ts`): `verifyHandoff(credential, now)` turns the host's handoff into a verified user (host user ID and display name, plus a single-use token ID, its expiry, and the sign-in state the host signed in), and `isAdmin(user)` answers the admin question that `can()` asks. The built-in adapter is the signed-token handoff below (`jwtAuth` in `src/worker/handoff.ts`), used whenever the config has `host`. To write another, throw `InvalidHandoff` for a credential that is expired, forged or malformed, and `SignInUnavailable` when it can't be checked right now. The board handles everything after that: single use, the user record, the session and the cookie.
 
 A host passes its own through `createWorker`, which hands them to the one config loader, `loadBoard`. Each is a function of the Worker's bindings and the board config:
@@ -210,7 +211,7 @@ export default createWorker(config, {
 
 On a Node server, `serve` from `cherami/node` takes them as `database` and `auth`; any other platform can pass them to `createHandler(config, { database, auth, assets })`, which takes a standard `Request` and returns a `Response`.
 
-The package exports both interfaces (`Database`, `AuthAdapter`), the built-in adapters (`d1Database`, `libsqlDatabase`, `jwtAuth`) and the errors they throw. A host tests its own database adapter with the shared contract suite in Vitest:
+The package exports both interfaces (`Database`, `AuthAdapter`), the built-in adapters (`d1Database`, `libsqlDatabase`, `postgresDatabase`, `jwtAuth`) and the errors they throw. A host tests its own database adapter with the shared contract suite in Vitest:
 
 ```ts
 import { databaseContract } from "cherami/testing";
@@ -221,7 +222,7 @@ databaseContract("my adapter", async () => ({
 }));
 ```
 
-The D1 and libSQL adapters' migrations are in `node_modules/cherami/dist/migrations`: Wrangler applies them to D1, and `cherami migrate` to libSQL.
+The D1 and libSQL adapters' migrations are in `node_modules/cherami/dist/migrations`: Wrangler applies them to D1, and `cherami migrate` to libSQL. The Postgres adapter's are in `node_modules/cherami/dist/migrations-postgres`, applied by `cherami migrate` for a `postgres://` URL.
 
 ## Releasing
 
@@ -242,7 +243,7 @@ Versions follow semver. Each release is a `vX.Y.Z` tag, a section in [CHANGELOG.
 
 ## Data model
 
-The SQLite schema, for D1 and libSQL (`packages/cherami/src/worker/d1/migrations/`):
+The SQLite schema, for D1 and libSQL (`packages/cherami/src/worker/d1/migrations/`). The Postgres schema (`packages/cherami/src/worker/postgres/migrations/`) has the same tables, with `BIGINT` ids and times and a boolean hidden flag:
 
 - `users`: the host app's user id and display name. No email.
 - `posts`: title, details, status (`open`, `planned`, `in_progress`, `done`, `declined`), a hidden flag, the author and timestamps. `vote_count` is kept in step with `votes` by triggers.

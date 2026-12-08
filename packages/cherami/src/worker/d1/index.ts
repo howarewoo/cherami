@@ -208,7 +208,8 @@ export function sqlDatabase(db: SqlDatabase): Database {
   };
 }
 
-interface PostRow {
+/** A post row, as both SQL dialects return it (booleans as 0 or 1). Shared with ../postgres. */
+export interface PostRow {
   id: number;
   title: string;
   details: string;
@@ -225,7 +226,7 @@ interface PostRow {
   last_visibility?: string | null;
 }
 
-interface EventRow {
+export interface EventRow {
   kind: ModerationEvent["kind"];
   status: Status | null;
   display_name: string;
@@ -245,7 +246,7 @@ function encodeCursor(sort: Sort, row: PostRow, windowEnd: number) {
   return btoa(JSON.stringify(value));
 }
 
-function decodeCursor(sort: Sort, cursor: string): number[] {
+export function decodeCursor(sort: Sort, cursor: string): number[] {
   try {
     const value: unknown = JSON.parse(atob(cursor));
     if (Array.isArray(value) && value.length === (sort === "trending" ? 5 : 2) && value.every(Number.isSafeInteger)) {
@@ -259,7 +260,7 @@ function decodeCursor(sort: Sort, cursor: string): number[] {
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-const toEvent = (row: EventRow): ModerationEvent => ({
+export const toEvent = (row: EventRow): ModerationEvent => ({
   kind: row.kind,
   status: row.status,
   by: { displayName: row.display_name },
@@ -347,22 +348,26 @@ async function listPosts(db: SqlDatabase, query: PostQuery): Promise<PostPage> {
   // Status counts are always the public ones; the admin view adds how many posts are hidden.
   const counts = db.prepare("SELECT hidden, status, COUNT(*) AS count FROM posts GROUP BY hidden, status");
   const [rows, countRows] = await db.batch<unknown>([list, counts]);
-  const posts = (rows?.results ?? []) as PostRow[];
-  const page = posts.slice(0, limit);
-  const last = page.at(-1);
+  return postPage(query, (rows?.results ?? []) as PostRow[], (countRows?.results ?? []) as CountRow[], windowEnd);
+}
 
+export type CountRow = { hidden: number; status: Status; count: number };
+
+/** A page from up to `limit + 1` rows in order, and the per-status counts. Shared with ../postgres. */
+export function postPage(query: PostQuery, posts: PostRow[], countRows: CountRow[], windowEnd: number): PostPage {
+  const page = posts.slice(0, query.limit);
+  const last = page.at(-1);
   const tally = Object.fromEntries(STATUSES.map((s) => [s, 0])) as Record<Status, number>;
   let hidden = 0;
-  for (const row of (countRows?.results ?? []) as { hidden: number; status: Status; count: number }[]) {
+  for (const row of countRows) {
     if (row.hidden) hidden += row.count;
     else tally[row.status] = row.count;
   }
   const all = Object.values(tally).reduce((sum, n) => sum + n, 0);
-
   return {
     posts: page.map(summary),
-    nextCursor: posts.length > limit && last ? encodeCursor(sort, last, windowEnd) : null,
-    counts: { all, ...tally, ...(moderation ? { hidden } : {}) },
+    nextCursor: posts.length > query.limit && last ? encodeCursor(query.sort, last, windowEnd) : null,
+    counts: { all, ...tally, ...(query.moderation ? { hidden } : {}) },
   };
 }
 
@@ -398,7 +403,7 @@ async function getPost(
   return { ...detail(row), history: ((events?.results ?? []) as EventRow[]).map(toEvent) };
 }
 
-function detail(row: PostRow): PostDetail {
+export function detail(row: PostRow): PostDetail {
   const { excerpt: _excerpt, ...rest } = summary(row);
   return { ...rest, details: row.details, updatedAt: iso(row.updated_at) };
 }

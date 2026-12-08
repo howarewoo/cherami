@@ -1,9 +1,9 @@
 ---
 title: Deploy on a Node server
-description: Run the board on a plain Node server with a libSQL database, a local SQLite file or Turso, in Docker, on Fly, Railway, Render or any VPS.
+description: Run the board on a plain Node server with a libSQL database (a local SQLite file or Turso) or Postgres (Neon, Supabase or your own), in Docker, on Fly, Railway, Render or any VPS.
 ---
 
-The [Quick start](/docs/quick-start/) puts the board on a Cloudflare Worker with D1, and that's still the simplest way to run it. When your project runs somewhere else, the board runs on a plain Node server instead, with its data in libSQL: a SQLite file on the server's disk, or a [Turso](https://turso.tech) database. The board looks and works the same on both.
+The [Quick start](/docs/quick-start/) puts the board on a Cloudflare Worker with D1, and that's still the simplest way to run it. When your project runs somewhere else, the board runs on a plain Node server instead, with its data in libSQL (a SQLite file on the server's disk, or a [Turso](https://turso.tech) database) or in Postgres ([Neon](https://neon.com), [Supabase](https://supabase.com) or any Postgres server). The board looks and works the same on all of them.
 
 This guide sets up a board for Lantern in `apps/feedback`, runs it locally, then deploys it in Docker behind your own domain. Use your own names wherever you see Lantern.
 
@@ -12,9 +12,9 @@ This guide sets up a board for Lantern in `apps/feedback`, runs it locally, then
 You need:
 
 - Node 22.18 or later, and pnpm 10.
-- Somewhere to run a Node server with a disk that survives restarts, for a SQLite file. With Turso, the database lives in Turso instead.
+- Somewhere to run a Node server with a disk that survives restarts, for a SQLite file. With Turso or Postgres, the database lives there instead.
 
-## 1. Install Cher Ami and libSQL
+## 1. Install Cher Ami and a database driver
 
 ```sh
 mkdir -p apps/feedback && cd apps/feedback
@@ -23,7 +23,7 @@ pnpm pkg set type=module
 pnpm add github:howarewoo/cherami#v0.2.0 @libsql/client
 ```
 
-`@libsql/client` is the libSQL driver. A Worker doesn't need it, so the package leaves it to you.
+`@libsql/client` is the libSQL driver. For Postgres, install `pg` instead of it: `pnpm add github:howarewoo/cherami#v0.2.0 pg`. A Worker needs neither, so the package leaves the driver to you.
 
 ## 2. Write the config
 
@@ -75,6 +75,28 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 }
 ```
 
+For Postgres, the server makes a `pg` pool and passes it to `postgresDatabase`:
+
+```ts title="apps/feedback/server.ts (Postgres)"
+import { postgresDatabase } from "cherami";
+import { serve } from "cherami/node";
+import { Pool } from "pg";
+import config from "./cherami.config.ts";
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+
+const board = await serve({
+  config,
+  database: postgresDatabase(pool),
+  port: Number(process.env.PORT ?? 3000),
+});
+console.log(`Board on ${board.url}, public at ${config.origin}`);
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => void board.close().finally(() => pool.end()));
+}
+```
+
 `serve` serves the files `cherami build` writes to `dist/client`, with the same content types and cache headers as on Cloudflare. Its other options, such as `clientIpHeader`, are in the [adapter reference](/docs/reference/adapters/#serve-options).
 
 Add the scripts to `package.json`:
@@ -93,7 +115,7 @@ DATABASE_URL=file:board.db pnpm run migrate
 pnpm start
 ```
 
-`cherami build` copies the prebuilt board UI and your brand files into `dist/client`. [`cherami migrate`](/docs/reference/cli/#cherami-migrate) creates the board's tables in `board.db`.
+`cherami build` copies the prebuilt board UI and your brand files into `dist/client`. [`cherami migrate`](/docs/reference/cli/#cherami-migrate) creates the board's tables in `board.db`. For Postgres, set `DATABASE_URL` to the database's `postgres://` URL for both `migrate` and `start`; it needs an empty database, or one the board already uses.
 
 **Check:** `cherami migrate` lists `0001_initial.sql` to `0004_trending.sql`, and running it again says `cherami: no migrations to apply`. Then [http://localhost:3000](http://localhost:3000) shows Lantern's board with "No feedback yet".
 
@@ -101,10 +123,23 @@ The server never applies migrations itself, not even on its first start. Run `ch
 
 ## 5. Choose the database
 
-| Database            | `DATABASE_URL`                            | Notes                                                                                                                |
-| ------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| A local SQLite file | `file:board.db`, or `file:/data/board.db` | Keep it on a disk or volume that survives deploys, and run one server. Back the file up like any database.           |
-| Turso               | `libsql://<database>.turso.io`            | Set `DATABASE_AUTH_TOKEN` to a Turso token, for both `cherami migrate` and the server. Several servers can share it. |
+| Database            | `DATABASE_URL`                                                                                           | Notes                                                                                                                                                                          |
+| ------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A local SQLite file | `file:board.db`, or `file:/data/board.db`                                                                | Keep it on a disk or volume that survives deploys, and run one server. Back the file up like any database.                                                                     |
+| Turso               | `libsql://<database>.turso.io`                                                                           | Set `DATABASE_AUTH_TOKEN` to a Turso token, for both `cherami migrate` and the server. Several servers can share it.                                                           |
+| Postgres            | `postgres://<user>:<password>@<host>:5432/<database>`                                                    | Any Postgres server you run. Several servers can share it. `postgresql://` works too.                                                                                          |
+| Neon                | `postgresql://<user>:<password>@<endpoint>-pooler.<region>.aws.neon.tech/<database>?sslmode=verify-full` | The pooled URL (its host ends in `-pooler`), from the project's Connect dialog, with `sslmode=verify-full` (below). The direct URL works too.                                  |
+| Supabase            | `postgresql://postgres.<project>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres`            | The transaction pooler (port 6543), from the project's Connect dialog. Add `?sslmode=verify-full&sslrootcert=<path to Supabase's CA certificate>` to connect over TLS (below). |
+
+### Postgres connections
+
+The board's server keeps one `pg` pool for its life, and a pool keeps up to 10 connections open by default. Each query borrows one; writes that belong together, such as a post and its author's vote, run in one transaction on one connection.
+
+On serverless platforms, where many short-lived instances each open their own pool, connect through your provider's pooler: Neon's pooled URL or Supabase's transaction pooler. Make the pool once, outside the request handler, so an instance reuses it, and keep its `max` small. The board never names a prepared statement or keeps session state between transactions, so it works through these transaction-mode poolers.
+
+`cherami migrate` works through the pooled URL too, since each migration is one transaction. Neon's and Supabase's direct URLs work as well.
+
+`pg` reads TLS settings from the URL. Use `sslmode=verify-full`, which checks the server's certificate and name: Neon's URL comes with `sslmode=require`, which `pg` treats the same way for now but warns about. Supabase signs its certificate with its own CA, so download the certificate from the project's database settings and point `sslrootcert` at it in the URL, for both `cherami migrate` and the server.
 
 ## 6. Deploy in Docker
 
@@ -131,7 +166,7 @@ docker run --rm -v feedback-data:/data lantern-feedback pnpm run migrate
 docker run -d -p 3000:3000 -v feedback-data:/data lantern-feedback
 ```
 
-Your deploy script runs the second line before every new version starts. On Fly, that's `release_command = "pnpm run migrate"` in `fly.toml`; Railway and Render have a pre-deploy command for it.
+With Postgres, leave out the volume and pass the database's URL instead, as `-e DATABASE_URL` or your platform's secret settings, to both the migrate step and the server. Your deploy script runs the second line before every new version starts. On Fly, that's `release_command = "pnpm run migrate"` in `fly.toml`; Railway and Render have a pre-deploy command for it.
 
 **Check:** the migrate step lists the migrations, and the board answers on port 3000.
 

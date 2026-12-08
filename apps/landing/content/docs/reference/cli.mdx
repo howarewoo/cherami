@@ -199,20 +199,21 @@ pnpm exec cherami migrate [--database <url>]
 
 Applies the board's pending migrations to the database of a board on a [Node server](/docs/guides/node/), in order, each one in a transaction. A Worker's D1 database doesn't use it: Wrangler applies those with `wrangler d1 migrations apply`.
 
-| Option             | Does                                                                                                                                                  |
-| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--database <url>` | The database to migrate: a libSQL URL, such as `file:board.db` for a local file or `libsql://<database>.turso.io` for Turso. Default: `DATABASE_URL`. |
+| Option             | Does                                                                                                                                                                                                         |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `--database <url>` | The database to migrate: a libSQL URL, such as `file:board.db` for a local file or `libsql://<database>.turso.io` for Turso, or a Postgres URL, `postgres://…` or `postgresql://…`. Default: `DATABASE_URL`. |
 
-A Turso database's token comes from the `DATABASE_AUTH_TOKEN` environment variable, so it never shows up in your shell history or process list. A libSQL database needs `@libsql/client` installed beside `cherami`.
+A Turso database's token comes from the `DATABASE_AUTH_TOKEN` environment variable, so it never shows up in your shell history or process list. A libSQL database needs `@libsql/client` installed beside `cherami`, and a Postgres database needs `pg`. On Postgres, a migration holds a lock while it runs, so two deploys migrating at once take turns, and it works through a transaction-mode pooler such as Neon's pooled URL.
 
 It records each migration it applies in a `cherami_migrations` table, so running it again applies only what a new release added, and a second run changes nothing. A migration that fails is rolled back whole and isn't recorded, so you can fix the cause and run it again.
 
 It runs only when you run it. A board's server never applies migrations when it starts, and neither `cherami init` nor `cherami upgrade` runs it. Run it from your deploy script, before the new server starts, the same way a Worker's `deploy` script runs `wrangler d1 migrations apply` before `wrangler deploy`.
 
-| Message                                                                                             | Means                                                                |
-| --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| `cherami migrate needs --database or DATABASE_URL`                                                  | Pass the database's URL, or set `DATABASE_URL`.                      |
-| `cherami migrate: can't migrate a <scheme> database; use a libSQL URL (file:, libsql://, https://)` | The URL isn't a database it knows. Use a `file:` or `libsql://` URL. |
-| `cherami migrate: a libSQL database needs @libsql/client; install it beside cherami`                | Install `@libsql/client` in the board's folder.                      |
+| Message                                                                                                                             | Means                                                                               |
+| ----------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| `cherami migrate needs --database or DATABASE_URL`                                                                                  | Pass the database's URL, or set `DATABASE_URL`.                                     |
+| `cherami migrate: can't migrate a <scheme> database; use a libSQL URL (file:, libsql://, https://) or a Postgres URL (postgres://)` | The URL isn't a database it knows. Use a `file:`, `libsql://` or `postgres://` URL. |
+| `cherami migrate: a libSQL database needs @libsql/client; install it beside cherami`                                                | Install `@libsql/client` in the board's folder.                                     |
+| `cherami migrate: a Postgres database needs pg; install it beside cherami`                                                          | Install `pg` in the board's folder.                                                 |
 
 It exits with 0 when the database is up to date, and with 1 when something failed.
