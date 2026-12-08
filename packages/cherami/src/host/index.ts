@@ -18,6 +18,16 @@ export const PROMPT_PARAM = "prompt";
 /** The answer to a "don't prompt" request when nobody is signed in: `<returnTo>#error=login_required`. */
 export const NOT_SIGNED_IN = "login_required";
 
+/** Longest lifetime a launch token may have, in seconds. The board rejects longer ones. */
+export const MAX_LAUNCH_LIFETIME = 60;
+/**
+ * The `typ` header that marks a launch token (`createLaunchUrl`). The board accepts a token with it
+ * only as a launch token, and a launch token only with it, so neither kind passes for the other.
+ */
+export const LAUNCH_TOKEN_TYPE = "cherami-launch+jwt";
+/** The fragment parameter a launch URL carries its token in: `#launch=<token>`. */
+export const LAUNCH_PARAM = "launch";
+
 /** The fewest bytes the shared secret may have, as on the board. */
 export const MIN_SECRET_BYTES = 32;
 
@@ -165,14 +175,14 @@ function checkSigner(signer: { secret?: string | undefined; key?: SigningKey | u
 }
 
 // The secret signs HS256 with its UTF-8 bytes, as the board verifies it; a key signs with its own
-// algorithm and names its kid.
-async function signWith(jwt: SignJWT, signer: Signer) {
+// algorithm and names its kid. `typ` is "JWT" for a handoff token, LAUNCH_TOKEN_TYPE for a launch token.
+async function signWith(jwt: SignJWT, signer: Signer, typ = "JWT") {
   checkSigner(signer);
   if (signer.secret !== undefined) {
-    return jwt.setProtectedHeader({ alg: "HS256", typ: "JWT" }).sign(new TextEncoder().encode(signer.secret));
+    return jwt.setProtectedHeader({ alg: "HS256", typ }).sign(new TextEncoder().encode(signer.secret));
   }
   const { privateKey, kid, alg } = signer.key;
-  jwt.setProtectedHeader({ alg, kid, typ: "JWT" });
+  jwt.setProtectedHeader({ alg, kid, typ });
   return jwt.sign(isJwk(privateKey) ? await importJWK(privateKey, alg) : privateKey);
 }
 
@@ -188,8 +198,7 @@ export async function mintHandoffToken(options: MintOptions): Promise<string> {
   if (!Number.isInteger(expiresIn) || expiresIn < 1 || expiresIn > MAX_TOKEN_LIFETIME) {
     throw new RangeError(`cherami/host: expiresIn must be 1 to ${MAX_TOKEN_LIFETIME} seconds`);
   }
-  if (!isId(user.id)) throw new TypeError("cherami/host: user.id must be 1 to 255 characters");
-  if (typeof user.name !== "string" || !user.name.trim()) throw new TypeError("cherami/host: user.name is empty");
+  checkUser(user);
   if (!isId(state)) throw new TypeError("cherami/host: state must be 1 to 255 characters");
   const audience = boardOf(options).url;
   const now = Math.floor(Date.now() / 1000);
@@ -201,6 +210,77 @@ export async function mintHandoffToken(options: MintOptions): Promise<string> {
     .setJti(crypto.randomUUID());
   if (issuer) jwt.setIssuer(issuer);
   return signWith(jwt, options);
+}
+
+function checkUser(user: HostUser) {
+  if (!isId(user?.id)) throw new TypeError("cherami/host: user.id must be 1 to 255 characters");
+  if (typeof user.name !== "string" || !user.name.trim()) throw new TypeError("cherami/host: user.name is empty");
+}
+
+export type LaunchUrlOptions = BoardAddress & {
+  /** The person signed in to your app. Only `id` and `name` reach the board. */
+  user: HostUser;
+  /**
+   * The board page to open, relative to the board, such as "/posts/12": "/" (the board's home) by
+   * default. Anything that isn't a page on the board (an absolute URL, `//host`, a backslash, an
+   * escaped slash, a `.` or `..` segment) opens the board's home instead.
+   */
+  path?: string;
+  /** The board's `host.issuer`, when it sets one. */
+  issuer?: string;
+  /** Seconds until the token expires: 1 to 60, 60 by default. */
+  expiresIn?: number;
+} & Signer;
+
+// Whitespace and control characters (the URL parser drops some of them, which could turn
+// "/\t/host" into "//host"), backslashes, and escaped slashes or backslashes.
+// `.` and `..` segments (written or escaped as %2e) too: a launch path names a page, it doesn't climb.
+const unsafePath = (path: string) =>
+  /[\s\\]|%2f|%5c|\/(?:\.|%2e){1,2}(?:[/?#]|$)/i.test(path) ||
+  [...path].some((character) => character < " " || character === "\u007f");
+
+/** `path` as a URL on the board, or the board's home when it isn't a page on the board. */
+function launchTarget(board: BoardLocation, path: string | undefined): URL {
+  const home = new URL(`${board.url}/`);
+  if (path === undefined) return home;
+  if (typeof path !== "string" || !path.startsWith("/") || path.startsWith("//") || unsafePath(path)) {
+    return home;
+  }
+  // Resolved first, so `..` (or `%2e%2e`) that climbs out of the board's path is caught.
+  const url = URL.canParse(`${board.url}${path}`) ? new URL(`${board.url}${path}`) : null;
+  if (!url || !isOnBoard(url, board) || url.pathname.startsWith("//")) return home;
+  url.hash = "";
+  return url;
+}
+
+/**
+ * A link that opens the board already signed in, for a native app's in-app browser (or any app
+ * server): `<board url><path>#launch=<token>`. Call it on your server for the signed-in user, then
+ * open the URL straight away. The token is a launch token, marked `typ: cherami-launch+jwt`: `aud`
+ * is the board's address, it lives at most 60 seconds, the board accepts it once (`jti`), and it
+ * carries only `sub` and `name`. It isn't tied to a browser tab, so anyone holding the link in that
+ * minute is signed in as `user`: never send it anywhere but the person's own browser. The board
+ * shows "Signed in as {name}. Not you? Sign out" after a launch sign-in.
+ */
+export async function createLaunchUrl(options: LaunchUrlOptions): Promise<string> {
+  const { user, issuer } = options;
+  const expiresIn = options.expiresIn ?? MAX_LAUNCH_LIFETIME;
+  if (!Number.isInteger(expiresIn) || expiresIn < 1 || expiresIn > MAX_LAUNCH_LIFETIME) {
+    throw new RangeError(`cherami/host: expiresIn must be 1 to ${MAX_LAUNCH_LIFETIME} seconds`);
+  }
+  checkUser(user);
+  const board = boardOf(options);
+  const now = Math.floor(Date.now() / 1000);
+  const jwt = new SignJWT({ name: user.name })
+    .setSubject(user.id)
+    .setAudience(board.url)
+    .setIssuedAt(now)
+    .setExpirationTime(now + expiresIn)
+    .setJti(crypto.randomUUID());
+  if (issuer) jwt.setIssuer(issuer);
+  const url = launchTarget(board, options.path);
+  url.hash = `${LAUNCH_PARAM}=${await signWith(jwt, options, LAUNCH_TOKEN_TYPE)}`;
+  return url.href;
 }
 
 /**

@@ -28,7 +28,14 @@ import { parseArgs } from "node:util";
 import { createClient } from "@libsql/client";
 import pg from "pg";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { checkAutoSignIn, checkInBrowser, LOCATIONS, parseUrl, strayUrls } from "../demo-host/location-checks.ts";
+import {
+  checkAutoSignIn,
+  checkInBrowser,
+  checkLaunch,
+  LOCATIONS,
+  parseUrl,
+  strayUrls,
+} from "../demo-host/location-checks.ts";
 
 // libSQL's server, sqld 0.24.33, pinned by digest.
 const SQLD =
@@ -122,6 +129,23 @@ async function lanternSignIn(boardUrl: string) {
   });
 }
 
+/**
+ * Clears the per-address rate limits. Every sign-in in this test comes from one address, more than
+ * 20 token exchanges a minute across the locations and runs, which a real visitor never makes.
+ */
+async function clearRateLimits(databaseUrl: string) {
+  if (postgres) {
+    const client = new pg.Client({ connectionString: databaseUrl });
+    await client.connect();
+    await client.query("DELETE FROM rate_limits");
+    await client.end();
+  } else {
+    const client = createClient({ url: databaseUrl });
+    await client.execute("DELETE FROM rate_limits");
+    client.close();
+  }
+}
+
 /** Automatic sign-in in Chrome for the board built for `boardUrl`, served locally, on or off. */
 async function checkAutoSignInAt(boardUrl: string, post: { id: number; title: string }, on: boolean) {
   await checkAutoSignIn(check, {
@@ -132,6 +156,19 @@ async function checkAutoSignInAt(boardUrl: string, post: { id: number; title: st
     deepLink: `${parseUrl(boardUrl).basePath}/posts/${post.id}?ref=smoke`,
     expect: post.title,
     on,
+  });
+  // A launch link from Lantern's server (createLaunchUrl), as a native app's in-app browser opens it.
+  const { createLaunchUrl, mintHandoffToken } = await import("cherami/host");
+  await checkLaunch(check, {
+    upstream: LOCAL,
+    boardUrl,
+    secret: secret(),
+    host: { createLaunchUrl, mintHandoffToken },
+    lanternOrigin: LANTERN,
+    lantern: await lanternSignIn(boardUrl),
+    deepLink: `${parseUrl(boardUrl).basePath}/posts/${post.id}?ref=app`,
+    expect: post.title,
+    api: !on,
   });
 }
 
@@ -479,10 +516,12 @@ try {
         for (const dir of ["public", ".vercel/output/static"])
           writeFileSync(join(here, dir, basePath, `brand/fixture.${type}`), type);
       }
+      await clearRateLimits(database);
       const output = await serveOutput(database, { BOARD_URL: boardUrl }, `${basePath}/brand/theme.css`);
       const post = await checkBoard(boardUrl, LOCAL, output);
       await output.stop();
       // The same build with automatic sign-in on: the function reads its config when it starts.
+      await clearRateLimits(database);
       const auto = await serveOutput(
         database,
         { BOARD_URL: boardUrl, AUTO_SIGN_IN: "on" },

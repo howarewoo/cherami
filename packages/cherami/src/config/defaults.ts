@@ -46,6 +46,8 @@ export const DEFAULT_LABELS: Labels = {
   signedInWith: "Signed in with {app}",
   signOut: "Sign out",
   signedIn: "Signed in as {name}",
+  launchNotice: "Signed in as {name}. Not you?",
+  launchAnnounce: "Signed in as {name}. If that’s not you, sign out.",
   signedOut: "Signed out.",
   signingIn: "Signing you in…",
   signInAgainTitle: "Please sign in again",

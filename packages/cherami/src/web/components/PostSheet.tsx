@@ -120,6 +120,7 @@ export function PostSheet(props: {
         : await createPost({ ...values, ...(imageIds.length ? { images: imageIds } : {}) });
       setValues({ title: "", details: "" });
       uploads.reset();
+      if (!editing) auth.notePostOrVote();
       props.onPosted(post);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {

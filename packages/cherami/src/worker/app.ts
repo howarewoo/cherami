@@ -1,6 +1,6 @@
 import { Hono, type Context } from "hono";
 import { SORTS, STATUSES, type BoardConfig, type Sort, type Status } from "../config/types";
-import { InvalidHandoff, SignInUnavailable } from "./auth";
+import { InvalidHandoff, SignInUnavailable, type Launch } from "./auth";
 import { loadBoard, workerInputs, type Adapters, type Board, type Env, type InputsFor } from "./board";
 import { InvalidCursor, InvalidImages } from "./database";
 import { renderShell } from "./html";
@@ -149,70 +149,93 @@ export function boardRoutes(boardConfig?: BoardConfig) {
   app.get("/api/session", (c) => c.json({ viewer: publicViewer(c.get("viewer")) }, 200, noStore));
 
   app.post("/api/session", async (c) => {
-    const { db, auth } = c.get("board");
+    const { auth } = c.get("board");
     if (!auth) return c.json({ error: "sign_in_not_configured" }, 404, noStore);
     // The token, and the state of the sign-in this tab started (from the return URL).
     const body = (await readJson(c)) as { token?: unknown; state?: unknown } | undefined;
-    const token = body?.token;
     const state = body?.state;
-    if (typeof token !== "string" || token.length === 0 || token.length > 8192) {
-      return c.json({ error: "token required" }, 400, noStore);
-    }
     if (typeof state !== "string" || state.length === 0 || state.length > 255) {
       return c.json({ error: "state required" }, 400, noStore);
+    }
+    return signInWith(c, body?.token, "handoff", async (token, now) => {
+      const handoff = await auth.verifyHandoff(token, now);
+      // A token answers one sign-in: the one this tab started, and nobody else's (login CSRF).
+      if (handoff.state !== state) throw new InvalidHandoff("it answers a different sign-in");
+      return handoff;
+    });
+  });
+
+  // A launch link (`createLaunchUrl` in cherami/host): an app opens the board already signed in.
+  // No tab started it, so there's no state to match; the token is its own kind, lives at most 60
+  // seconds and works once, and the page shows who it signed in (the trade-off in the docs).
+  app.post("/api/session/launch", async (c) => {
+    const { auth } = c.get("board");
+    if (!auth) return c.json({ error: "sign_in_not_configured" }, 404, noStore);
+    const body = (await readJson(c)) as { token?: unknown } | undefined;
+    return signInWith(c, body?.token, "launch", async (token, now) => {
+      if (!auth.verifyLaunch) throw new InvalidHandoff("this board's auth adapter doesn't accept launch tokens");
+      return auth.verifyLaunch(token, now);
+    });
+  });
+
+  /**
+   * Exchanges a verified token for a session: what the handoff and the launch sign-ins share.
+   * `verify` answers the token's user and ID, or why it's refused.
+   */
+  async function signInWith(
+    c: Context<AppEnv>,
+    token: unknown,
+    kind: "handoff" | "launch",
+    verify: (token: string, now: number) => Promise<Launch>,
+  ) {
+    const { db, auth } = c.get("board");
+    if (typeof token !== "string" || token.length === 0 || token.length > 8192) {
+      return c.json({ error: "token required" }, 400, noStore);
     }
     const ip = c.env.clientIp ?? "unknown";
     const tooMany = await limited(c, "exchange", await sha256(`cherami ${ip}`));
     if (tooMany) return tooMany;
 
+    const refuse = (why: string) => {
+      console.warn(kind === "handoff" ? "cherami: rejected handoff token:" : "cherami: rejected launch token:", why);
+      return c.json({ error: "sign_in_again" }, 401, noStore);
+    };
     const now = Date.now();
-    let handoff;
+    let verified;
     try {
-      handoff = await auth.verifyHandoff(token, now);
+      verified = await verify(token, now);
     } catch (error) {
       if (error instanceof SignInUnavailable) {
         console.error("cherami: sign-in unavailable", error.cause);
         return c.json({ error: "sign_in_unavailable" }, 503, noStore);
       }
-      if (error instanceof InvalidHandoff) {
-        console.warn("cherami: rejected handoff token:", error.message);
-        return c.json({ error: "sign_in_again" }, 401, noStore);
-      }
+      if (error instanceof InvalidHandoff) return refuse(error.message);
       throw error;
-    }
-
-    // A token answers one sign-in: the one this tab started, and nobody else's (login CSRF).
-    if (handoff.state !== state) {
-      console.warn("cherami: rejected handoff token: it answers a different sign-in");
-      return c.json({ error: "sign_in_again" }, 401, noStore);
     }
 
     // IDs are stored and matched exactly, and Postgres can't store NUL (U+0000), so an ID with
     // one is refused on every database. A display name just loses it, as typed text does.
-    if (handoff.tokenId.includes("\0") || handoff.user.hostUserId.includes("\0")) {
-      console.warn("cherami: rejected handoff token: an ID has a NUL character");
-      return c.json({ error: "sign_in_again" }, 401, noStore);
+    if (verified.tokenId.includes("\0") || verified.user.hostUserId.includes("\0")) {
+      return refuse("an ID has a NUL character");
     }
-    const user = { ...handoff.user, displayName: withoutNul(handoff.user.displayName) };
+    const user = { ...verified.user, displayName: withoutNul(verified.user.displayName) };
 
-    // Each token works once: its ID is kept until the token would have expired anyway.
-    if (!(await db.useHandoff(handoff.tokenId, handoff.expiresAt))) {
-      console.warn("cherami: rejected handoff token: already used");
-      return c.json({ error: "sign_in_again" }, 401, noStore);
-    }
+    // Each token works once: its ID is kept until the token would have expired anyway. Handoff and
+    // launch tokens share the one store of used IDs; their kinds are told apart by `typ`.
+    if (!(await db.useHandoff(verified.tokenId, verified.expiresAt))) return refuse("already used");
 
-    // Only the host user ID and display name are stored; the name is refreshed on every handoff.
+    // Only the host user ID and display name are stored; the name is refreshed on every sign-in.
     const userId = await db.upsertUser(user, now);
     const previous = readSessionToken(c.req.raw, c.get("board").config.basePath);
     if (previous) await db.deleteSession(await sha256(previous));
     const session = await startSession(db, userId, now);
     pruneAfterWrite(c);
 
-    return c.json({ viewer: { displayName: user.displayName, admin: auth.isAdmin(handoff.user) } }, 200, {
+    return c.json({ viewer: { displayName: user.displayName, admin: auth!.isAdmin(verified.user) } }, 200, {
       ...noStore,
       "set-cookie": sessionCookie(session.token, session.expiresAt, now, c.get("board").config.basePath),
     });
-  });
+  }
 
   app.delete("/api/session", async (c) => {
     const viewer = c.get("viewer");

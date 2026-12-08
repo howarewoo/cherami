@@ -77,7 +77,17 @@ describe("docs coverage", () => {
       .map((m) => m[1]!)
       .filter((message) => /handoff|sign-in/.test(message))
       .flatMap((message) => message.split(/(?<=handoff token:) /));
-    const messages = [...logged, ...thrown(pkg("worker/handoff.ts"), "InvalidHandoff")];
+    // A refused token's line is its kind's prefix and the reason: `refuse("…")` or a thrown InvalidHandoff.
+    const prefixes = [...pkg("worker/app.ts").matchAll(/"(cherami: rejected \w+ token:)"/g)].map((m) => m[1]!);
+    assert.deepEqual(prefixes, ["cherami: rejected handoff token:", "cherami: rejected launch token:"]);
+    const refusals = [...pkg("worker/app.ts").matchAll(/refuse\("([^"]*)"\)/g)].map((m) => m[1]!);
+    const messages = [
+      ...logged,
+      ...prefixes,
+      ...refusals,
+      ...thrown(pkg("worker/app.ts"), "InvalidHandoff"),
+      ...thrown(pkg("worker/handoff.ts"), "InvalidHandoff"),
+    ];
     assert.ok(messages.includes("cherami: sign-in unavailable") && messages.includes("already used"));
     assert.deepEqual(
       messages.filter((m) => !documented(m)),

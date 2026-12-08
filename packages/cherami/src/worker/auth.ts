@@ -12,6 +12,12 @@ export interface AuthAdapter {
    * right now (reading the board still works).
    */
   verifyHandoff(credential: string, now: number): Promise<Handoff>;
+  /**
+   * Verifies a launch credential (`createLaunchUrl` in `cherami/host`): a sign-in an app started
+   * outside the board, with no tab state. Throws like `verifyHandoff`. Without it, the board
+   * refuses launch links with "please sign in again".
+   */
+  verifyLaunch?(credential: string, now: number): Promise<Launch>;
   isAdmin(user: VerifiedUser): boolean;
 }
 
@@ -33,6 +39,9 @@ export interface Handoff {
    */
   state: string;
 }
+
+/** A verified launch credential: a handoff with no tab state to match. */
+export type Launch = Omit<Handoff, "state">;
 
 export class InvalidHandoff extends Error {}
 export class SignInUnavailable extends Error {}
