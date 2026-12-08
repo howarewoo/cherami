@@ -10,7 +10,7 @@ register(
     export async function resolve(specifier, context, next) {
       const entry = /^cherami(?:\\/(host|config|node|testing))?$/.exec(specifier);
       if (entry) return { url: dist + (entry[1] ?? "index") + ".js", shortCircuit: true };
-      // The package's own imports (@libsql/client) come from this example's dependencies.
+      // The package's own imports (@libsql/client, pg) come from this example's dependencies.
       if (context.parentURL?.startsWith(dist) && !specifier.startsWith(".") && !specifier.startsWith("node:")) {
         return next(specifier, { ...context, parentURL: example });
       }

@@ -144,6 +144,7 @@ The full message is "Please sign in again. That sign-in link expired or was alre
 | `the token has no display name (name claim)`               | `user.name` was blank after trimming.                                                                                                  |
 | `sub, jti and nonce must be short strings`                 | The user ID, token ID or state is empty or over 255 characters.                                                                        |
 | `it answers a different sign-in`                           | The token's `nonce` isn't the state of the sign-in this tab started. Pass the state from `return_to` through unchanged.                |
+| `an ID has a NUL character`                                | The user ID or token ID contains a NUL character (U+0000), which the board never stores. Send IDs without it.                          |
 | `already used`                                             | Each token works once. This happens when the same token URL is opened twice, for example by reloading it.                              |
 | `"alg" (Algorithm) Header Parameter value not allowed`     | The key's algorithm isn't in the board's `host.algorithms`, which defaults to `["RS256", "ES256"]`. Add it there.                      |
 

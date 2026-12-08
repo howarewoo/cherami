@@ -1,8 +1,10 @@
 // The Node host's smoke test, run in CI on the built package (pnpm build:package first):
 //   pnpm --filter cherami-node-host smoke
-// It builds the board's files, applies the migrations to a new libSQL file twice (the second run
-// changes nothing), starts server.ts, and then, through a stand-in Lantern that signs people in:
-// loads the themed board, signs in, posts, votes, moderates, and asks /mcp for the posts.
+//   DATABASE_URL=postgres://… pnpm --filter cherami-node-host smoke   (an empty Postgres database)
+// It builds the board's files, applies the migrations twice (the second run changes nothing) to
+// a new libSQL file, or to the Postgres database DATABASE_URL names, starts server.ts, and then,
+// through a stand-in Lantern that signs people in: loads the themed board, signs in, posts,
+// votes, moderates, and asks /mcp for the posts.
 import { spawn, spawnSync } from "node:child_process";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -16,7 +18,13 @@ const ORIGIN = config.origin!;
 const host = config.host!;
 const here = new URL(".", import.meta.url).pathname;
 const tmp = mkdtempSync(join(tmpdir(), "cherami-node-host-"));
-const env = { ...process.env, DATABASE_URL: `file:${join(tmp, "board.db")}`, PORT: new URL(ORIGIN).port };
+const postgres = /^postgres(ql)?:\/\//.test(process.env.DATABASE_URL ?? "");
+const env = {
+  ...process.env,
+  DATABASE_URL: postgres ? process.env.DATABASE_URL : `file:${join(tmp, "board.db")}`,
+  PORT: new URL(ORIGIN).port,
+};
+console.log(`smoke: on ${postgres ? "Postgres" : "a libSQL file"}`);
 
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`smoke: ${message}`);
@@ -138,7 +146,7 @@ try {
     listed.ok && text.includes("Dark mode for reports") && text.includes(`${ORIGIN}/posts/${post.id}`),
     "/mcp lists the post",
   );
-  console.log("smoke: the Node host works");
+  console.log(`smoke: the Node host works on ${postgres ? "Postgres" : "libSQL"}`);
 } finally {
   server?.kill("SIGTERM");
   lantern.close();

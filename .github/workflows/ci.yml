@@ -3,8 +3,10 @@ name: CI
 # Runs on every pull request, on pushes to main and by hand, on GitHub-hosted runners. It runs
 # the same checks as `pnpm release`: `pnpm check` (lint with the token-only Stylelint rule,
 # formatting, typecheck and the tests, including the landing's docs coverage test), the landing
-# build, the package build and its dist/ manifest check. A second job runs the Node example host
-# (examples/node-host) on the built package as a smoke test.
+# build, the package build and its dist/ manifest check. The tests include the Postgres adapter's
+# contract suite and migrations, on a real Postgres in a service container. A second job runs the
+# Node example host (examples/node-host) on the built package as a smoke test, once on a libSQL
+# file and once on Postgres.
 on:
   pull_request:
   push:
@@ -23,6 +25,17 @@ jobs:
   check:
     name: Check and build
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
+    env:
+      # The Postgres tests create and drop their own databases on this server.
+      CHERAMI_TEST_POSTGRES_URL: postgres://postgres:postgres@localhost:5432/postgres
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -52,8 +65,21 @@ jobs:
           '
 
   node-host:
-    name: Node host smoke test
+    name: Node host smoke test (${{ matrix.database }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [libsql, postgres]
+    services:
+      postgres:
+        # Only the Postgres run starts it: an empty image skips the service.
+        image: ${{ matrix.database == 'postgres' && 'postgres:17' || '' }}
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -65,7 +91,9 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:package
-      # examples/node-host on the built package: its types, then the board on a libSQL file,
-      # signed in through a stand-in host, posting, voting, moderating and answering /mcp.
+      # examples/node-host on the built package: its types, then the board on a libSQL file or
+      # Postgres, signed in through a stand-in host, posting, voting, moderating and answering /mcp.
       - run: pnpm --filter cherami-node-host typecheck:dist
       - run: pnpm --filter cherami-node-host smoke
+        env:
+          DATABASE_URL: ${{ matrix.database == 'postgres' && 'postgres://postgres:postgres@localhost:5432/postgres' || '' }}

@@ -1,7 +1,7 @@
 {
   "name": "cherami-node-host",
   "private": true,
-  "description": "Example host running the board on a Node server with a libSQL database, against the built package in dist/ (run pnpm build:package first). Used by the CI smoke test.",
+  "description": "Example host running the board on a Node server with a libSQL or Postgres database, against the built package in dist/ (run pnpm build:package first). Used by the CI smoke test.",
   "type": "module",
   "scripts": {
     "build": "node --import ./use-dist.mjs ../../dist/lib/cli.js build",
@@ -12,10 +12,12 @@
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",
-    "cherami": "workspace:*"
+    "cherami": "workspace:*",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
     "typescript": "^5.9.3"
   }
 }
