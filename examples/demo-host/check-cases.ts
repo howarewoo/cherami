@@ -2,14 +2,17 @@
 // their board. The real command runs in its own process, with check-routes.mjs sending the board's
 // public address to the local server and the board's host.signInUrl to a stand-in Lantern served
 // here. It must pass on the correct setup and name the cause of each broken one: the board not
-// reachable, Lantern's sign-in route missing (404), a route that accepts a foreign return_to, the
-// wrong secret and the wrong audience (the board answering at an address its url doesn't name).
+// reachable, Lantern's sign-in route missing (404), a route that honours a foreign return_to, the
+// wrong secret and the wrong audience (the board answering at an address its url doesn't name). The
+// sign-in guide's handoffRedirect route, which sends someone signed out to its login before checking
+// return_to, must pass too.
 // `checkUnmigrated` runs it against a board whose database nothing migrated. None of it may post
 // or vote: the board's posts read the same before and after.
 import { execFile } from "node:child_process";
 import { once } from "node:events";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { handoffRedirect, isNoPrompt } from "cherami/host";
 
 type Check = (condition: unknown, message: string) => void;
 type Route = (request: Request) => Response | Promise<Response>;
@@ -117,9 +120,35 @@ export async function checkCommand(
     await failing("a board that isn't reachable", PROBLEMS.unreachable, run(command, boardUrl, {}));
     lantern.use(() => new Response("not found", { status: 404 }));
     await failing("a sign-in route that's missing", PROBLEMS.routeMissing, run(command, boardUrl, routes));
-    // Lantern's route without the return_to check: to its login, wherever return_to leads.
-    lantern.use((request) => Response.redirect(`${lanternOrigin}/login?next=${encodeURIComponent(request.url)}`, 303));
-    await failing("a route that accepts a foreign return_to", PROBLEMS.foreign, run(command, boardUrl, routes));
+    // A hand-rolled route without the return_to check: asked not to prompt, it sends someone signed
+    // out straight back to wherever return_to says.
+    lantern.use((request) => {
+      const url = new URL(request.url);
+      if (!isNoPrompt(request)) {
+        return Response.redirect(`${lanternOrigin}/login?next=${encodeURIComponent(url.href)}`, 303);
+      }
+      return Response.redirect(`${url.searchParams.get("return_to")}#error=login_required`, 303);
+    });
+    await failing("a route that honours a foreign return_to", PROBLEMS.foreign, run(command, boardUrl, routes));
+    // The sign-in guide's "Build the route yourself": login first unless asked not to prompt, then
+    // handoffRedirect, which refuses anything off the board.
+    lantern.use(async (request) => {
+      const url = new URL(request.url);
+      if (!isNoPrompt(request)) {
+        return Response.redirect(`${lanternOrigin}/login?next=${encodeURIComponent(url.href)}`, 303);
+      }
+      const location = await handoffRedirect({
+        returnTo: url.searchParams.get("return_to"),
+        boardUrl,
+        user: null,
+        secret,
+      });
+      return location
+        ? Response.redirect(location, 303)
+        : new Response("Not a sign-in from the feedback board", { status: 400 });
+    });
+    const documented = await run(command, boardUrl, routes);
+    check(documented.status === 0, "cherami check passes the sign-in guide's handoffRedirect route, login first");
     lantern.use(command.lantern);
     const other = `${secret.slice(1)}x`;
     const wrong = await failing(

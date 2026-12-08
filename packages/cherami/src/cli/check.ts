@@ -89,17 +89,13 @@ export const PROBLEMS = {
     problem: "Your app's sign-in route doesn't send a signed-out visitor to its sign-in",
     fix: "Send someone signed out through your app's login and back to the route, as signInHandler's signIn does with returnHere.",
   },
-  routeLosesReturn: {
-    problem: "Your app's sign-in route loses the board's return URL",
-    fix: "Pass returnHere (signInHandler's second argument to signIn) through your login as its next address, unchanged, so the person comes back to the route and then to the board.",
-  },
   routeSignsInAnyone: {
     problem: "Your app's sign-in route signs in a visitor who isn't signed in",
     fix: "getUser must return null when nobody is signed in to your app. Otherwise anyone who opens the route gets a token.",
   },
   foreignReturnTo: {
     problem: "Your app's sign-in route accepts a return_to that isn't the board",
-    fix: "Check return_to with signInHandler, handoffRedirect or checkReturnTo, and answer 400 for anything that isn't a page on the board, before your login. Otherwise anyone could collect a token for a signed-in person.",
+    fix: "Check return_to with signInHandler, handoffRedirect or checkReturnTo, and answer 400 for anything that isn't a page on the board: never redirect there, with a token or with login_required. Otherwise anyone could collect a token for a signed-in person.",
   },
   noPrompt: {
     problem: "Your app's sign-in route doesn't answer prompt=none with login_required",
@@ -279,13 +275,15 @@ export async function checkBoard(options: CheckOptions, deps: CheckDeps = {}): P
     return url.href;
   };
 
-  // 5. The sign-in route, asked by someone signed out.
+  // 5. The sign-in route, asked by someone signed out. A login page that doesn't carry the return
+  // URL may keep it in the app's session, as the guide allows, so that's not a failure.
   const route = "Your app's sign-in route sends someone signed out to sign in, keeping the return URL";
   let routeAnswers = false;
   try {
     const response = await request(routeUrl(returnTo));
     const location = response.headers.get("location");
     routeAnswers = response.status !== 404;
+    const inSession = "if your app keeps it in its session, that's fine; sign in from the board to be sure";
     if (response.status === 404) fail(route, "routeMissing", short(signIn.url));
     else if (response.status === 400) fail(route, "routeRefusesBoard", `it answered 400 for ${home}`);
     else if (response.status >= 500) fail(route, "routeError", `HTTP ${response.status}`);
@@ -295,32 +293,51 @@ export async function checkBoard(options: CheckOptions, deps: CheckDeps = {}): P
       if (back && target.hash.startsWith("#token=")) fail(route, "routeSignsInAnyone");
       else if (back) fail(route, "routeNoSignIn", `it sent them back to the board (${target.hash || "no token"})`);
       else if (location.includes(state)) pass(route, `to ${target ? `${target.origin}${target.pathname}` : location}`);
-      else fail(route, "routeLosesReturn", `it redirects to ${short(location)}`);
+      else skip(route, `it redirects to ${short(location)} without the return URL in the address; ${inSession}`);
     } else if (response.status === 200) {
       if ((await response.text()).includes(state)) pass(route, "it shows its sign-in page");
-      else fail(route, "routeLosesReturn", "its page has no return URL");
+      else skip(route, `its page has no return URL in it; ${inSession}`);
     } else fail(route, "routeNoSignIn", `HTTP ${response.status}`);
   } catch (error) {
     fail(route, "routeUnreachable", reason(error));
   }
 
   // 6. Anything off the board: another host, and for a board on a path, a path only starting like it.
+  // Signed out, a route may send someone to its login before it checks return_to, as the guide's
+  // handoffRedirect example does: that proves nothing either way. Asked "don't prompt", a route
+  // answers at once, so it shows whether it honours the return URL. Only an answer that goes to the
+  // foreign address, or carries a token, fails.
   const foreign = "Your app's sign-in route refuses a return_to that isn't the board";
   const off = [`https://cherami-check.invalid/?${STATE_PARAM}=${state}`];
   if (config.basePath) off.push(`${signIn.origin}${config.basePath}x/?${STATE_PARAM}=${state}`);
   if (!routeAnswers) skip(foreign, "the sign-in route didn't answer");
   else {
-    const accepted: string[] = [];
+    const honoured: string[] = [];
+    const unclear: string[] = [];
     for (const back of off) {
-      try {
-        const response = await request(routeUrl(back));
-        if (response.status < 400 || response.status >= 500) accepted.push(`${short(back)} (HTTP ${response.status})`);
-      } catch (error) {
-        accepted.push(`${short(back)} (${reason(error)})`);
+      let verdict: "refused" | "honoured" | "unclear" = "unclear";
+      for (const noPrompt of [false, true]) {
+        try {
+          const response = await request(routeUrl(back, noPrompt));
+          const location = response.headers.get("location");
+          const target = location && URL.canParse(location, signIn.url) ? new URL(location, signIn.url) : null;
+          if (response.status >= 400 && response.status < 500) verdict = "refused";
+          else if (target?.href.startsWith(short(back)) || target?.hash.startsWith("#token=")) verdict = "honoured";
+        } catch {
+          // Unreachable for this one request: it tells nothing.
+        }
+        if (verdict !== "unclear") break;
       }
+      if (verdict === "honoured") honoured.push(short(back));
+      if (verdict === "unclear") unclear.push(short(back));
     }
-    if (accepted.length) fail(foreign, "foreignReturnTo", `it didn't refuse ${accepted.join(" or ")}`);
-    else pass(foreign);
+    if (honoured.length) fail(foreign, "foreignReturnTo", `it sent a signed-out visitor to ${honoured.join(" and ")}`);
+    else if (unclear.length) {
+      skip(
+        foreign,
+        `signed out, it sends ${unclear.join(" and ")} to its login, so this can't tell; it must refuse a return_to off the board, as signInHandler and handoffRedirect do, and answering prompt=none (host.autoSignIn) lets the check see it`,
+      );
+    } else pass(foreign);
   }
 
   // 7. Automatic sign-in: "don't prompt" answered with "not signed in", never the login screen.

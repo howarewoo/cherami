@@ -10,7 +10,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { checkBoard, PROBLEMS, TEST_USER, type CheckOptions, type Step } from "../../src/cli/check";
 import { libsqlTarget, migrate } from "../../src/cli/migrate";
 import type { CheramiConfig } from "../../src/config/types";
-import { publicJwks, signInHandler } from "../../src/host";
+import { checkReturnTo, handoffRedirect, isNoPrompt, publicJwks, signInHandler } from "../../src/host";
 import { serve, type BoardServer } from "../../src/node";
 import { createHandler } from "../../src/worker/handler";
 import { libsqlDatabase } from "../../src/worker/libsql";
@@ -154,14 +154,78 @@ describe("cherami check", () => {
     expect(failures(steps)).toEqual([PROBLEMS.routeMissing.problem]);
   });
 
-  it("names a route that accepts a foreign return_to", async () => {
-    // Lantern's route without the return_to check: straight to Lantern's login, wherever it leads.
-    const naive: Handler = (request) =>
-      Response.redirect(`${LANTERN}/login?next=${encodeURIComponent(request.url)}`, 303);
-    const { steps } = await run({ url: "https://lantern.example/feedback", lantern: naive });
+  it("names a route that honours a foreign return_to", async () => {
+    // A hand-rolled route without the return_to check: signed out and asked not to prompt, it sends
+    // the visitor back to wherever return_to says.
+    const unchecked: Handler = (request) => {
+      const url = new URL(request.url);
+      if (!isNoPrompt(request)) return Response.redirect(`${LANTERN}/login?next=${encodeURIComponent(url.href)}`, 303);
+      return Response.redirect(`${url.searchParams.get("return_to")}#error=login_required`, 303);
+    };
+    const { steps } = await run({ url: "https://lantern.example/feedback", lantern: unchecked });
     expect(failures(steps)).toEqual([PROBLEMS.foreignReturnTo.problem]);
     expect(steps.find((step) => step.status === "fail")!.detail).toContain("https://lantern.example/feedbackx/");
   });
+
+  it("can't tell, and skips, when a route sends everyone signed out to its login", async () => {
+    const loginFirst: Handler = (request) =>
+      Response.redirect(`${LANTERN}/login?next=${encodeURIComponent(request.url)}`, 303);
+    const { steps } = await run({ lantern: loginFirst });
+    expect(failures(steps)).toEqual([]);
+    expect(steps.find((step) => step.title.includes("refuses a return_to"))).toMatchObject({ status: "skip" });
+  });
+
+  // Every route shape the sign-in guide documents passes, or skips what it can't see signed out.
+  const documented: Record<string, { route: (boardUrl: string) => Handler; auto: boolean[] }> = {
+    signInHandler: { route: lanternFor, auto: [false, true] },
+    // "Build the route yourself": login first unless the board asked not to prompt, then handoffRedirect.
+    "the handoffRedirect example": {
+      route: (boardUrl) => async (request) => {
+        const url = new URL(request.url);
+        const user = null;
+        if (!user && !isNoPrompt(request)) {
+          return Response.redirect(`${LANTERN}/login?next=${encodeURIComponent(request.url)}`, 303);
+        }
+        const location = await handoffRedirect({
+          returnTo: url.searchParams.get("return_to"),
+          boardUrl,
+          user,
+          secret: SECRET,
+        });
+        if (!location) return new Response("Not a sign-in from the feedback board", { status: 400 });
+        return Response.redirect(location, 303);
+      },
+      auto: [false, true],
+    },
+    // checkReturnTo on arrival, the return URL kept in the app's session, and a bare login address.
+    "the checkReturnTo route with the return URL in its session": {
+      route: (boardUrl) => (request) => {
+        const back = checkReturnTo(new URL(request.url).searchParams.get("return_to"), boardUrl);
+        if (!back) return new Response("Not a sign-in from the feedback board", { status: 400 });
+        return new Response(null, {
+          status: 303,
+          headers: {
+            location: `${LANTERN}/login`,
+            "set-cookie": `lantern_return=${encodeURIComponent(back.returnTo)}`,
+          },
+        });
+      },
+      auto: [false],
+    },
+  };
+  for (const [name, { route, auto }] of Object.entries(documented)) {
+    for (const url of ["https://feedback.lantern.example", "https://lantern.example/feedback"]) {
+      for (const autoSignIn of auto) {
+        it(`never fails ${name} at ${url}, automatic sign-in ${autoSignIn ? "on" : "off"}`, async () => {
+          const { steps } = await run({ url, config: boardConfig(url, { autoSignIn }), lantern: route(url) });
+          expect(failures(steps)).toEqual([]);
+          expect(steps.find((step) => step.title === "A test user signs in with the shared secret")?.status).toBe(
+            "pass",
+          );
+        });
+      }
+    }
+  }
 
   it("names a route that refuses the board's own return URL", async () => {
     const { steps } = await run({ lantern: lanternFor("https://other.lantern.example") });

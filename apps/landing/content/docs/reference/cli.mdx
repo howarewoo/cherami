@@ -260,8 +260,8 @@ Without a secret it only reads. It checks that:
 
 1. the board answers at the address, and its `url` setting is that address;
 2. its database is migrated, through the board's `/api/health` route;
-3. sign-in is configured (`host`), and your app's sign-in route sends someone signed out to its sign-in, keeping the return URL;
-4. the sign-in route answers 400 for a `return_to` that isn't the board: another host, and for a board on a path, a path that only starts like it;
+3. sign-in is configured (`host`), and your app's sign-in route sends someone signed out to its sign-in, keeping the return URL. A login address without the return URL is a `skip`, since your app may keep it in its session;
+4. the sign-in route doesn't honour a `return_to` that isn't the board: another host, and for a board on a path, a path that only starts like it. A 400 passes, and a redirect to that address or a token fails. A route that sends someone signed out to its login first, as `handoffRedirect` in [Build the route yourself](/docs/guides/sign-in/#build-the-route-yourself) does, can't show the check either way, so it asks again with `prompt=none`, which a route answers at once; if the route still goes to its login, the step says `skip`. The round trip's secret can't help here: it signs tokens for the board, not sign-ins to your app;
 5. with `host.autoSignIn` on, the route answers a `prompt=none` request with `#error=login_required` and no login screen;
 6. with a key pair, the key set at `host.jwksUrl` has a usable key. It reads `host.jwksUrl` from `cherami.config.ts` in the folder it runs in.
 
