@@ -13,6 +13,19 @@ People already signed in to your app arrive on the board signed in, with no seco
 4. The board's server checks the token: the signature with the shared secret or against your key set, the audience, the issuer when it's set, the times and the claims. It checks that the `nonce` is the tab's state and that the token hasn't been used before.
 5. The board stores the person's user ID and display name, starts a session and sets the session cookie.
 
+## Automatic sign-in
+
+With `host.autoSignIn` on, the board makes the same round trip by itself when someone opens it, marked "don't prompt" like OpenID Connect's `prompt=none`, so a person signed in to your app never sees the board signed out. It's the page's script that does it, never the server, so `/mcp`, the API, non-GET requests, crawlers and visitors without JavaScript never get a redirect.
+
+1. On load, the page asks the board whether there's a session. If there is, it shows the person signed in from its first render.
+2. If not, and nothing just came back from your app, and the board hasn't tried this browser session, it notes the try in a session cookie, checks that your app's sign-in route answers at all, and opens `host.signInUrl` with `prompt=none`. The return address and the tab's state are the same as for **Sign in**, so the page's path and query are kept. Until then the page renders nothing, rather than the board signed out.
+3. Your app answers without its login screen: a token, as above, or `<returnTo>#error=login_required` with no token.
+4. Back on the board, a token is exchanged as in step 3 above. "Not signed in" leaves the board signed out, and is only read if its state matches the tab's, so a forged one can do no more than stop the try. A token that fails leaves the board signed out with no message: the person didn't ask to sign in.
+
+The try is noted in a session cookie, `__Host-cherami_auto_sign_in` (`__Secure-cherami_auto_sign_in` with `Path=/feedback/` for a board on a path), not in the tab's session storage, so it's once per browser session across all the board's tabs rather than once per tab, and the browser drops it when it closes. The page sets it and the server never reads it. Signing out on the board sets it too, so sign-out sticks. If the browser won't keep the cookie, the board doesn't try, so it can't loop.
+
+If your app's sign-in route doesn't answer within 3 seconds, the board doesn't go: it loads for reading, and **Sign in** works.
+
 ## Why a fragment and a POST
 
 The token travels in the URL fragment (after `#`), which browsers never send to a server, so it doesn't reach the board's request logs or a `Referer` header. The page then posts it to the board itself, and removes it from the address bar so it doesn't stay in history.

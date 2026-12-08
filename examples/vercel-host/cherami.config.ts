@@ -18,6 +18,8 @@ export default defineConfig({
   host: {
     signInUrl: "https://lantern.example/sign-in?return_to={returnTo}",
     adminUserIds: ["lantern-admin"],
+    // Off, as on a board set up before it existed; the smoke test also runs it on (AUTO_SIGN_IN=on).
+    autoSignIn: process.env.AUTO_SIGN_IN === "on",
   },
   labels: {
     boardIntro: "Ideas and requests from people who use Lantern, and where each one stands.",

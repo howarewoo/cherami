@@ -9,6 +9,14 @@ import { isOnBoard, parseLocation, type BoardLocation } from "../config/location
 export const MAX_TOKEN_LIFETIME = 120;
 /** The query parameter carrying the board's sign-in state in the return URL. */
 export const STATE_PARAM = "cherami_state";
+/**
+ * The board's "don't prompt" mark on the sign-in URL, `prompt=none`, as in OpenID Connect: the
+ * board is checking whether the person is already signed in to your app, and your app must answer
+ * without showing its login screen.
+ */
+export const PROMPT_PARAM = "prompt";
+/** The answer to a "don't prompt" request when nobody is signed in: `<returnTo>#error=login_required`. */
+export const NOT_SIGNED_IN = "login_required";
 
 /** The fewest bytes the shared secret may have, as on the board. */
 export const MIN_SECRET_BYTES = 32;
@@ -67,10 +75,16 @@ export type MintOptions = HandoffOptions & {
   state: string;
 } & Signer;
 
-export type HandoffRedirectOptions = HandoffOptions & {
-  /** The `return_to` the board opened the sign-in route with. */
-  returnTo: string | null | undefined;
-} & Signer;
+export type HandoffRedirectOptions = Omit<HandoffFields, "user"> &
+  BoardAddress & {
+    /** The `return_to` the board opened the sign-in route with. */
+    returnTo: string | null | undefined;
+    /**
+     * The signed-in user, or null to answer a "don't prompt" request (`isNoPrompt`) from someone
+     * who isn't signed in: the board then shows itself signed out and doesn't ask again.
+     */
+    user: HostUser | null;
+  } & Signer;
 
 // CryptoKeys and Node KeyObjects have a `type`; a JWK has `kty`.
 const isJwk = (key: CryptoKey | KeyObject | JWK): key is JWK => "kty" in key && !("type" in key);
@@ -190,18 +204,36 @@ export async function mintHandoffToken(options: MintOptions): Promise<string> {
 }
 
 /**
+ * Whether the board opened the sign-in route marked "don't prompt" (`prompt=none`): it's checking
+ * whether the person is already signed in. Then never show your login screen: answer with
+ * `handoffRedirect` either way, with `user: null` when nobody is signed in.
+ */
+export function isNoPrompt(request: Request | URL | string): boolean {
+  const url = typeof request === "string" || request instanceof URL ? request : request.url;
+  return URL.canParse(url) && new URL(url).searchParams.get(PROMPT_PARAM) === "none";
+}
+
+/** The return URL with the answer in its fragment: a token, or "not signed in" (no token). */
+async function answerFor(back: { returnTo: string; state: string }, user: HostUser | null, mint: object) {
+  const url = new URL(back.returnTo);
+  url.hash = user
+    ? `token=${await mintHandoffToken({ ...mint, user, state: back.state } as MintOptions)}`
+    : `error=${NOT_SIGNED_IN}`;
+  return url.href;
+}
+
+/**
  * The whole host side of a sign-in: checks `returnTo`, mints the token and returns the URL to
  * redirect the user to (`<returnTo>#token=<jwt>`), or null when `returnTo` isn't a board URL
- * with a sign-in state. On null, answer with an error and redirect nowhere.
+ * with a sign-in state. On null, answer with an error and redirect nowhere. With `user: null`,
+ * for a "don't prompt" request from someone signed out, the URL says "not signed in"
+ * (`<returnTo>#error=login_required`) and holds no token.
  */
 export async function handoffRedirect(options: HandoffRedirectOptions): Promise<string | null> {
-  const { returnTo, ...mint } = options;
+  const { returnTo, user, ...mint } = options;
   const back = checkReturnTo(returnTo, boardOf(mint).url);
   if (!back) return null;
-  const token = await mintHandoffToken({ ...mint, state: back.state } as MintOptions);
-  const url = new URL(back.returnTo);
-  url.hash = `token=${token}`;
-  return url.href;
+  return answerFor(back, user, mint);
 }
 
 /** The sign-in route's options: `handoffRedirect`'s, with how to find and sign in the person. */
@@ -227,8 +259,10 @@ const NO_STORE = { "cache-control": "no-store" };
  * Promise<Response>`, for Workers, Node, Vercel, or Hono as `(c) => handler(c.req.raw)`. It checks
  * `return_to` (on the board's exact address, with the sign-in state) and answers 400 for anything
  * else, never redirecting there. Someone signed out goes through `signIn` and comes back to this
- * same URL; someone signed in gets a fresh token and a 303 back to the board. The options are
- * checked now, so a short secret fails when the app starts.
+ * same URL; someone signed in gets a fresh token and a 303 back to the board. A "don't prompt"
+ * request (`prompt=none`, the board's automatic sign-in) never calls `signIn`: someone signed out
+ * goes straight back with "not signed in" and no token. The options are checked now, so a short
+ * secret fails when the app starts.
  */
 export function signInHandler(options: SignInHandlerOptions): (request: Request) => Promise<Response> {
   const { getUser, signIn, ...mint } = options;
@@ -241,14 +275,11 @@ export function signInHandler(options: SignInHandlerOptions): (request: Request)
     const url = new URL(request.url);
     const back = checkReturnTo(url.searchParams.get("return_to"), board);
     if (!back) return new Response("Not a sign-in from the feedback board", { status: 400, headers: NO_STORE });
-    const user = await getUser(request);
-    if (!user) return signIn(request, url.href);
-    const token = await mintHandoffToken({ ...mint, user, state: back.state } as MintOptions);
-    const target = new URL(back.returnTo);
-    target.hash = `token=${token}`;
+    const user = (await getUser(request)) ?? null;
+    if (!user && !isNoPrompt(url)) return signIn(request, url.href);
     return new Response(null, {
       status: 303,
-      headers: { location: target.href, "referrer-policy": "no-referrer", ...NO_STORE },
+      headers: { location: await answerFor(back, user, mint), "referrer-policy": "no-referrer", ...NO_STORE },
     });
   };
 }

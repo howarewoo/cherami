@@ -128,6 +128,9 @@ export default defineConfig({
   host: {
     // Your app signs people in with the secret it shares with the board, CHERAMI_SECRET (in .dev.vars).
     signInUrl: "http://localhost:8788/feedback/sign-in?return_to={returnTo}",
+    // People signed in to your app arrive signed in: the board asks signInUrl once per browser session,
+    // marked "don't prompt" (prompt=none), and your route answers without showing its login screen.
+    autoSignIn: true,
   },
 });
 ```

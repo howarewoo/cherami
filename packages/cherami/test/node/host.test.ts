@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { decodeJwt, decodeProtectedHeader, type JWK } from "jose";
-import { handoffRedirect, jwksResponse, mintHandoffToken, publicJwks, signInHandler } from "../../src/host";
+import { handoffRedirect, isNoPrompt, jwksResponse, mintHandoffToken, publicJwks, signInHandler } from "../../src/host";
 import { verifyHandoff } from "../../src/worker/handoff";
 import { clearJwksCache } from "../../src/worker/jwks";
 
@@ -240,6 +240,66 @@ describe("cherami/host with the shared secret", () => {
       const response = await keyed(new Request(route(`${BOARD}/?cherami_state=s2`)));
       const token = new URL(response.headers.get("location")!).hash.slice("#token=".length);
       await expect(verifyHandoff(token, { origin: BOARD, host: keyHost })).resolves.toMatchObject({ state: "s2" });
+    });
+  });
+
+  // Automatic sign-in: the board asks "don't prompt" (prompt=none), at its own host and at a path.
+  describe.each([
+    ["at its own host", BOARD],
+    ["at a path", "https://lantern.example/feedback"],
+  ])("a don't-prompt sign-in for a board %s", (_, boardUrl) => {
+    const signIn = vi.fn<() => Response>(() => new Response("Lantern's login screen"));
+    let signedIn: boolean;
+    const getUser = vi.fn<() => typeof maya | null>(() => (signedIn ? maya : null));
+    const handler = signInHandler({ boardUrl, secret: SECRET, getUser, signIn });
+    const route = (returnTo: string) =>
+      `https://lantern.example/feedback/sign-in?return_to=${encodeURIComponent(returnTo)}&prompt=none`;
+    const deepLink = `${boardUrl}/posts/7?sort=new&cherami_state=s9`;
+    afterEach(() => {
+      signIn.mockClear();
+      getUser.mockClear();
+    });
+
+    it("sends someone signed in back with a token, to the same page", async () => {
+      signedIn = true;
+      const response = await handler(new Request(route(deepLink)));
+      expect(response.status).toBe(303);
+      const location = new URL(response.headers.get("location")!);
+      expect(`${location.origin}${location.pathname}${location.search}`).toBe(deepLink);
+      const token = location.hash.slice("#token=".length);
+      await expect(verifyHandoff(token, { url: boardUrl, host: secretHost, secret: SECRET })).resolves.toMatchObject({
+        state: "s9",
+      });
+    });
+
+    it("sends someone signed out straight back with not signed in, no token, and never shows the login screen", async () => {
+      signedIn = false;
+      const response = await handler(new Request(route(deepLink)));
+      expect(response.status).toBe(303);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+      expect(response.headers.get("location")).toBe(`${deepLink}#error=login_required`);
+      expect(signIn).not.toHaveBeenCalled();
+    });
+
+    it("still answers 400 for a return address off the board, before asking who the person is", async () => {
+      signedIn = false;
+      const response = await handler(new Request(route("https://evil.example/?cherami_state=s1")));
+      expect(response.status).toBe(400);
+      expect(response.headers.get("location")).toBeNull();
+      expect(getUser).not.toHaveBeenCalled();
+    });
+
+    it("handoffRedirect answers not signed in for user: null, and checks the return address the same way", async () => {
+      const request = new Request(route(deepLink));
+      expect(isNoPrompt(request)).toBe(true);
+      expect(isNoPrompt(route(deepLink).replace("&prompt=none", ""))).toBe(false);
+      await expect(handoffRedirect({ boardUrl, returnTo: deepLink, user: null, secret: SECRET })).resolves.toBe(
+        `${deepLink}#error=login_required`,
+      );
+      await expect(
+        handoffRedirect({ boardUrl, returnTo: "https://evil.example/?cherami_state=s1", user: null, secret: SECRET }),
+      ).resolves.toBeNull();
     });
   });
 });

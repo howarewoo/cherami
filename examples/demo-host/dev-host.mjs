@@ -2,7 +2,9 @@
 // signInHandler, with the secret it shares with the board (dev-secret.mjs), the way a real host's
 // server would do it:
 //   GET  /sign-in?return_to=…  the board's host.signInUrl: signInHandler checks return_to, sends
-//                              someone signed out to /login and back, and mints the token
+//                              someone signed out to /login and back, and mints the token. Asked
+//                              "don't prompt" (&prompt=none, the board's automatic sign-in), it sends
+//                              someone signed out straight back with "not signed in" instead
 //   GET  /login?next=…         Lantern's own sign-in: pick who to be
 //   POST /login                signs in to Lantern for 30 seconds, then goes back to `next`
 // The short Lantern session means each sign-in from the board asks who to be again.

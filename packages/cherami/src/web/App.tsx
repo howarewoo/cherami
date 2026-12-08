@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PublicConfig } from "../config/types";
+import type { Viewer } from "./api";
 import { AuthProvider, type Handoff } from "./auth";
 import { Account } from "./components/Account";
 import { Board } from "./components/Board";
@@ -11,7 +12,16 @@ import { setBasePath } from "./base";
 import { ConfigContext } from "./config-context";
 import { boardHref, useRoute } from "./router";
 
-export function App({ config, handoff = null }: { config: PublicConfig; handoff?: Handoff | null }) {
+export function App({
+  config,
+  handoff = null,
+  viewer,
+}: {
+  config: PublicConfig;
+  handoff?: Handoff | null;
+  /** The viewer, when the page found it before rendering (automatic sign-in). */
+  viewer?: Viewer | null | undefined;
+}) {
   // Links, API calls and image URLs go under the board's path (src/web/base.ts).
   setBasePath(config.basePath);
   const [route, navigate] = useRoute();
@@ -40,7 +50,7 @@ export function App({ config, handoff = null }: { config: PublicConfig; handoff?
 
   return (
     <ConfigContext.Provider value={config}>
-      <AuthProvider announce={announce} handoff={handoff}>
+      <AuthProvider announce={announce} handoff={handoff} viewer={viewer}>
         <a data-ca="skip-link" href="#main">
           {labels.skipToPosts}
         </a>

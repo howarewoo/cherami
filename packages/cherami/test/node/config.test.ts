@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { publicConfig, resolveConfig } from "../../src/config/resolve";
 import type { CheramiConfig } from "../../src/config/types";
+import { renderShell } from "../../src/worker/html";
 
 const host = {
   jwksUrl: "https://app.example.com/.well-known/jwks.json",
@@ -28,6 +29,22 @@ describe("host sign-in config", () => {
   it("leaves out the JWKS URL for a host that passes its keys in-process", () => {
     const { jwksUrl: _jwksUrl, ...inProcess } = host;
     expect(resolveConfig({ ...base, host: inProcess }).host?.jwksUrl).toBeNull();
+  });
+
+  it("sends automatic sign-in to the browser only when host.autoSignIn is on", () => {
+    expect(resolveConfig({ ...base, host: { ...host, autoSignIn: true } }).signIn?.auto).toBe(true);
+    expect(resolveConfig({ ...base, host: { ...host, autoSignIn: false } }).signIn).not.toHaveProperty("auto");
+    expect(resolveConfig(base).signIn).not.toHaveProperty("auto");
+  });
+
+  it("serves the same page, byte for byte, with host.autoSignIn off as without it", async () => {
+    const shell =
+      '<!doctype html><html lang="en"><head><title>x</title></head><body><div id="root"></div></body></html>';
+    const page = async (config: CheramiConfig) =>
+      renderShell(new Response(shell, { headers: { "content-type": "text/html" } }), resolveConfig(config)).text();
+    const before = await page(base);
+    expect(await page({ ...base, host: { ...host, autoSignIn: false } })).toBe(before);
+    expect(await page({ ...base, host: { ...host, autoSignIn: true } })).not.toBe(before);
   });
 
   it("uses the host's own name when given", () => {

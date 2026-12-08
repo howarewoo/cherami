@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ApiError, exchangeToken, fetchViewer, signOut as requestSignOut, vote, type Viewer } from "./api";
 import { SignInSheet } from "./components/SignInSheet";
+import { cookieScope } from "../config/location";
+import type { PublicConfig } from "../config/types";
 import { useConfig } from "./config-context";
 import { fill } from "./format";
 
@@ -12,15 +14,21 @@ type Intent = { vote: number };
  * and what the visitor was doing. A token that comes back is exchanged only if it carries this
  * tab's state (login CSRF protection), and the host signs the same state into the token.
  */
-interface PendingSignIn {
+export interface PendingSignIn {
   state: string;
   startedAt: number;
   intent: Intent | null;
+  /** An automatic sign-in (`host.autoSignIn`): the board asked the host "don't prompt". */
+  auto: boolean;
 }
 const PENDING_KEY = "cherami:sign-in";
 /** The return URL's query parameter that carries the state through the host. */
 export const STATE_PARAM = "cherami_state";
 const PENDING_TTL = 10 * 60_000;
+/** The sign-in URL's "don't prompt" mark, `prompt=none`, as `cherami/host` reads it. */
+const PROMPT_PARAM = "prompt";
+/** The host's answer to a "don't prompt" sign-in when nobody is signed in: `#error=login_required`. */
+const NOT_SIGNED_IN = "login_required";
 
 /** A token returned for a sign-in this tab started. */
 export interface Handoff {
@@ -74,7 +82,7 @@ export function useAuth(): Auth {
   return auth;
 }
 
-function randomState() {
+export function randomState() {
   const bytes = crypto.getRandomValues(new Uint8Array(16));
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
@@ -86,10 +94,87 @@ function takePending(): PendingSignIn | null {
     if (typeof value?.state !== "string" || typeof value.startedAt !== "number") return null;
     const id = value.intent?.vote;
     const intent = typeof id === "number" && Number.isSafeInteger(id) ? { vote: id } : null;
-    return { state: value.state, startedAt: value.startedAt, intent };
+    return { state: value.state, startedAt: value.startedAt, intent, auto: value.auto === true };
   } catch {
     return null;
   }
+}
+
+/**
+ * Automatic sign-in is tried once per browser session, across the board's tabs: a session cookie
+ * (no expiry, so the browser drops it when it closes) on the board's own host and path, set by the
+ * page and never read by the server. A per-tab store would try again in every new tab.
+ */
+const AUTO_TRIED_COOKIE = "cherami_auto_sign_in";
+
+/** Whether automatic sign-in was tried, or the visitor signed out, in this browser session. */
+export function autoSignInTried(basePath: string): boolean {
+  const { name } = cookieScope(AUTO_TRIED_COOKIE, basePath);
+  return document.cookie.split(";").some((part) => part.trim().split("=")[0] === name);
+}
+
+/** Notes that automatic sign-in was tried. False when the browser didn't keep the cookie. */
+export function markAutoSignInTried(basePath: string): boolean {
+  const { name, path } = cookieScope(AUTO_TRIED_COOKIE, basePath);
+  try {
+    document.cookie = `${name}=1; Path=${path}; Secure; SameSite=Lax`;
+  } catch {
+    return false;
+  }
+  return autoSignInTried(basePath);
+}
+
+/** Keeps a sign-in this tab is starting. False without session storage: its answer couldn't be matched. */
+export function savePending(pending: PendingSignIn): boolean {
+  try {
+    sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * The host's sign-in URL for a sign-in this tab started: `{returnTo}` is this page on the board's
+ * own address, path and query kept, with the state. `noPrompt` marks it "don't prompt".
+ */
+export function signInUrl(signIn: NonNullable<PublicConfig["signIn"]>, state: string, noPrompt = false): string {
+  // Always come back to the board's own origin, carrying this sign-in's state.
+  const returnTo = new URL(`${location.pathname}${location.search}`, signIn.origin);
+  returnTo.searchParams.set(STATE_PARAM, state);
+  const url = signIn.url.replace("{returnTo}", encodeURIComponent(returnTo.href));
+  if (!noPrompt) return url;
+  const marked = new URL(url);
+  marked.searchParams.set(PROMPT_PARAM, "none");
+  return marked.href;
+}
+
+/**
+ * What came back from the host to this page: a token for a sign-in this tab started (`auto` when
+ * it answered an automatic sign-in), the host's "not signed in" for this tab's automatic sign-in,
+ * or something this tab didn't ask for, dropped unused.
+ */
+export type Return =
+  | { kind: "token"; handoff: Handoff; auto: boolean }
+  | { kind: "not-signed-in" }
+  | { kind: "ignored" };
+
+function takeReturned(now: number, notSignedIn: boolean): Return | null {
+  const url = new URL(location.href);
+  const fragment = new URLSearchParams(url.hash.slice(1));
+  const token = fragment.get("token");
+  const answered = Boolean(token) || (notSignedIn && fragment.get("error") === NOT_SIGNED_IN);
+  const state = url.searchParams.get(STATE_PARAM);
+  if (!token && state === null) return null;
+  url.searchParams.delete(STATE_PARAM);
+  history.replaceState(history.state, "", `${url.pathname}${url.search}${answered ? "" : url.hash}`);
+  if (!answered) return { kind: "ignored" };
+  const pending = takePending();
+  const fresh = pending !== null && now >= pending.startedAt && now - pending.startedAt <= PENDING_TTL;
+  // Bound to this tab's state: a forged "not signed in" can only stop one automatic sign-in.
+  if (!fresh || !state || pending.state !== state) return { kind: "ignored" };
+  if (!token) return pending.auto ? { kind: "not-signed-in" } : { kind: "ignored" };
+  return { kind: "token", handoff: { token, state, intent: pending.intent }, auto: pending.auto };
 }
 
 /**
@@ -99,17 +184,16 @@ function takePending(): PendingSignIn | null {
  * exchanged. Called at start-up, before the first render, and when the fragment changes.
  */
 export function takeHandoff(now = Date.now()): Handoff | null {
-  const url = new URL(location.href);
-  const token = new URLSearchParams(url.hash.slice(1)).get("token");
-  const state = url.searchParams.get(STATE_PARAM);
-  if (!token && state === null) return null;
-  url.searchParams.delete(STATE_PARAM);
-  history.replaceState(history.state, "", `${url.pathname}${url.search}${token ? "" : url.hash}`);
-  if (!token) return null;
-  const pending = takePending();
-  const fresh = pending !== null && now >= pending.startedAt && now - pending.startedAt <= PENDING_TTL;
-  if (!fresh || !state || pending.state !== state) return null;
-  return { token, state, intent: pending.intent };
+  const returned = takeReturned(now, false);
+  return returned?.kind === "token" ? returned.handoff : null;
+}
+
+/**
+ * `takeHandoff` for a board with automatic sign-in: it also reads and removes the host's
+ * "not signed in" (`#error=login_required`), and says what came back.
+ */
+export function takeReturn(now = Date.now()): Return | null {
+  return takeReturned(now, true);
 }
 
 type HandoffOutcome = { viewer: Viewer } | { notice: "again" | "unavailable" };
@@ -132,12 +216,15 @@ export function AuthProvider(props: {
   announce: (text: string) => void;
   /** A handoff token from the URL, for a sign-in this tab started (see `takeHandoff`). */
   handoff: Handoff | null;
+  /** The viewer, when the page found it before the first render (automatic sign-in does). */
+  viewer?: Viewer | null | undefined;
 }) {
   const { children, announce, handoff } = props;
   const config = useConfig();
   const { labels } = config;
   const appName = config.signIn?.appName ?? config.name;
-  const [viewer, setViewer] = useState<Viewer | null>(null);
+  const [viewer, setViewer] = useState<Viewer | null>(props.viewer ?? null);
+  const knownViewer = props.viewer !== undefined;
   const [generation, setGeneration] = useState(0);
   const [notice, setNotice] = useState<Notice>(handoff ? "progress" : null);
   const [prompt, setPrompt] = useState<{ reason: "vote" | "post"; intent?: Intent } | null>(null);
@@ -189,7 +276,7 @@ export function AuthProvider(props: {
     if (started.current) return;
     started.current = true;
     if (handoff) exchange(handoff);
-    else {
+    else if (!knownViewer) {
       fetchViewer()
         .then((found) => {
           setViewer(found);
@@ -198,7 +285,7 @@ export function AuthProvider(props: {
           setViewer(null);
         });
     }
-  }, [exchange, handoff]);
+  }, [exchange, handoff, knownViewer]);
 
   // A token can also arrive without a page load (a same-page redirect from the host).
   useEffect(() => {
@@ -216,16 +303,9 @@ export function AuthProvider(props: {
     (intent?: Intent) => {
       if (!config.signIn) return;
       const state = randomState();
-      const pending: PendingSignIn = { state, startedAt: Date.now(), intent: intent ?? null };
-      try {
-        sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
-      } catch {
-        // Without storage the returning token can't be matched to this tab, so it won't be used.
-      }
-      // Always come back to the board's own origin, carrying this sign-in's state.
-      const returnTo = new URL(`${location.pathname}${location.search}`, config.signIn.origin);
-      returnTo.searchParams.set(STATE_PARAM, state);
-      location.assign(config.signIn.url.replace("{returnTo}", encodeURIComponent(returnTo.href)));
+      // Without storage the returning token can't be matched to this tab, so it won't be used.
+      savePending({ state, startedAt: Date.now(), intent: intent ?? null, auto: false });
+      location.assign(signInUrl(config.signIn, state));
     },
     [config.signIn],
   );
@@ -250,6 +330,8 @@ export function AuthProvider(props: {
       },
       signOut: async () => {
         await requestSignOut().catch(() => undefined);
+        // Signing out sticks: automatic sign-in doesn't sign them back in this browser session.
+        if (config.signIn?.auto) markAutoSignInTried(config.basePath);
         setViewer(null);
         setGeneration((n) => n + 1);
         toast(labels.signedOut);
@@ -267,7 +349,19 @@ export function AuthProvider(props: {
       toast,
       announce,
     }),
-    [viewer, generation, config.signIn, appName, notice, exchange, startSignIn, labels, toast, announce],
+    [
+      viewer,
+      generation,
+      config.signIn,
+      config.basePath,
+      appName,
+      notice,
+      exchange,
+      startSignIn,
+      labels,
+      toast,
+      announce,
+    ],
   );
 
   return (

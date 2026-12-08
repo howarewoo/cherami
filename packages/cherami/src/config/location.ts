@@ -72,3 +72,12 @@ export function isOnBoard(url: string | URL, location: BoardLocation): boolean {
   const { basePath } = location;
   return basePath === "" || parsed.pathname === basePath || parsed.pathname.startsWith(`${basePath}/`);
 }
+
+/**
+ * A board cookie's full name and `Path`. At the root of its host it's `__Host-<name>` with
+ * `Path=/`: HTTPS only and pinned to the exact host. Under a path, `__Host-` would require
+ * `Path=/` and send the cookie with every request to the rest of the site, so it's
+ * `__Secure-<name>` instead, with the board's path and a trailing slash, such as `/feedback/`.
+ */
+export const cookieScope = (cookie: string, basePath = "") =>
+  basePath ? { name: `__Secure-${cookie}`, path: `${basePath}/` } : { name: `__Host-${cookie}`, path: "/" };

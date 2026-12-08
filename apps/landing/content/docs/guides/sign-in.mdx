@@ -69,6 +69,8 @@ For each request, it:
 2. Asks `getUser` who's signed in. If nobody is, it returns what `signIn` returns. `returnHere` is this route's full URL, `return_to` included, so after signing in your app sends the person back here and the sign-in carries on.
 3. Mints a token for the person and redirects (303) to the board page with the token in its fragment.
 
+When the board asks "don't prompt" (`prompt=none`, for [automatic sign-in](#sign-people-in-automatically)), step 2 never calls `signIn`: someone signed out goes straight back to the board page with "not signed in" (`#error=login_required`) and no token.
+
 Only `id` and `name` reach the board. `id` is your app's stable user ID, up to 255 characters, and `name` is shown on the person's posts.
 
 `returnHere` comes from the request's URL. Behind a proxy that rewrites the host, check that your server sees the public address, or the person comes back to the wrong place after signing in.
@@ -94,6 +96,31 @@ Deploy the board and your app, then select **Sign in** on the board.
 
 `host.issuer` is optional. If you set it, pass the same value to `signInHandler` as `issuer`, and the board refuses tokens without it.
 
+## Sign people in automatically
+
+With `host.autoSignIn: true`, someone already signed in to your app opens the board and is signed in, with no **Sign in** and no login screen. `cherami init` turns it on; a board set up before it existed has it off until you add it:
+
+```ts title="cherami.config.ts"
+host: {
+  signInUrl: "https://lantern.example/feedback/sign-in?return_to={returnTo}",
+  autoSignIn: true,
+},
+```
+
+On the first visit in a browser session, when the person has no board session, the board's page opens `host.signInUrl` once with `prompt=none` added, the same "don't prompt" request as OpenID Connect's. Your route answers right away, either way:
+
+- Someone signed in to your app comes back with a token and lands signed in on the page they opened, path and query kept, after one redirect.
+- Someone signed out comes back with "not signed in" and no token. The board shows itself signed out, and **Sign in** works as before.
+
+`signInHandler` answers both. Only turn the switch on once your route does: a route that ignores `prompt=none` sends signed-out people to your login screen the moment they open the board. With the switch off, the board never sends `prompt=none` and behaves as before.
+
+The board tries once per browser session, across its tabs, and not again after someone signs out on the board. It never redirects from the server, so `/mcp`, the API, crawlers and visitors without JavaScript see the public board as before. If your app can't be reached, the board loads for reading without the round trip. [How sign-in works](/docs/explanation/sign-in/#automatic-sign-in) has the details.
+
+**Check:** each check needs a fresh browser session with no board session. A new ordinary window doesn't give you one, because it shares the browser's session cookies. Use a private (incognito) window, and close every other private window first, since they share one session too. Or clear the board's cookies for its address in your browser's settings, which removes both its session and its note that it already tried. Signing out on the board isn't enough, because that notes a try too.
+
+- In a fresh private window, sign in to your app, then open the board in a tab of that window. After one quick redirect, the header shows your name, with no **Sign in**, no login screen and no "Signed in as" message.
+- Close that window and open another fresh private window. Without signing in to your app, open the board. It shows **Sign in** after one quick redirect, never your app's login screen, and reloading doesn't redirect again.
+
 ## Build the route yourself
 
 If your sign-in can't fit one handler, for example because the route shows a form first, use the parts `signInHandler` is made of. They all take `secret` (or `key`, below).
@@ -101,20 +128,24 @@ If your sign-in can't fit one handler, for example because the route shows a for
 `handoffRedirect` checks `return_to`, mints the token and returns the URL to redirect to:
 
 ```ts
-import { handoffRedirect } from "cherami/host";
+import { handoffRedirect, isNoPrompt } from "cherami/host";
 
-// GET /feedback/sign-in?return_to=…, once the person is signed in
+// GET /feedback/sign-in?return_to=…
+const user = await currentUser(request);
+// Someone signed out signs in to your app first, unless the board asked "don't prompt".
+if (!user && !isNoPrompt(request)) return Response.redirect(loginUrl(request.url), 303);
 const location = await handoffRedirect({
   returnTo: url.searchParams.get("return_to"),
   boardUrl: "https://feedback.lantern.example",
-  user: { id: user.id, name: user.displayName },
+  // null answers "not signed in", with no token.
+  user: user ? { id: user.id, name: user.displayName } : null,
   secret: env.CHERAMI_SECRET,
 });
 if (!location) return new Response("Not a sign-in from the feedback board", { status: 400 });
 return Response.redirect(location, 303);
 ```
 
-For anything that isn't a board page with a sign-in state, it returns null: answer with an error and redirect nowhere.
+For anything that isn't a board page with a sign-in state, it returns null: answer with an error and redirect nowhere. `isNoPrompt` says whether the board asked "don't prompt" (`prompt=none`, for [automatic sign-in](#sign-people-in-automatically)); then never show your login screen, and pass `user: null` when nobody is signed in.
 
 `checkReturnTo` and `mintHandoffToken` are the two halves. Check `return_to` when the request arrives, and mint after the person signs in:
 
@@ -335,6 +366,14 @@ The browser dropped the token without sending it to the board, because it didn't
 - the browser blocks session storage for the board.
 
 Start the sign-in from the board, in the same tab, and pass `return_to` through unchanged. If your app's own sign-in sits in between, check it sends the person back to `returnHere` exactly.
+
+### Opening the board shows your app's login screen
+
+`host.autoSignIn` is on, and your sign-in route doesn't answer "don't prompt". Update the route to `signInHandler` from this release, or check `isNoPrompt(request)` before sending someone to your login, as in [Build the route yourself](#build-the-route-yourself). Until then, turn `host.autoSignIn` off.
+
+### Signed in to your app, but the board opens signed out
+
+Automatic sign-in tries once per browser session, so the board doesn't try again after an earlier visit while you were signed out of your app, or after you signed out on the board. Select **Sign in**, or start a fresh browser session: a private window (with every other private window closed), or after clearing the board's cookies. A new ordinary window shares the session, so it doesn't try again. It also doesn't try when the browser blocks cookies or session storage for the board, or when your app's sign-in route didn't answer within 3 seconds.
 
 ### Signed in, then signed out after a reload on localhost
 

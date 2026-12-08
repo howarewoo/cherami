@@ -74,11 +74,14 @@ export default defineConfig({
   host: {
     // Your app signs people in with the secret it shares with the board, CHERAMI_SECRET (in .dev.vars).
     signInUrl: "http://localhost:8788/feedback/sign-in?return_to={returnTo}",
+    // People signed in to your app arrive signed in: the board asks signInUrl once per browser session,
+    // marked "don't prompt" (prompt=none), and your route answers without showing its login screen.
+    autoSignIn: true,
   },
 });
 ```
 
-`url` is the board's own address: here, where it runs locally. Once it's online, that's its own hostname, such as `https://feedback.lantern.example`, or a path on Lantern's site, such as `https://lantern.example/feedback` (step 7). `host` tells the board where to send people to sign in. The secret isn't in the config, which git keeps: the board reads it from `.dev.vars` locally, and from a Worker secret once deployed. Every field is in the [configuration reference](/docs/reference/configuration/).
+`url` is the board's own address: here, where it runs locally. Once it's online, that's its own hostname, such as `https://feedback.lantern.example`, or a path on Lantern's site, such as `https://lantern.example/feedback` (step 7). `host` tells the board where to send people to sign in, and `autoSignIn` signs in people who are already signed in to Lantern as soon as they open the board. The secret isn't in the config, which git keeps: the board reads it from `.dev.vars` locally, and from a Worker secret once deployed. Every field is in the [configuration reference](/docs/reference/configuration/).
 
 Open `theme.css`. A theme sets any of the board's `--ca-*` variables; this one changes the accent colour, the heading font and the corners:
 
@@ -151,6 +154,8 @@ node --env-file=.dev.vars dev-host.mjs
 Back on [http://localhost:8787](http://localhost:8787), select **Sign in**. The browser goes to the stand-in and straight back.
 
 **Check:** the header shows Maya R.'s initials and name, and a message says "Signed in as Maya R.".
+
+With `autoSignIn`, you won't need **Sign in** next time. It tries once per browser session, and it didn't sign you in when you first opened the board in step 4, because Lantern's side wasn't running yet. To see it, close every private (incognito) window, then open [http://localhost:8787](http://localhost:8787) in a new private window while the stand-in runs. A new ordinary window shares this session, so it wouldn't try again. **Check:** after one quick redirect, the header shows Maya R. signed in, with no **Sign in**, no login screen and no "Signed in as" message.
 
 Select **New post**, type a title such as "Dark mode for the reading view", and select **Post**.
 
