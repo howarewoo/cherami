@@ -1,0 +1,317 @@
+/*
+  Cher Ami theme contract: every custom property a host can set, with its default.
+
+  Components read only these properties (Stylelint enforces it). A host's theme.css sets any
+  subset on :root and wins over these defaults whatever the load order, because the defaults
+  live in a cascade layer and host CSS does not. Colours use light-dark(), so one declaration
+  covers both schemes. See docs/theming.md for the full reference.
+
+  The comment directly above each property is its description. The docs site builds the theme
+  variables reference from them and fails to build if one is missing. A comment followed by a
+  blank line starts a group.
+*/
+@layer cherami.theme, cherami.components;
+
+@layer cherami.theme {
+  :root {
+    color-scheme: light dark;
+
+    /* Colours */
+
+    /* Page background behind everything. */
+    --ca-color-canvas: light-dark(#f7f7f5, #141516);
+    /* Background of the header, the post list and other raised areas. */
+    --ca-color-surface: light-dark(#ffffff, #1b1c1e);
+    /* Quieter fill for selected controls and neutral badges. */
+    --ca-color-surface-muted: light-dark(#f0f0ed, #222326);
+    /* Fill under a row or link while the pointer is over it. */
+    --ca-color-surface-hover: light-dark(#f4f4f1, #26272a);
+    /* Main text colour. */
+    --ca-color-text: light-dark(#1d1e20, #e8e8e6);
+    /* Secondary text: intros, dates, author names and counts. */
+    --ca-color-text-muted: light-dark(#5f6166, #a3a5aa);
+    /* Decorative lines between rows and around panels. */
+    --ca-color-border: light-dark(#e3e3df, #2c2d31);
+    /* Stronger edges, such as the empty-state outline. */
+    --ca-color-border-strong: light-dark(#c9c9c4, #44464b);
+    /* The one accent: the current filter, In progress and the focus ring. */
+    --ca-color-accent: light-dark(#3f5d78, #9dbad3);
+    /* Text on a solid accent fill. */
+    --ca-color-accent-contrast: light-dark(#ffffff, #141516);
+    /* Light accent fill behind the current filter and In progress. */
+    --ca-color-accent-soft: light-dark(#e9eef3, #232c35);
+    /* Link text colour. */
+    --ca-color-link: var(--ca-color-text);
+    /* Gap between link text and its underline. */
+    --ca-link-underline-offset: 0.2em;
+    /* Background of selected text. */
+    --ca-color-selection: light-dark(#d6e1ea, #33475a);
+    /* Colour of selected text. inherit keeps the text colour. */
+    --ca-color-selection-text: inherit;
+    /* Background of menus and popovers. */
+    --ca-color-floating: var(--ca-color-surface);
+
+    /* Status colours: neutral by default; a host may tint them. */
+
+    /* Default text colour for every status badge. */
+    --ca-color-status-text: var(--ca-color-text-muted);
+    /* Default fill for every status badge. */
+    --ca-color-status-surface: var(--ca-color-surface-muted);
+    /* Open badge text. */
+    --ca-color-status-open: var(--ca-color-status-text);
+    /* Open badge fill. */
+    --ca-color-status-open-surface: var(--ca-color-status-surface);
+    /* Planned badge text. */
+    --ca-color-status-planned: var(--ca-color-status-text);
+    /* Planned badge fill. */
+    --ca-color-status-planned-surface: var(--ca-color-status-surface);
+    /* In progress badge text. */
+    --ca-color-status-progress: var(--ca-color-accent);
+    /* In progress badge fill. */
+    --ca-color-status-progress-surface: var(--ca-color-accent-soft);
+    /* Done badge text. */
+    --ca-color-status-done: var(--ca-color-status-text);
+    /* Done badge fill. */
+    --ca-color-status-done-surface: var(--ca-color-status-surface);
+    /* Declined badge text. */
+    --ca-color-status-declined: var(--ca-color-status-text);
+    /* Declined badge fill. */
+    --ca-color-status-declined-surface: transparent;
+    /* Status badge outlines: none by default except Declined. */
+
+    /* Default outline for every status badge. */
+    --ca-color-status-border: transparent;
+    /* Open badge outline. */
+    --ca-color-status-open-border: var(--ca-color-status-border);
+    /* Planned badge outline. */
+    --ca-color-status-planned-border: var(--ca-color-status-border);
+    /* In progress badge outline. */
+    --ca-color-status-progress-border: var(--ca-color-status-border);
+    /* Done badge outline. */
+    --ca-color-status-done-border: var(--ca-color-status-border);
+    /* Declined badge outline. */
+    --ca-color-status-declined-border: var(--ca-color-border);
+
+    /* Type */
+
+    /* Font for all interface text. */
+    --ca-font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    /* Font for the board heading and section headings. */
+    --ca-font-heading: var(--ca-font-body);
+    /* Font for vote counts and other figures. */
+    --ca-font-numeric: var(--ca-font-body);
+    /* Font for post titles in lists and on the post page. */
+    --ca-font-title: var(--ca-font-heading);
+    /* Font for the product name in the header. */
+    --ca-font-brand: var(--ca-font-body);
+    /* Font for code and commands. */
+    --ca-font-code: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+    /* Regular text weight. */
+    --ca-font-weight-regular: 400;
+    /* Weight for controls and badges. */
+    --ca-font-weight-medium: 500;
+    /* Weight for titles and vote counts. */
+    --ca-font-weight-strong: 600;
+    /* Badges, dates and other small print. */
+    --ca-font-size-xs: 0.8125rem;
+    /* Controls, intros and excerpts. */
+    --ca-font-size-sm: 0.875rem;
+    /* Body text and post titles in the list. */
+    --ca-font-size-md: 1rem;
+    /* Vote counts and empty-state headings. */
+    --ca-font-size-lg: 1.125rem;
+    /* Post titles on phones. */
+    --ca-font-size-xl: 1.375rem;
+    /* Post titles on the post page. */
+    --ca-font-size-2xl: 1.75rem;
+    /* Line height for headings and figures. */
+    --ca-line-height-tight: 1.25;
+    /* Line height for body text. */
+    --ca-line-height-body: 1.5;
+    /* Letter spacing for headings. */
+    --ca-letter-spacing-heading: -0.01em;
+    /* Weight of the board heading. */
+    --ca-font-weight-heading: var(--ca-font-weight-strong);
+    /* Case of the board heading, for example uppercase. */
+    --ca-text-transform-heading: none;
+    /* Size of the board heading. */
+    --ca-font-size-heading: var(--ca-font-size-2xl);
+    /* Weight of the product name in the header. */
+    --ca-font-weight-brand: var(--ca-font-weight-strong);
+    /* Size of the product name in the header. */
+    --ca-font-size-brand: var(--ca-font-size-md);
+    /* Case of the product name in the header. */
+    --ca-text-transform-brand: none;
+
+    /* Shape */
+
+    /* Small corners: buttons inside controls. */
+    --ca-radius-sm: 6px;
+    /* Medium corners: controls and vote boxes. */
+    --ca-radius-md: 8px;
+    /* Large corners: the post list and panels. */
+    --ca-radius-lg: 12px;
+    /* Fully rounded ends: filters and badges. */
+    --ca-radius-pill: 999px;
+    /* Width of every line and outline. */
+    --ca-border-width: 1px;
+
+    /* Space: one unit drives the whole scale. */
+
+    /* One step of spacing. Every space value below is a multiple of it. */
+    --ca-space-unit: 4px;
+    /* 1 unit. */
+    --ca-space-1: calc(var(--ca-space-unit) * 1);
+    /* 2 units. */
+    --ca-space-2: calc(var(--ca-space-unit) * 2);
+    /* 3 units. */
+    --ca-space-3: calc(var(--ca-space-unit) * 3);
+    /* 4 units. */
+    --ca-space-4: calc(var(--ca-space-unit) * 4);
+    /* 5 units. */
+    --ca-space-5: calc(var(--ca-space-unit) * 5);
+    /* 6 units. */
+    --ca-space-6: calc(var(--ca-space-unit) * 6);
+    /* 8 units. */
+    --ca-space-8: calc(var(--ca-space-unit) * 8);
+    /* 10 units. */
+    --ca-space-10: calc(var(--ca-space-unit) * 10);
+    /* 12 units. */
+    --ca-space-12: calc(var(--ca-space-unit) * 12);
+
+    /* Sizes and layout */
+
+    /* Height of filters, sort and other controls. */
+    --ca-size-control: 36px;
+    /* Smallest tap target for links and menu items. */
+    --ca-size-target: 44px;
+    /* Icon size. */
+    --ca-size-icon: 16px;
+    /* Logo height in the header. */
+    --ca-size-logo: 24px;
+    /* Width and height of the vote box. */
+    --ca-size-vote: 56px;
+    /* Width of the board column. */
+    --ca-content-width: 720px;
+
+    /* Component recipes: built from the roles above, so a host can restyle a part without new CSS. */
+
+    /* Height of the header bar. */
+    --ca-size-header: 56px;
+    /* Space between status filters. */
+    --ca-filter-gap: var(--ca-space-1);
+    /* Side padding inside each status filter. */
+    --ca-filter-padding: var(--ca-space-3);
+    /* Corners of each status filter. */
+    --ca-filter-radius: var(--ca-radius-pill);
+    /* Line under the row of status filters. transparent hides it. */
+    --ca-filter-rule: transparent;
+    /* Fill of the current status filter. */
+    --ca-filter-current-surface: var(--ca-color-accent-soft);
+    /* Text colour of the current status filter. */
+    --ca-filter-current-text: var(--ca-color-accent);
+    /* Extra mark on the current filter, such as an underline drawn with an inset shadow. */
+    --ca-filter-current-indicator: none;
+    /* Weight of the current status filter. */
+    --ca-filter-current-weight: var(--ca-font-weight-medium);
+    /* Corners of status badges. */
+    --ca-badge-radius: var(--ca-radius-pill);
+    /* Padding inside status badges. */
+    --ca-badge-padding: 0 var(--ca-space-2);
+    /* Edge of the sort control, selects and menus. */
+    --ca-control-border: var(--ca-color-border);
+    /* Corners of the Top, Trending and New sort control. Use the pill radius with the option radius for a pill. */
+    --ca-segmented-radius: var(--ca-radius-md);
+    /* Space between the sort control's edge and its options. */
+    --ca-segmented-padding: var(--ca-space-1);
+    /* Corners of each sort option, including the pressed one. */
+    --ca-segmented-option-radius: var(--ca-radius-sm);
+    /* Side padding inside each sort option. */
+    --ca-segmented-option-padding: var(--ca-space-3);
+
+    /* Sign-in, posting and voting */
+
+    /* Field errors and an over-limit character count. */
+    --ca-color-error: light-dark(#a3342b, #f2a49a);
+    /* Behind the New post and sign-in sheets. */
+    --ca-color-backdrop: light-dark(rgb(20 20 22 / 28%), rgb(0 0 0 / 56%));
+    /* Vote button fill once the viewer has voted. */
+    --ca-vote-current-surface: var(--ca-color-accent-soft);
+    /* Vote button text and arrow once voted. */
+    --ca-vote-current-text: var(--ca-color-accent);
+    /* Vote button edge once voted. */
+    --ca-vote-current-border: var(--ca-color-accent);
+    /* Fill of New post, Post and "Sign in with <app>". */
+    --ca-button-primary-surface: var(--ca-color-accent);
+    /* Text on those buttons. */
+    --ca-button-primary-text: var(--ca-color-accent-contrast);
+    /* Fill of the title and details fields. */
+    --ca-field-surface: var(--ca-color-surface);
+    /* Edge of the title and details fields. */
+    --ca-field-border: var(--ca-control-border);
+    /* Size of the signed-in indicator's initials. */
+    --ca-size-avatar: 24px;
+    /* Fill behind the initials. */
+    --ca-avatar-surface: var(--ca-color-surface-muted);
+    /* Colour of the initials. */
+    --ca-avatar-text: var(--ca-color-text);
+    /* Width of a sheet on wide screens; phones use the full width. */
+    --ca-dialog-width: 560px;
+
+    /* Moderation: seen only by admins */
+
+    /* Fill of admin-only notices, such as the one on a hidden post's page. */
+    --ca-admin-surface: var(--ca-color-surface-muted);
+    /* Title and excerpt colour of a hidden post in an admin's list. */
+    --ca-hidden-text: var(--ca-color-text-muted);
+    /* Text and icon of the Hidden badge. */
+    --ca-hidden-badge-text: var(--ca-color-text-muted);
+    /* Fill of the Hidden badge. */
+    --ca-hidden-badge-surface: transparent;
+    /* Dashed edge of the Hidden badge and the hidden-post notice. */
+    --ca-hidden-badge-border: var(--ca-color-border-strong);
+    /* Brief wash on a post an admin just changed. */
+    --ca-changed-surface: var(--ca-color-accent-soft);
+
+    /* Shadows */
+
+    /* Soft shadow under the post list. */
+    --ca-shadow-sm: 0 1px 2px light-dark(rgb(20 20 22 / 6%), rgb(0 0 0 / 30%));
+    /* Shadow under menus and popovers. */
+    --ca-shadow-md: 0 6px 20px light-dark(rgb(20 20 22 / 8%), rgb(0 0 0 / 40%));
+
+    /* Focus ring */
+
+    /* Colour of the keyboard focus ring. */
+    --ca-focus-ring-color: var(--ca-color-accent);
+    /* Width of the focus ring. */
+    --ca-focus-ring-width: 2px;
+    /* Gap between an element and its focus ring. */
+    --ca-focus-ring-offset: 2px;
+
+    /* Motion: data changes only (sort, filter, votes, new posts, sheets). Reduced motion makes them instant. */
+
+    /* Length of data-change animations: rows after a sort or filter, vote counts, a new post, sheets. Reduced motion makes them instant. */
+    --ca-motion-duration: 200ms;
+    /* Easing for those animations. */
+    --ca-motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    /* How long rows take to move after a sort or filter change. */
+    --ca-motion-duration-list: var(--ca-motion-duration);
+    /* How long a vote count takes to roll to its new number. */
+    --ca-motion-duration-count: var(--ca-motion-duration);
+    /* How long the New post and sign-in sheets take to open and close. */
+    --ca-motion-duration-sheet: var(--ca-motion-duration);
+    /* How long toasts and the sign-in notice take to appear, and the vote button to change colour. */
+    --ca-motion-duration-feedback: var(--ca-motion-duration);
+    /* How long a new post stays highlighted in the list. */
+    --ca-motion-duration-highlight: calc(var(--ca-motion-duration) * 6);
+  }
+
+  /* The brand config's colorScheme: "system" follows the visitor's setting. */
+  :root[data-ca-scheme="light"] {
+    color-scheme: light;
+  }
+  :root[data-ca-scheme="dark"] {
+    color-scheme: dark;
+  }
+}
