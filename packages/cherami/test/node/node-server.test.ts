@@ -5,7 +5,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import example from "../../../../examples/demo-host/cherami.config";
+import demo from "../../../../examples/demo-host/cherami.config";
 import { buildBoard } from "../../src/cli/build";
 import { libsqlTarget, migrate } from "../../src/cli/migrate";
 import { serve, type BoardServer } from "../../src/node";
@@ -13,6 +13,9 @@ import type { Database } from "../../src/worker/database";
 import { createHandler } from "../../src/worker/handler";
 import { libsqlDatabase } from "../../src/worker/libsql";
 import { sha256 } from "../../src/worker/session";
+
+// The demo board keeps images in R2, which a Node server or Vercel Function can't bind yet.
+const example = { ...demo, images: false };
 
 const ORIGIN = example.origin!;
 const tmp = mkdtempSync(join(tmpdir(), "cherami-node-"));

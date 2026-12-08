@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import type { Status } from "../../config/types";
-import { fetchPost, NotFoundError, type PostDetail } from "../api";
+import { fetchPost, NotFoundError, type PostDetail, type PostImage } from "../api";
 import { useAuth } from "../auth";
 import { useConfig } from "../config-context";
 import { fill, formatDate, votesWord } from "../format";
 import { ChevronLeft, Eye } from "./icons";
 import { Link } from "./Link";
-import { ModerationRecord, PostMenu, useModerate } from "./Moderation";
+import { ModerationRecord, PostMenu, useImageRemoval, useModerate } from "./Moderation";
+import { PostImages } from "./PostImages";
 import { StatusBadge } from "./parts";
 import { PostSheet } from "./PostSheet";
 import { VoteButton } from "./Vote";
@@ -27,6 +28,7 @@ export function PostPage({
   const { generation } = auth;
   const admin = auth.viewer?.admin === true;
   const moderate = useModerate();
+  const imageRemoval = useImageRemoval();
   const [changed, setChanged] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const moreButton = useRef<HTMLDivElement>(null);
@@ -86,6 +88,27 @@ export function PostPage({
     setResult((current) => ({ ...current, state: { kind: "ready", post: next } }));
     setChanged(true);
     setTimeout(() => setChanged(false), 1600);
+  };
+  const show = (next: typeof post) => setResult((current) => ({ ...current, state: { kind: "ready", post: next } }));
+  // An admin removes one image: gone at once, with Undo in the toast. Its file is deleted later.
+  const removeImage = async (image: PostImage) => {
+    const updated = await imageRemoval(post.id, image.id, true);
+    if (!updated) return false;
+    show(updated);
+    auth.toast(labels.imageRemovedToast, { label: labels.undo, run: () => void restoreImage(image) });
+    auth.announce(labels.imageRemovedToast);
+    return true;
+  };
+  const restoreImage = async (image: PostImage) => {
+    const updated = await imageRemoval(post.id, image.id, false);
+    if (!updated) return;
+    show(updated);
+    auth.toast(labels.imageRestoredToast);
+    auth.announce(labels.imageRestoredToast);
+    // Focus goes to the restored image's More (⋯), where the removal started.
+    requestAnimationFrame(() =>
+      document.querySelector<HTMLElement>(`[data-image-id="${image.id}"] .ca-row-action`)?.focus(),
+    );
   };
   const changeStatus = async (next: Status) => {
     const updated = await moderate(post.id, { status: next });
@@ -159,6 +182,7 @@ export function PostPage({
                 ))}
               </div>
             ) : null}
+            {post.images?.length ? <PostImages images={post.images} admin={admin} onRemove={removeImage} /> : null}
           </div>
           <VoteButton post={post} withWord />
         </div>

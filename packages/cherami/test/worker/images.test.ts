@@ -27,6 +27,7 @@ const auth: AuthAdapter = {
   isAdmin: (user) => user.hostUserId === "admin",
 };
 const withImages = resolveConfig({ ...example, images: true }, brandUrl);
+const withoutImages = resolveConfig({ ...example, images: false }, brandUrl);
 const app = createApp({ auth: () => auth }, withImages);
 
 /** Each request's background work (the prune after a write), to wait for. */
@@ -147,7 +148,7 @@ describe("uploading", () => {
   });
 
   it("doesn't exist when uploads are off", async () => {
-    const off = createApp({ auth: () => auth });
+    const off = createApp({ auth: () => auth }, withoutImages);
     expect((await call("POST", "/api/images", { raw: PNG, cookie: member }, off)).status).toBe(404);
     const id = await upload(member);
     const response = await call("POST", "/api/posts", { body: { title: "Idea", images: [id] }, cookie: member }, off);
@@ -305,7 +306,7 @@ describe("moderation", () => {
   it("keeps showing, serving and removing images after uploads are turned off", async () => {
     const id = await upload(member);
     const post = await postWith(member, [id]);
-    const off = createApp({ auth: () => auth });
+    const off = createApp({ auth: () => auth }, withoutImages);
     const shown = ((await (await call("GET", `/api/posts/${post.id}`, {}, off)).json()) as { post: PostDetail }).post;
     expect(shown.images?.map((i) => i.id)).toEqual([id]);
     expect((await call("GET", `/api/images/${id}`, {}, off)).status).toBe(200);
@@ -328,7 +329,7 @@ describe("storage", () => {
   it("shows no images when uploads are off and the storage is gone", async () => {
     const id = await upload(member);
     const post = await postWith(member, [id]);
-    const bare = createApp({ auth: () => auth, storage: () => null });
+    const bare = createApp({ auth: () => auth, storage: () => null }, withoutImages);
     const shown = ((await (await call("GET", `/api/posts/${post.id}`, {}, bare)).json()) as { post: PostDetail }).post;
     expect(shown).not.toHaveProperty("images");
     expect(shown).not.toHaveProperty("imageCount");

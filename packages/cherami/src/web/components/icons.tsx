@@ -73,3 +73,36 @@ export const Eye = () => (
     <circle cx="8" cy="8" r="2" />
   </svg>
 );
+
+export const ChevronRight = () => (
+  <svg {...common}>
+    <path d="M6 3.5 10.5 8 6 12.5" />
+  </svg>
+);
+
+export const ImageIcon = () => (
+  <svg {...common}>
+    <rect x="2.5" y="3" width="11" height="10" rx="1.5" />
+    <circle cx="6" cy="6.5" r="1" />
+    <path d="m3 12 3.5-3.5 2.5 2.5 1.5-1.5 2.5 2.5" />
+  </svg>
+);
+
+export const Retry = () => (
+  <svg {...common}>
+    <path d="M3 8a5 5 0 1 0 1.5-3.5" />
+    <path d="M3 2.5v2.5h2.5" />
+  </svg>
+);
+
+export const Trash = () => (
+  <svg {...common}>
+    <path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.5 8.5h6l.5-8.5" />
+  </svg>
+);
+
+export const Expand = () => (
+  <svg {...common}>
+    <path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9" />
+  </svg>
+);

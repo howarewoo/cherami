@@ -1,0 +1,465 @@
+/*
+  Images, seen only when the host turns on image uploads: the New post sheet's Images field (a strip
+  of square previews), the post page's preview row, an admin's image menu chip, the enlarged view
+  and a list row's image count. Token-only like board.css: every value is a --ca-* property from
+  src/theme/contract.css or an allowed literal.
+*/
+@layer cherami.components {
+  /* ── New post sheet: the Images field ─────────────────────────────────────────────────────── */
+  /* A fieldset (a group named by its label), without the browser's frame. */
+  [data-ca="image-field"] {
+    min-inline-size: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    gap: var(--ca-space-2);
+  }
+  .ca-image-field-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ca-space-1) var(--ca-space-3);
+  }
+  .ca-field-label {
+    font-size: var(--ca-font-size-sm);
+    font-weight: var(--ca-font-weight-medium);
+  }
+  .ca-field-label span {
+    color: var(--ca-color-text-muted);
+    font-weight: var(--ca-font-weight-regular);
+  }
+  /* "Add images" sits at the end of the label row, a quiet button with the board's plus. */
+  [data-ca="image-add"] {
+    min-height: var(--ca-size-control);
+    margin-inline-end: calc(var(--ca-space-3) * -1);
+    padding-inline: var(--ca-space-3);
+  }
+  [data-ca="image-add"] .ca-icon {
+    color: var(--ca-color-text-muted);
+  }
+  .ca-image-hint {
+    color: var(--ca-color-text-muted);
+    font-size: var(--ca-font-size-xs);
+  }
+  .ca-image-errors {
+    display: grid;
+    gap: var(--ca-space-1);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: var(--ca-font-size-xs);
+  }
+  .ca-image-errors:empty {
+    display: none;
+  }
+  /* The strip: square previews in one row under the label, each with a small remove button. */
+  [data-ca="image-picks"] {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--ca-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  [data-ca="image-pick"] {
+    position: relative;
+    width: var(--ca-size-image-preview);
+    height: var(--ca-size-image-preview);
+    border: var(--ca-border-width) solid var(--ca-image-border);
+    border-radius: var(--ca-image-radius);
+    background: var(--ca-image-surface);
+  }
+  [data-ca="image-pick"] img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    object-fit: cover;
+  }
+  [data-ca="image-pick"][data-state="uploading"] img {
+    opacity: 0.6;
+  }
+  [data-ca="image-pick"][data-state="failed"] {
+    border-color: var(--ca-color-error);
+  }
+  [data-ca="image-pick"][data-state="failed"] img {
+    opacity: 0.35;
+  }
+  /* Upload progress: a thin bar inside the tile (a native progress element, restyled). */
+  .ca-pick-progress {
+    position: absolute;
+    inset-inline-start: var(--ca-space-2);
+    inset-block-end: var(--ca-space-2);
+    width: calc(100% - var(--ca-space-2) * 2);
+    height: var(--ca-space-1);
+    overflow: hidden;
+    border: 0;
+    border-radius: var(--ca-radius-pill);
+    background: var(--ca-progress-track);
+    color: var(--ca-progress-fill);
+    appearance: none;
+  }
+  .ca-pick-progress::-webkit-progress-bar {
+    background: var(--ca-progress-track);
+  }
+  .ca-pick-progress::-webkit-progress-value {
+    background: var(--ca-progress-fill);
+  }
+  .ca-pick-progress::-moz-progress-bar {
+    background: var(--ca-progress-fill);
+  }
+  /* The visible button is avatar-sized; its hit area reaches the 44px target. */
+  .ca-pick-remove {
+    position: absolute;
+    inset-block-start: var(--ca-space-1);
+    inset-inline-end: var(--ca-space-1);
+    display: inline-grid;
+    place-items: center;
+    width: var(--ca-size-avatar);
+    height: var(--ca-size-avatar);
+    padding: 0;
+    border: var(--ca-border-width) solid var(--ca-control-border);
+    border-radius: var(--ca-radius-pill);
+    background: var(--ca-color-floating);
+    color: var(--ca-color-text);
+    cursor: pointer;
+  }
+  .ca-pick-remove::before {
+    content: "";
+    position: absolute;
+    inset: calc((var(--ca-size-target) - var(--ca-size-avatar)) / -2);
+  }
+  .ca-pick-remove .ca-icon,
+  .ca-pick-retry .ca-icon {
+    width: var(--ca-font-size-sm);
+    height: var(--ca-font-size-sm);
+  }
+  .ca-pick-remove:hover {
+    background: var(--ca-color-surface-hover);
+  }
+  .ca-pick-retry {
+    position: absolute;
+    inset-inline: 0;
+    inset-block-end: var(--ca-space-1);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--ca-space-1);
+    width: fit-content;
+    height: var(--ca-size-avatar);
+    margin-inline: auto;
+    padding-inline: var(--ca-space-2);
+    border: var(--ca-border-width) solid var(--ca-color-error);
+    border-radius: var(--ca-radius-pill);
+    background: var(--ca-color-floating);
+    color: var(--ca-color-error);
+    font-size: var(--ca-font-size-xs);
+    font-weight: var(--ca-font-weight-medium);
+    cursor: pointer;
+  }
+  .ca-pick-retry::before {
+    content: "";
+    position: absolute;
+    inset: calc((var(--ca-size-target) - var(--ca-size-avatar)) / -2) 0;
+  }
+  .ca-pick-retry:hover {
+    background: var(--ca-color-surface-hover);
+  }
+  /* Paste and drop: the hint mentions them only with a pointer, and files dragged over tint the field. */
+  @media (hover: none) {
+    .ca-image-hint-paste {
+      display: none;
+    }
+  }
+  [data-ca="image-field"][data-dragover] {
+    border-radius: var(--ca-radius-md);
+    background: var(--ca-color-accent-soft);
+    box-shadow: 0 0 0 var(--ca-space-2) var(--ca-color-accent-soft);
+    outline: calc(var(--ca-border-width) * 2) dashed var(--ca-color-accent);
+    outline-offset: var(--ca-space-2);
+  }
+  [data-ca="image-field"][data-dragover] .ca-image-hint {
+    color: var(--ca-color-accent);
+    font-weight: var(--ca-font-weight-medium);
+  }
+
+  /* ── Post page: the preview row ──────────────────────────────────────────────────────────── */
+  /* One row of previews at one height; each is as wide as its own shape makes it (its aspect ratio
+     is set inline from the stored width and height, so nothing shifts as it loads). The row scrolls
+     sideways when it overflows, snapping to each preview's start on touch. */
+  [data-ca="post-images"] {
+    min-width: 0;
+  }
+  [data-ca="image-previews"] {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+  }
+  .ca-previews-track {
+    display: flex;
+    gap: var(--ca-space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-padding-inline: var(--ca-space-10);
+    scroll-snap-type: x mandatory;
+    scrollbar-width: thin;
+    scrollbar-color: var(--ca-color-border-strong) transparent;
+  }
+  .ca-previews-track > li {
+    flex: none;
+    scroll-snap-align: start;
+  }
+  /* Snapping helps a thumb; with a pointer it fights keyboard focus and the ‹ › buttons. */
+  @media (hover: hover) {
+    .ca-previews-track {
+      scroll-snap-type: none;
+    }
+  }
+  .ca-previews-track > li:first-child {
+    scroll-margin-inline-start: calc(var(--ca-space-10) * -1);
+  }
+  [data-ca="post-image"] {
+    position: relative;
+    width: auto;
+    height: var(--ca-image-preview-height);
+    margin: 0;
+  }
+  @media (min-width: 40em) {
+    [data-ca="post-image"] {
+      height: var(--ca-image-preview-height-wide);
+    }
+  }
+  .ca-image-open {
+    display: block;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    overflow: hidden;
+    border: var(--ca-border-width) solid var(--ca-image-border);
+    border-radius: var(--ca-image-radius);
+    background: var(--ca-image-surface);
+    cursor: zoom-in;
+  }
+  .ca-image-open:hover {
+    border-color: var(--ca-color-border-strong);
+  }
+  /* The focus ring sits inside the preview; the scrolling row would clip one outside it. */
+  .ca-image-open:focus-visible {
+    outline-offset: calc(var(--ca-focus-ring-width) * -1);
+  }
+  .ca-image-open img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+  /* The side with more previews fades out, through a mask: no colour is added. */
+  [data-ca="image-previews"][data-more-end] .ca-previews-track {
+    mask-image: linear-gradient(to right, currentColor calc(100% - var(--ca-space-10)), transparent);
+  }
+  [data-ca="image-previews"][data-more-start] .ca-previews-track {
+    mask-image: linear-gradient(to right, transparent, currentColor var(--ca-space-10));
+  }
+  [data-ca="image-previews"][data-more-start][data-more-end] .ca-previews-track {
+    mask-image: linear-gradient(
+      to right,
+      transparent,
+      currentColor var(--ca-space-10),
+      currentColor calc(100% - var(--ca-space-10)),
+      transparent
+    );
+  }
+  /* Right to left, the row starts on the right, so each fade moves to the other edge. */
+  [data-ca="image-previews"]:dir(rtl)[data-more-end] .ca-previews-track {
+    mask-image: linear-gradient(to left, currentColor calc(100% - var(--ca-space-10)), transparent);
+  }
+  [data-ca="image-previews"]:dir(rtl)[data-more-start] .ca-previews-track {
+    mask-image: linear-gradient(to left, transparent, currentColor var(--ca-space-10));
+  }
+  [data-ca="image-previews"]:dir(rtl)[data-more-start][data-more-end] .ca-previews-track {
+    mask-image: linear-gradient(
+      to left,
+      transparent,
+      currentColor var(--ca-space-10),
+      currentColor calc(100% - var(--ca-space-10)),
+      transparent
+    );
+  }
+  /* Quiet ‹ › at the row's ends, only with a pointer on wider screens and only toward more. */
+  .ca-previews-scroll {
+    position: absolute;
+    inset-block-start: calc(var(--ca-image-preview-height-wide) / 2 - var(--ca-size-control) / 2);
+    z-index: 2;
+    display: none;
+    width: var(--ca-size-control);
+    height: var(--ca-size-control);
+    padding: 0;
+    border: var(--ca-border-width) solid var(--ca-control-border);
+    border-radius: var(--ca-radius-pill);
+    background: var(--ca-color-floating);
+    box-shadow: var(--ca-shadow-sm);
+    color: var(--ca-color-text);
+    cursor: pointer;
+  }
+  .ca-previews-scroll[data-dir="prev"] {
+    inset-inline-start: var(--ca-space-1);
+  }
+  .ca-previews-scroll[data-dir="next"] {
+    inset-inline-end: var(--ca-space-1);
+  }
+  /* Its chevrons point toward the side they scroll to, also right to left. */
+  .ca-previews-scroll:dir(rtl) .ca-icon,
+  .ca-viewer-nav:dir(rtl) .ca-icon {
+    transform: scaleX(-1);
+  }
+  .ca-previews-scroll:hover {
+    background: var(--ca-color-surface-hover);
+  }
+  @media (hover: hover) and (min-width: 40em) {
+    [data-more-start] > .ca-previews-scroll[data-dir="prev"],
+    [data-more-end] > .ca-previews-scroll[data-dir="next"] {
+      display: inline-grid;
+      place-items: center;
+    }
+  }
+  /* The admin's More (⋯) for one image: the row action on a floating chip, so it reads on any picture. */
+  [data-ca="image-admin"] {
+    position: absolute;
+    inset-block-start: var(--ca-space-2);
+    inset-inline-end: var(--ca-space-2);
+    z-index: 1;
+  }
+  [data-ca="image-admin"] .ca-row-action {
+    margin: 0;
+    border-color: var(--ca-control-border);
+    background: var(--ca-color-floating);
+    box-shadow: var(--ca-shadow-sm);
+    color: var(--ca-color-text);
+  }
+
+  /* ── The enlarged view (Base UI Dialog) ─────────────────────────────────────────────────── */
+  [data-ca="image-viewer"] {
+    position: fixed;
+    inset: 0;
+    z-index: 3;
+    display: grid;
+    grid-template-rows: auto minmax(0, 1fr);
+    background: var(--ca-image-viewer-surface);
+    color: var(--ca-color-text);
+    outline: none;
+  }
+  .ca-viewer-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ca-space-3);
+    min-height: var(--ca-size-header);
+    padding-inline: var(--ca-space-4);
+  }
+  .ca-viewer-nav {
+    display: flex;
+    align-items: center;
+    gap: var(--ca-space-1);
+  }
+  .ca-viewer-count {
+    min-width: calc(var(--ca-size-target) * 1.5);
+    color: var(--ca-color-text-muted);
+    font-family: var(--ca-font-numeric);
+    font-size: var(--ca-font-size-sm);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+  .ca-viewer-bar .ca-icon-button {
+    margin: 0;
+    border: var(--ca-border-width) solid transparent;
+    color: var(--ca-color-text);
+  }
+  .ca-viewer-bar .ca-icon-button:hover {
+    border-color: var(--ca-control-border);
+    background: var(--ca-color-surface);
+  }
+  .ca-viewer-bar .ca-icon-button[aria-disabled="true"] {
+    color: var(--ca-color-border-strong);
+    cursor: default;
+  }
+  .ca-viewer-bar .ca-icon-button[aria-disabled="true"]:hover {
+    border-color: transparent;
+    background: none;
+  }
+  .ca-viewer-bar [data-ca="viewer-close"] {
+    margin-inline-end: calc(var(--ca-space-3) * -1);
+  }
+  .ca-viewer-stage {
+    display: grid;
+    grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+    place-items: center;
+    overflow: hidden;
+    min-height: 0;
+    margin: 0;
+    padding: 0 var(--ca-space-4) var(--ca-space-6);
+  }
+  .ca-viewer-stage img {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    max-height: 100%;
+    border: var(--ca-border-width) solid var(--ca-image-border);
+    border-radius: var(--ca-image-radius);
+    background: var(--ca-image-surface);
+  }
+
+  /* ── List rows: an image icon with the count, in the meta line ───────────────────────────── */
+  [data-ca="image-count"] {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ca-space-1);
+    font-family: var(--ca-font-numeric);
+    font-variant-numeric: tabular-nums;
+  }
+  [data-ca="image-count"] .ca-icon {
+    width: var(--ca-font-size-sm);
+    height: var(--ca-font-size-sm);
+  }
+
+  /* ── Motion: arrivals and data changes only, brief; none under reduced motion ─────────────── */
+  @keyframes ca-viewer-in {
+    from {
+      opacity: 0;
+      transform: scale(0.98);
+    }
+  }
+  @keyframes ca-image-fade {
+    from {
+      opacity: 0;
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    [data-ca="image-pick"] {
+      animation: ca-image-fade var(--ca-motion-duration-feedback) var(--ca-motion-ease);
+    }
+    [data-ca="post-image"] {
+      transition: opacity var(--ca-motion-duration-feedback) var(--ca-motion-ease);
+    }
+    [data-ca="post-image"][data-leaving] {
+      opacity: 0;
+    }
+    .ca-pick-progress::-webkit-progress-value {
+      transition: inline-size var(--ca-motion-duration) var(--ca-motion-ease);
+    }
+    [data-ca="image-viewer"] {
+      transition: opacity var(--ca-motion-duration-viewer) var(--ca-motion-ease);
+    }
+    [data-ca="image-viewer"][data-starting-style],
+    [data-ca="image-viewer"][data-ending-style] {
+      opacity: 0;
+    }
+    [data-ca="image-viewer"] .ca-viewer-stage img {
+      animation: ca-viewer-in var(--ca-motion-duration-viewer) var(--ca-motion-ease);
+    }
+  }
+}

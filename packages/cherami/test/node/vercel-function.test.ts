@@ -3,12 +3,15 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
-import example from "../../../../examples/demo-host/cherami.config";
+import demo from "../../../../examples/demo-host/cherami.config";
 import { libsqlTarget, migrate } from "../../src/cli/migrate";
 import { createFunction } from "../../src/vercel";
 import type { Database } from "../../src/worker/database";
 import { libsqlDatabase } from "../../src/worker/libsql";
 import { sha256 } from "../../src/worker/session";
+
+// The demo board keeps images in R2, which a Node server or Vercel Function can't bind yet.
+const example = { ...demo, images: false };
 
 const ORIGIN = example.origin!;
 // A stand-in for the package's prebuilt UI (dist/client), which the function brands.

@@ -126,7 +126,69 @@ export interface Labels {
   recordHidden: string;
   recordUnhidden: string;
   recordEdited: string;
+  // Images, seen only when the host turns on image uploads. {placeholders} are noted.
+  /** The New post sheet's Images field. */
+  imagesLabel: string;
+  addImages: string;
+  /** {max} is how many images fit and {size} the largest file. */
+  imagesHint: string;
+  /** Added to the hint on devices with a pointer. */
+  imagesPasteHint: string;
+  /** The hint while files are dragged over the field. */
+  imagesDrop: string;
+  /** {max} is how many images fit. */
+  imagesFull: string;
+  /** {percent} is how much has uploaded. */
+  imageUploading: string;
+  imageUploaded: string;
+  imageFailedShort: string;
+  /** {name} is the file's name. */
+  removeImage: string;
+  retryUpload: string;
+  /** {name} is the file's name. */
+  retryUploadFor: string;
+  /** {name} is the file's name and {size} the largest file. */
+  imageTooLarge: string;
+  /** {name} is the file's name. */
+  imageWrongType: string;
+  /** {name} is the file's name. */
+  imageHeic: string;
+  /** {max} is how many images fit and {name} the file left out. */
+  imagesTooMany: string;
+  /** {name} is the file's name. */
+  imageFailed: string;
+  /** Announced when uploads finish; {n} is how many. */
+  imagesAdded: { one: string; other: string };
+  /** {name} is the file's name. */
+  imageRemoved: string;
+  /** The Post button while uploads finish. */
+  imagesStillUploading: string;
+  imagesNotUploaded: string;
+  /** The post page's images: their hidden heading and the list's name. */
+  imagesHeading: string;
+  /** Each image on the post page; {i} is its place and {n} how many. */
+  openImage: string;
+  /** The enlarged view and an image's menu; {i} and {n} as above. */
+  viewerTitle: string;
+  /** The enlarged view's count; {i} and {n} as above. */
+  viewerCount: string;
+  previousImage: string;
+  nextImage: string;
+  closeImage: string;
+  /** An image's More menu; {i} is its place. */
+  imageMenuFor: string;
+  openFullSize: string;
+  removeImageAction: string;
+  imageRemovedToast: string;
+  imageRestoredToast: string;
+  /** {name} and {date} are filled in. */
+  recordImageRemoved: string;
+  /** A list row's image count; {n} is how many. */
+  imagesCount: { one: string; other: string };
 }
+
+/** Labels with a form for one and a form for more, such as `votes`. */
+type PluralLabel = "votes" | "imagesAdded" | "imagesCount";
 
 export interface BrandAsset {
   /** Path relative to the config file, or an absolute URL. */
@@ -200,10 +262,9 @@ export interface CheramiConfig {
    * storage (an R2 bucket bound as IMAGES on Cloudflare); the board refuses to start without it.
    */
   images?: boolean;
-  labels?: Partial<Omit<Labels, "statuses" | "votes">> & {
+  labels?: Partial<Omit<Labels, "statuses" | PluralLabel>> & {
     statuses?: Partial<Record<Status, string>>;
-    votes?: Partial<Labels["votes"]>;
-  };
+  } & { [K in PluralLabel]?: Partial<Labels[K]> };
 }
 
 /** What the web app receives. Asset paths are public URLs. */

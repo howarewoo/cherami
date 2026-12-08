@@ -68,6 +68,8 @@ export function resolveConfig(config: CheramiConfig, assetUrl: (path: string) =>
       ...DEFAULT_LABELS,
       ...labels,
       votes: { ...DEFAULT_LABELS.votes, ...labels.votes },
+      imagesAdded: { ...DEFAULT_LABELS.imagesAdded, ...labels.imagesAdded },
+      imagesCount: { ...DEFAULT_LABELS.imagesCount, ...labels.imagesCount },
       statuses: { ...DEFAULT_LABELS.statuses, ...labels.statuses },
     },
   };

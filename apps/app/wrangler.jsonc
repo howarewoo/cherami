@@ -19,4 +19,6 @@
       "migrations_dir": "../../packages/cherami/src/worker/d1/migrations",
     },
   ],
+  // Image uploads (`images: true` in the example config). Local dev keeps the files in a local bucket.
+  "r2_buckets": [{ "binding": "IMAGES", "bucket_name": "cherami-images" }],
 }
