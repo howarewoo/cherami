@@ -41,7 +41,7 @@ describe("host sign-in config", () => {
 
   it("rejects configs that can't sign anyone in safely", () => {
     const { origin: _origin, ...noOrigin } = base;
-    expect(() => resolveConfig(noOrigin)).toThrow(/origin/);
+    expect(() => resolveConfig(noOrigin)).toThrow(/needs `url`/);
     expect(() => resolveConfig({ ...base, host: { ...host, signInUrl: "https://app.example.com/sign-in" } })).toThrow(
       /returnTo/,
     );

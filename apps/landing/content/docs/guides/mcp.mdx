@@ -7,7 +7,7 @@ Every board serves a read-only [MCP](https://modelcontextprotocol.io/) server at
 
 ## Add the board to your agent
 
-The address is your board's origin followed by `/mcp`, such as `https://feedback.lantern.example/mcp`. It uses MCP's Streamable HTTP transport and needs no credentials.
+The address is your board's `url` followed by `/mcp`, such as `https://feedback.lantern.example/mcp`, or `https://lantern.example/feedback/mcp` for a board on a path. It uses MCP's Streamable HTTP transport and needs no credentials.
 
 For Claude Code:
 
@@ -34,11 +34,11 @@ Other tools take a JSON config. Most accept this shape; check your tool's docs f
 
 The server has three tools, all read-only.
 
-| Tool         | Takes                                                                                                                       | Returns                                                                                                                                      |
-| ------------ | --------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------- |
-| `list_posts` | `sort` (`top`, `trending`, the most votes in the last 7 days, or `new`), `status` (one status, or `all`), `query`, `cursor` | Up to 50 posts in the board's own order, and `nextCursor`. Pass `nextCursor` back as `cursor` for the next page; it's null on the last one.  |
-| `get_post`   | `id`                                                                                                                        | One post with its full details, or the error "Post \{id\} not found." for a post that doesn't exist or is hidden.                            |
-| `board_info` | nothing                                                                                                                     | The board's `name` and `origin`, each status with its `id`, its name on this board (`label`) and its `postCount`, and the total `postCount`. |
+| Tool         | Takes                                                                                                                       | Returns                                                                                                                                                           |
+| ------------ | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `list_posts` | `sort` (`top`, `trending`, the most votes in the last 7 days, or `new`), `status` (one status, or `all`), `query`, `cursor` | Up to 50 posts in the board's own order, and `nextCursor`. Pass `nextCursor` back as `cursor` for the next page; it's null on the last one.                       |
+| `get_post`   | `id`                                                                                                                        | One post with its full details, or the error "Post \{id\} not found." for a post that doesn't exist or is hidden.                                                 |
+| `board_info` | nothing                                                                                                                     | The board's `name`, `origin` and `url` (its address), each status with its `id`, its name on this board (`label`) and its `postCount`, and the total `postCount`. |
 
 Each post has its `id`, `title`, `status`, `statusLabel` (the status's name on this board, such as "Shipped" for `done`), `voteCount`, `createdAt` and `url`, the post's page on the board. `list_posts` gives an `excerpt` of the details, their first paragraph; `get_post` gives the full `details`.
 

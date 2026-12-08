@@ -25,12 +25,13 @@ const failure = (message: string): CallToolResult => ({ content: [{ type: "text"
 /**
  * The board's read-only MCP server, for one request. Every tool answers as the anonymous viewer,
  * whatever cookie or token the request carries: an agent sees exactly what a signed-out visitor
- * sees, and the same `can` checks decide it.
+ * sees, and the same `can` checks decide it. `boardUrl` is the board's address (origin and base
+ * path), which every link in the answers starts with.
  */
-export function boardMcpServer(board: Board, origin: string): McpServer {
+export function boardMcpServer(board: Board, boardUrl: string): McpServer {
   const { config, db } = board;
   const read = { viewerId: null, moderation: can(VIEWER, "admin") };
-  const url = (id: number) => `${origin}/posts/${id}`;
+  const url = (id: number) => `${boardUrl}/posts/${id}`;
   const statusLabels = config.labels.statuses;
   const shape = (post: PostSummary | PostDetail) => ({
     id: post.id,
@@ -45,7 +46,7 @@ export function boardMcpServer(board: Board, origin: string): McpServer {
     ...("images" in post && post.images
       ? {
           images: post.images.map((image) => ({
-            url: `${origin}${image.url}`,
+            url: `${boardUrl}${image.url}`,
             width: image.width,
             height: image.height,
           })),
@@ -56,7 +57,7 @@ export function boardMcpServer(board: Board, origin: string): McpServer {
   const server = new McpServer(
     { name: "cherami", version: "1" },
     {
-      instructions: `${config.name}'s feedback board: requests and ideas, their votes and where each one stands. Read-only: it shows what any visitor to ${origin} sees.`,
+      instructions: `${config.name}'s feedback board: requests and ideas, their votes and where each one stands. Read-only: it shows what any visitor to ${boardUrl} sees.`,
     },
   );
 
@@ -140,7 +141,8 @@ export function boardMcpServer(board: Board, origin: string): McpServer {
       });
       return result({
         name: config.name,
-        origin,
+        origin: new URL(boardUrl).origin,
+        url: boardUrl,
         statuses: STATUSES.map((id) => ({ id, label: statusLabels[id], postCount: counts[id] })),
         postCount: counts.all,
       });
@@ -154,7 +156,7 @@ const rpcError = (status: number, code: number, message: string, headers: Header
   Response.json({ jsonrpc: "2.0", error: { code, message }, id: null }, { status, headers });
 
 /** Answers one request to /mcp: stateless Streamable HTTP with JSON responses, one message per request. */
-export async function handleMcp(request: Request, board: Board, origin: string): Promise<Response> {
+export async function handleMcp(request: Request, board: Board, boardUrl: string): Promise<Response> {
   if (!can(VIEWER, "read")) return rpcError(403, -32000, "This board can't be read.");
   // No server-sent streams and no sessions: each POST carries one message and gets its answer.
   if (request.method !== "POST") return rpcError(405, -32000, "Method not allowed.", { allow: "POST" });
@@ -170,7 +172,7 @@ export async function handleMcp(request: Request, board: Board, origin: string):
 
   // Without a session ID generator the transport is stateless.
   const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
-  const server = boardMcpServer(board, origin);
+  const server = boardMcpServer(board, boardUrl);
   try {
     await server.connect(transport);
     return await transport.handleRequest(request, { parsedBody: body });

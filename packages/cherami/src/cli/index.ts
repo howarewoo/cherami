@@ -2,7 +2,7 @@
 // The `cherami` command, installed with the package:
 //   cherami build [--config cherami.config.ts] [--out dist/client]
 //   cherami theme <tokens.json…> --map <mapping.json> [--out theme.css]
-//   cherami init [--name … --origin … --app-url … --sign-in | --no-sign-in …] [--yes] [--force]
+//   cherami init [--name … --url … --app-url … --sign-in | --no-sign-in …] [--yes] [--force]
 //   cherami upgrade [--to vX.Y.Z] [--check]
 //   cherami migrate [--database <url>]
 import { execFile, spawn } from "node:child_process";
@@ -28,11 +28,15 @@ const USAGE = `Usage:
       Writes theme.css from W3C Design Tokens and a mapping of --ca-* properties to tokens.
   cherami init [options]
       Writes a board's files into this folder: src/worker.ts, wrangler.jsonc, .gitignore,
-      cherami.config.ts, theme.css and logo.svg, and dev and deploy scripts in package.json.
+      cherami.config.ts, theme.css and logo.svg, and dev and deploy scripts in package.json. For a
+      board on the web, wrangler.jsonc gets its route: a Custom Domain for its own hostname, or zone
+      routes for a path on your site.
       With sign-in, it puts a new shared secret, CHERAMI_SECRET, in .dev.vars (kept out of git).
       Asks for each answer not given as a flag:
         --name <name>            your app's name, shown in the board's header
-        --origin <url>           the board's address (default http://localhost:8787)
+        --url <url>              the board's address: its own host, https://feedback.example.com,
+                                 or a path on your site, https://example.com/feedback
+                                 (default http://localhost:8787; --origin is the earlier name)
         --app-url <url>          your app's address, for the back link and sign-in
         --sign-in, --no-sign-in  whether people sign in through your app (default yes)
         --sign-in-url <url>      host.signInUrl (default <app-url>/feedback/sign-in?return_to={returnTo})
@@ -102,6 +106,7 @@ async function main(argv: string[]) {
       allowNegative: true,
       options: {
         name: { type: "string" },
+        url: { type: "string" },
         origin: { type: "string" },
         "app-url": { type: "string" },
         "sign-in": { type: "boolean" },
@@ -120,6 +125,7 @@ async function main(argv: string[]) {
         cwd: process.cwd(),
         given: {
           name: values.name,
+          url: values.url,
           origin: values.origin,
           appUrl: values["app-url"],
           signIn: values["sign-in"],

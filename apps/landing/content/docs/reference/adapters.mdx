@@ -19,11 +19,11 @@ interface Adapters {
 
 Each is a factory, called with the Worker's bindings and the resolved config. Leave one out to keep the built-in adapter.
 
-| Field      | Default                                                                                                                              |
-| ---------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `database` | `d1Database(env.DB)`                                                                                                                 |
-| `auth`     | `jwtAuth({ origin, host, secret: env.CHERAMI_SECRET })` when the config has `host` and `origin`; otherwise `null`, a read-only board |
-| `storage`  | `r2Storage(env.IMAGES)` when the Worker has an `IMAGES` binding; otherwise `null`, no file storage                                   |
+| Field      | Default                                                                                                                        |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `database` | `d1Database(env.DB)`                                                                                                           |
+| `auth`     | `jwtAuth({ url, host, secret: env.CHERAMI_SECRET })` when the config has `host` and `url`; otherwise `null`, a read-only board |
+| `storage`  | `r2Storage(env.IMAGES)` when the Worker has an `IMAGES` binding; otherwise `null`, no file storage                             |
 
 `Env` declares the bindings the built-in adapters use: `DB` (a `D1Database`), `ASSETS` (the Worker's static assets) and, optionally, `IMAGES` (an `R2Bucket` for [image uploads](/docs/guides/images/)) and `CHERAMI_SECRET` (the [shared secret](/docs/reference/configuration/#cherami_secret) for sign-in). The Worker receives all your bindings, so a factory can read others.
 
@@ -56,7 +56,7 @@ With each request the platform can pass `waitUntil`, which keeps the clean-up af
 
 | Option           | Default                      | Meaning                                                                                                                                                                                                                                |
 | ---------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config`         | required                     | The board's config. Requests are answered as its `origin`, so cookies, sign-in and links are right behind a proxy.                                                                                                                     |
+| `config`         | required                     | The board's config. Requests are answered at its `url`'s origin, so cookies, sign-in and links are right behind a proxy. For a board on a path, forward the whole path to the server; the board takes its base path off itself.        |
 | `database`       | required                     | A `Database`, such as `libsqlDatabase(client)` or `postgresDatabase(pool)`.                                                                                                                                                            |
 | `auth`           | the signed-token handoff     | An `AuthAdapter`, or `null` for a read-only board.                                                                                                                                                                                     |
 | `secret`         | `process.env.CHERAMI_SECRET` | The secret shared with your app, for the built-in sign-in. At least 32 bytes; `serve` refuses to start with a shorter one.                                                                                                             |
@@ -67,11 +67,11 @@ With each request the platform can pass `waitUntil`, which keeps the clean-up af
 
 ## createFunction options
 
-`createFunction(options)` from `cherami/vercel` returns the board as a Vercel Function on the Node.js runtime, `{ fetch(request) }`: export it as the default from a file in `api/`. Each request is answered as the config's `origin`, the client's address comes from Vercel's forwarded header (`ipAddress` from `@vercel/functions`), and the clean-up after a write goes to Vercel's `waitUntil`. It never applies migrations. See [Deploy on Vercel](/docs/guides/vercel/).
+`createFunction(options)` from `cherami/vercel` returns the board as a Vercel Function on the Node.js runtime, `{ fetch(request) }`: export it as the default from a file in `api/`. Each request is answered at the config's `url`'s origin, keeping its path, the client's address comes from Vercel's forwarded header (`ipAddress` from `@vercel/functions`), and the clean-up after a write goes to Vercel's `waitUntil`. It never applies migrations. See [Deploy on Vercel](/docs/guides/vercel/).
 
 | Option     | Default                        | Meaning                                                                                                                                                                              |
 | ---------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `config`   | required                       | The board's config. Its `origin` is the board's custom domain; requests on any deployment URL are answered as it.                                                                    |
+| `config`   | required                       | The board's config. Its `url` is the board's address on its custom domain; requests on any deployment URL are answered at its origin.                                                |
 | `database` | required                       | A `Database`, such as `libsqlDatabase(createClient({ url, authToken }))` with `createClient` from `@libsql/client/web`, or `postgresDatabase(pool)` with one `pg` pool per instance. |
 | `auth`     | the signed-token handoff       | An `AuthAdapter`, or `null` for a read-only board.                                                                                                                                   |
 | `secret`   | `process.env.CHERAMI_SECRET`   | The secret shared with your app, for the built-in sign-in. At least 32 bytes; `createFunction` throws with a shorter one.                                                            |
@@ -172,17 +172,17 @@ Turns your app's sign-in handoff into a verified user, and says who's an admin. 
 
 ## Built-in adapters
 
-| Export                                      | Implements    | Notes                                                                                                                                                                                                                                                                    |
-| ------------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `d1Database(db)`                            | `Database`    | Takes a `D1Database` binding. Its schema ships in `dist/migrations`, applied with `wrangler d1 migrations apply`.                                                                                                                                                        |
-| `libsqlDatabase(client)`                    | `Database`    | Takes a `@libsql/client` client, for a local `file:` database or Turso. It runs the D1 adapter's SQL on the same migrations, applied with [`cherami migrate`](/docs/reference/cli/#cherami-migrate).                                                                     |
-| `postgresDatabase(pool)`                    | `Database`    | Takes a `pg` `Pool`, for Neon, Supabase or any Postgres. Its own migrations, the same schema, ship in `dist/migrations-postgres`, applied with [`cherami migrate`](/docs/reference/cli/#cherami-migrate). See below.                                                     |
-| `r2Storage(bucket)`                         | `FileStorage` | Takes an `R2Bucket` binding. `createWorker` uses it for the `IMAGES` binding.                                                                                                                                                                                            |
-| `jwtAuth({ origin, host, keys?, secret? })` | `AuthAdapter` | Takes the board's origin and resolved `host` settings. Verifies a signed JWT with the shared secret or against `host.jwksUrl`, as described in [How sign-in works](/docs/explanation/sign-in/). `isAdmin` checks `host.adminUserIds`. See below for `keys` and `secret`. |
+| Export                                   | Implements    | Notes                                                                                                                                                                                                                                                                     |
+| ---------------------------------------- | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `d1Database(db)`                         | `Database`    | Takes a `D1Database` binding. Its schema ships in `dist/migrations`, applied with `wrangler d1 migrations apply`.                                                                                                                                                         |
+| `libsqlDatabase(client)`                 | `Database`    | Takes a `@libsql/client` client, for a local `file:` database or Turso. It runs the D1 adapter's SQL on the same migrations, applied with [`cherami migrate`](/docs/reference/cli/#cherami-migrate).                                                                      |
+| `postgresDatabase(pool)`                 | `Database`    | Takes a `pg` `Pool`, for Neon, Supabase or any Postgres. Its own migrations, the same schema, ship in `dist/migrations-postgres`, applied with [`cherami migrate`](/docs/reference/cli/#cherami-migrate). See below.                                                      |
+| `r2Storage(bucket)`                      | `FileStorage` | Takes an `R2Bucket` binding. `createWorker` uses it for the `IMAGES` binding.                                                                                                                                                                                             |
+| `jwtAuth({ url, host, keys?, secret? })` | `AuthAdapter` | Takes the board's address and resolved `host` settings. Verifies a signed JWT with the shared secret or against `host.jwksUrl`, as described in [How sign-in works](/docs/explanation/sign-in/). `isAdmin` checks `host.adminUserIds`. See below for `keys` and `secret`. |
 
 ### jwtAuth
 
-`jwtAuth({ origin, host, keys, secret })` verifies the tokens your app signs. `origin` is the board's origin, the token audience, and `host` is the resolved `host` config (`board.host` in an adapter factory).
+`jwtAuth({ url, host, keys, secret })` verifies the tokens your app signs. `url` is the board's address, the token audience (`board.url` in an adapter factory), and `host` is the resolved `host` config (`board.host`). `origin` is its earlier name, still accepted for a board at the root of its host (`board.origin`).
 
 `secret` is optional: the secret your app signs HS256 tokens with, the board's `CHERAMI_SECRET` (`env.CHERAMI_SECRET` in an adapter factory). It's used as it is and must be at least 32 bytes; `jwtAuth` throws "cherami: CHERAMI_SECRET is \{n\} bytes; it needs at least 32." otherwise. With it, `host.jwksUrl` can be left out. HS256 tokens are checked with the secret only, and tokens signed with a public-key algorithm against the keys only, so with both, each is checked its own way, and with one, tokens signed the other way are refused.
 

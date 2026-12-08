@@ -4,6 +4,7 @@
 //   DATABASE_URL         file:board.db (the default), libsql://<your-db>.turso.io or postgres://…
 //   DATABASE_AUTH_TOKEN  Turso's token, when the database is remote
 //   PORT                 8790 by default
+//   BOARD_URL            the board's public address (cherami.config.ts)
 //   CHERAMI_SECRET       the secret shared with the app for sign-in, at least 32 bytes (serve reads it)
 import { createClient } from "@libsql/client";
 import { libsqlDatabase, postgresDatabase } from "cherami";
@@ -28,7 +29,7 @@ if (/^postgres(ql)?:\/\//.test(url)) {
   closeDatabase = () => client.close();
 }
 const board = await serve({ config, database, assets: "dist/client", port: Number(process.env.PORT ?? 8790) });
-console.log(`Lantern feedback board on ${board.url}, public at ${config.origin}`);
+console.log(`Lantern feedback board on ${board.url}, public at ${config.url}`);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => {

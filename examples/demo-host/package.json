@@ -1,9 +1,11 @@
 {
   "name": "cherami-demo-host",
   "private": true,
-  "description": "Example host config with a non-default theme. Used by local development and tests.",
+  "description": "Example host config with a non-default theme. Used by local development, tests and the Workers smoke test (smoke.ts).",
+  "type": "module",
   "scripts": {
-    "dev": "node dev-host.mjs"
+    "dev": "node dev-host.mjs",
+    "smoke": "node smoke.ts"
   },
   "dependencies": {
     "cherami": "workspace:*"

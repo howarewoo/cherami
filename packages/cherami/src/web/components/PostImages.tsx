@@ -3,6 +3,7 @@ import { Menu } from "@base-ui/react/menu";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { PostImage } from "../api";
 import { useAuth } from "../auth";
+import { onBoard } from "../base";
 import { useConfig } from "../config-context";
 import { durationMs, fill } from "../format";
 import { ChevronLeft, ChevronRight, Close, Expand, More, Trash } from "./icons";
@@ -155,7 +156,7 @@ export function PostImages(props: {
                   onKeyDown={onKeyDown}
                   onFocus={(event) => reveal(event.currentTarget)}
                 >
-                  <img src={image.url} alt="" width={image.width} height={image.height} decoding="async" />
+                  <img src={onBoard(image.url)} alt="" width={image.width} height={image.height} decoding="async" />
                 </button>
                 {props.admin ? (
                   <div data-ca="image-admin">
@@ -335,7 +336,7 @@ function ImageViewer(props: {
             </Dialog.Close>
           </div>
           <figure className="ca-viewer-stage" ref={setStageElement}>
-            <img src={image.url} alt="" width={image.width} height={image.height} />
+            <img src={onBoard(image.url)} alt="" width={image.width} height={image.height} />
           </figure>
         </Dialog.Popup>
       </Dialog.Portal>

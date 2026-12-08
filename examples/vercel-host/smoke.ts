@@ -6,15 +6,18 @@
 // it starts, serves the build output locally (serve-output.ts) and then: compares the static files
 // with Workers static assets (Miniflare), loads the themed board, signs people in through a
 // stand-in Lantern's signInHandler with the shared secret, posts, votes, moderates, asks /mcp for
-// the post, and checks pruning went through
-// waitUntil, and that the API and /mcp keep their own cache headers. Turso is stood in for by
+// the post, loads the board in headless Chrome, and checks pruning went through waitUntil, and that
+// the API and /mcp keep their own cache headers. It does all that for the same board twice,
+// changing only its `url` (BOARD_URL) and its routes: at its own host, https://feedback.example.test,
+// with vercel.json, and at a path, https://example.test/feedback, with vercel-path.json. Turso is stood in for by
 // libSQL's own server (sqld) in Docker, over HTTP; with a Postgres DATABASE_URL, the board runs on
 // that database and the start-up check on a new database beside it.
 //
 // Against a real deployment of this example, built here after `pnpm stage` (so public/ matches
 // what was deployed, and its CHERAMI_SECRET is .keys/secret):
-//   pnpm --filter cherami-vercel-host smoke --url https://<the deployment's BOARD_ORIGIN>
-// runs the same checks against it, except the build, the start-up check and the waitUntil count.
+//   pnpm --filter cherami-vercel-host smoke --url https://<the deployment's BOARD_URL>
+// runs the same checks against it, except the build, the start-up check, the browser and the
+// waitUntil count.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -24,6 +27,7 @@ import { parseArgs } from "node:util";
 import { createClient } from "@libsql/client";
 import pg from "pg";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { checkInBrowser, LOCATIONS, parseUrl, strayUrls } from "../demo-host/location-checks.ts";
 
 // libSQL's server, sqld 0.24.33, pinned by digest.
 const SQLD =
@@ -32,12 +36,11 @@ const LOCAL = "http://localhost:8792";
 
 const { values } = parseArgs({ options: { url: { type: "string" } } });
 const remote = values.url?.replace(/\/+$/, "");
-const ORIGIN = remote ?? LOCAL;
 const postgres = /^postgres(ql)?:\/\//.test(process.env.DATABASE_URL ?? "") ? process.env.DATABASE_URL! : null;
 const here = new URL(".", import.meta.url).pathname;
 const containers: string[] = [];
 const servers: ChildProcess[] = [];
-let miniflare: Miniflare | undefined;
+const miniflares: Miniflare[] = [];
 
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`smoke: ${message}`);
@@ -71,8 +74,11 @@ async function until(ready: () => Promise<boolean>, what: string) {
 /** The secret the board and the stand-in Lantern share (stage.ts makes it). */
 const secret = () => readFileSync(join(here, ".keys/secret"), "utf8").trim();
 
-/** serve-output.ts over the build, with the function's database and secret; its output is kept. */
-async function serveOutput(databaseUrl: string, extraEnv: NodeJS.ProcessEnv = {}) {
+/**
+ * serve-output.ts over the build, with the function's database and secret, and BOARD_URL, which the
+ * function's config reads when it starts; its output is kept.
+ */
+async function serveOutput(databaseUrl: string, extraEnv: NodeJS.ProcessEnv = {}, ready = "/brand/theme.css") {
   let log = "";
   const server = spawn(process.execPath, ["serve-output.ts", "8792"], {
     cwd: here,
@@ -88,7 +94,7 @@ async function serveOutput(databaseUrl: string, extraEnv: NodeJS.ProcessEnv = {}
     process.stderr.write(chunk);
     log += chunk;
   });
-  await until(async () => (await fetch(`${LOCAL}/brand/theme.css`)).ok, "serve-output");
+  await until(async () => (await fetch(`${LOCAL}${ready}`)).ok, "serve-output");
   return {
     log: () => log,
     stop: () =>
@@ -99,164 +105,79 @@ async function serveOutput(databaseUrl: string, extraEnv: NodeJS.ProcessEnv = {}
   };
 }
 
-const board = (path: string, init: RequestInit = {}) => fetch(`${ORIGIN}${path}`, { redirect: "manual", ...init });
+/** The secret-sharing stand-in Lantern's sign-in route for a board, and who it knows. */
+const NAMES: Record<string, string> = { maya: "Maya R.", jonas: "Jonas P.", admin: "Ada Admin" };
 
-try {
-  let output: Awaited<ReturnType<typeof serveOutput>> | undefined;
-  if (!remote) {
-    console.log(`smoke: on ${postgres ? "Postgres" : "a Turso stand-in"}`);
-    let database: string;
-    let empty: string;
-    let tablesIn: (url: string) => Promise<number>;
-    if (postgres) {
-      // The board on the given database, and the start-up check on a new one beside it.
-      database = postgres;
-      const admin = new pg.Client({ connectionString: postgres });
-      await admin.connect();
-      await admin.query("DROP DATABASE IF EXISTS cherami_smoke_empty");
-      await admin.query("CREATE DATABASE cherami_smoke_empty");
-      await admin.end();
-      const emptyUrl = new URL(postgres);
-      emptyUrl.pathname = "/cherami_smoke_empty";
-      empty = emptyUrl.href;
-      tablesIn = async (url) => {
-        const client = new pg.Client({ connectionString: url });
-        await client.connect();
-        const { rows } = await client.query(
-          "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'",
-        );
-        await client.end();
-        return rows.length;
-      };
-    } else {
-      database = sqld();
-      empty = sqld();
-      await until(async () => (await fetch(`${database}/health`)).ok && (await fetch(`${empty}/health`)).ok, "sqld");
-      tablesIn = async (url) =>
-        (await createClient({ url }).execute("SELECT name FROM sqlite_master WHERE type = 'table'")).rows.length;
-    }
-
-    run(process.execPath, ["stage.ts"]);
-    // No Vercel account: a local project stub, an empty CLI config, and no token.
-    if (!existsSync(join(here, ".vercel/project.json"))) {
-      mkdirSync(join(here, ".vercel"), { recursive: true });
-      writeFileSync(
-        join(here, ".vercel/project.json"),
-        `${JSON.stringify({ projectId: "smoke", orgId: "smoke", settings: { framework: null } })}\n`,
-      );
-    }
-    const cliConfig = mkdtempSync(join(tmpdir(), "cherami-vercel-cli-"));
-    const env: NodeJS.ProcessEnv = {
-      ...process.env,
-      DATABASE_URL: database,
-      BOARD_ORIGIN: LOCAL,
-      VERCEL_TELEMETRY_DISABLED: "1",
-    };
-    for (const name of ["VERCEL_TOKEN", "VERCEL_ORG_ID", "VERCEL_PROJECT_ID"]) delete env[name];
-    try {
-      const built = run("pnpm", ["exec", "vercel", "build", "--standalone", "--global-config", cliConfig], env);
-      check(/applied 0001_initial\.sql/.test(built.output), "vercel build builds the board and migrates the database");
-    } finally {
-      rmSync(cliConfig, { recursive: true, force: true });
-    }
-    check(
-      /no migrations to apply/.test(run("pnpm", ["exec", "cherami", "migrate"], env).output),
-      "a second cherami migrate changes nothing",
-    );
-
-    // The built function on a database nothing migrated: it starts and answers, and leaves it empty.
-    output = await serveOutput(empty);
-    const page = await board("/", { headers: { accept: "text/html" } });
-    check(page.status === 200, "the built function starts on an unmigrated database");
-    await board("/api/session");
-    check((await tablesIn(empty)) === 0, "and applies no migrations when it starts");
-    await output.stop();
-
-    if (postgres) {
-      // DATABASE_CA_CERT reaches the function's pg pool: with a CA set it asks this (TLS-less)
-      // server for TLS, and the server refuses.
-      output = await serveOutput(empty, {
-        DATABASE_CA_CERT: "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n",
-      });
-      const refused = await board("/api/posts");
-      check(
-        refused.status === 500 && /does not support SSL/.test(output.log()),
-        "the function's Postgres pool takes its CA certificate from DATABASE_CA_CERT",
-      );
-      await output.stop();
-    }
-
-    // Brand files of every type the routes name, in the build output and in public/ for Miniflare.
-    for (const type of [
-      "png",
-      "jpg",
-      "jpeg",
-      "gif",
-      "webp",
-      "avif",
-      "ico",
-      "woff",
-      "woff2",
-      "ttf",
-      "otf",
-      "txt",
-      "xml",
-      "webmanifest",
-      "map",
-      "mjs",
-    ]) {
-      for (const dir of ["public", ".vercel/output/static"])
-        writeFileSync(join(here, dir, `brand/fixture.${type}`), type);
-    }
-    output = await serveOutput(database);
-  }
+/** What the board answers when built for `boardUrl` and served from `server` (its address as fetched). */
+async function checkBoard(
+  boardUrl: string,
+  server: string,
+  output: Awaited<ReturnType<typeof serveOutput>> | undefined,
+) {
+  const { origin, basePath } = parseUrl(boardUrl);
+  const where = basePath ? `at ${basePath}` : "at the root of its host";
+  const board = (path: string, init: RequestInit = {}) =>
+    fetch(`${server}${basePath}${path}`, { redirect: "manual", ...init });
 
   // The static files, as Workers static assets serve the same build (Miniflare, with the asset
-  // settings a board's wrangler.jsonc uses): content types and cache headers, file by file.
+  // settings a board's wrangler.jsonc uses): content types and cache headers, file by file. At a
+  // path, the board on Workers asks its assets without the path, and puts it back on redirects.
   const publicDir = join(here, "public");
-  miniflare = new Miniflare(
+  const assetsDir = join(publicDir, basePath);
+  const miniflare = new Miniflare(
     convertV4MiniflareOptions({
       modules: true,
       script: "export default { fetch: (request, env) => env.ASSETS.fetch(request) };",
       compatibilityDate: "2026-12-01",
       assets: {
-        directory: publicDir,
+        directory: assetsDir,
         binding: "ASSETS",
         assetConfig: { not_found_handling: "single-page-application" },
       },
     }),
   );
+  miniflares.push(miniflare);
   await miniflare.ready;
-  const workers = async (path: string, init: RequestInit = {}) =>
-    (await miniflare!.dispatchFetch(`http://localhost${path}`, {
+  const workers = async (path: string, init: RequestInit = {}) => {
+    const response = (await miniflare.dispatchFetch(`http://localhost${path}`, {
       redirect: "manual",
       ...init,
     } as never)) as unknown as Response;
+    const location = response.headers.get("location");
+    if (!location?.startsWith("/")) return response;
+    const moved = new Response(response.body, response);
+    moved.headers.set("location", `${basePath}${location}`);
+    return moved;
+  };
   const seen = async (response: { status: number; headers: Headers; text(): Promise<string> }, body: boolean) => ({
     status: response.status,
     type: response.headers.get("content-type"),
     location: response.headers.get("location"),
     ...(body ? { cache: response.headers.get("cache-control"), body: await response.text() } : {}),
   });
-  const files = readdirSync(publicDir, { recursive: true, withFileTypes: true })
+  const files = readdirSync(assetsDir, { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile())
-    .map((entry) => `/${relative(publicDir, join(entry.parentPath, entry.name)).split(sep).join("/")}`)
+    .map((entry) => `/${relative(assetsDir, join(entry.parentPath, entry.name)).split(sep).join("/")}`)
     .filter((path) => path.startsWith("/assets/") || path.startsWith("/brand/"));
   check(
     files.some((path) => /^\/assets\/index-[\w-]+\.js$/.test(path)),
-    "the build has hashed UI files",
+    `the build has hashed UI files under ${basePath}/`,
+  );
+  check(
+    readdirSync(publicDir).every((name) => !basePath || `/${name}` === basePath),
+    "and nothing outside the board's path",
   );
   for (const path of files) {
     const [vercel, cloudflare] = [await seen(await board(path), true), await seen(await workers(path), true)];
     check(
       JSON.stringify(vercel) === JSON.stringify(cloudflare),
-      `${path}: ${vercel.type}, ${vercel.cache}, as on Workers`,
+      `${basePath}${path}: ${vercel.type}, ${vercel.cache}, as on Workers`,
     );
   }
   const head = await board("/brand/theme.css", { method: "HEAD" });
   check(
     head.status === 200 && head.headers.get("content-type") === "text/css; charset=utf-8" && (await head.text()) === "",
-    "HEAD /brand/theme.css as on Workers",
+    `HEAD ${basePath}/brand/theme.css as on Workers`,
   );
   // What the function answers: the board's pages (the SPA fallback, branded) and redirects. On
   // Workers the same board answers them from the same files, so status, type and location match.
@@ -272,19 +193,28 @@ try {
     const [vercel, cloudflare] = [await seen(await board(path), false), await seen(await workers(path), false)];
     check(
       JSON.stringify(vercel) === JSON.stringify(cloudflare),
-      `${path}: ${vercel.status} ${vercel.location ?? vercel.type}, as on Workers`,
+      `${basePath}${path}: ${vercel.status} ${vercel.location ?? vercel.type}, as on Workers`,
+    );
+  }
+  if (basePath) {
+    const bare = await fetch(`${server}${basePath}?sort=new`, { redirect: "manual" });
+    check(
+      bare.status === 307 && bare.headers.get("location") === `${basePath}/?sort=new`,
+      `${basePath} redirects to ${basePath}/`,
     );
   }
 
   // The themed board.
   const page = await board("/", { headers: { accept: "text/html" } });
   const html = await page.text();
-  check(page.status === 200 && html.includes("<title>Feedback, Lantern</title>"), "serves the board's page");
+  check(page.status === 200 && html.includes("<title>Feedback, Lantern</title>"), `serves the board's page ${where}`);
   check(
     page.headers.get("cache-control") === "no-cache" &&
-      html.includes('<link rel="stylesheet" href="/brand/theme.css">'),
+      html.includes(`<link rel="stylesheet" href="${basePath}/brand/theme.css">`),
     "with the Lantern theme, never cached stale",
   );
+  const stray = strayUrls(html, basePath);
+  check(stray.length === 0, `no URL in the page is outside the board${stray.length ? `: ${stray.join(", ")}` : ""}`);
   // The function's own cache headers survive the routes: the static files' cache rule is only for
   // the CDN's files, also where a missing one falls back to the function.
   const fallback = await board("/assets/missing.js");
@@ -292,9 +222,8 @@ try {
 
   // Sign-in end to end through the stand-in Lantern's sign-in route, signInHandler with the secret.
   const { signInHandler } = await import("cherami/host");
-  const NAMES: Record<string, string> = { maya: "Maya R.", jonas: "Jonas P.", admin: "Ada Admin" };
   const feedbackSignIn = signInHandler({
-    boardOrigin: ORIGIN,
+    boardUrl,
     secret: secret(),
     getUser: (request) => {
       const who = /lantern_user=(\w+)/.exec(request.headers.get("cookie") ?? "")?.[1];
@@ -303,31 +232,42 @@ try {
     signIn: (_request, returnHere) =>
       Response.redirect(`https://lantern.example/login?next=${encodeURIComponent(returnHere)}`, 303),
   });
-  const signInUrl = (state: string) =>
-    "https://lantern.example/sign-in?return_to=" + encodeURIComponent(`${ORIGIN}/?cherami_state=${state}`);
-  const signedOut = await feedbackSignIn(new Request(signInUrl("s0")));
+  const signInUrl = (returnTo: string) => "https://lantern.example/sign-in?return_to=" + encodeURIComponent(returnTo);
+  const signedOut = await feedbackSignIn(new Request(signInUrl(`${boardUrl}/?cherami_state=s0`)));
   check(
     signedOut.status === 303 && signedOut.headers.get("location")!.startsWith("https://lantern.example/login?next="),
     "someone signed out goes through Lantern's own sign-in first",
   );
+  const elsewhere = basePath ? `${origin}${basePath}x/` : `${LOCATIONS[1]}/`;
+  const refused = await feedbackSignIn(
+    new Request(signInUrl(`${elsewhere}?cherami_state=s0`), { headers: { cookie: "lantern_user=maya" } }),
+  );
+  check(refused.status === 400, `Lantern refuses to send a token to ${elsewhere}`);
   const api = (cookie: string, method: string, path: string, body?: unknown) =>
     board(path, {
       method,
-      headers: { origin: ORIGIN, cookie, ...(body ? { "content-type": "application/json" } : {}) },
+      headers: { origin, cookie, ...(body ? { "content-type": "application/json" } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
+  const cookieName = basePath ? "__Secure-cherami_session=" : "__Host-cherami_session=";
   async function signIn(who: string) {
     const state = randomUUID();
     const redirect = await feedbackSignIn(
-      new Request(signInUrl(state), { headers: { cookie: `lantern_user=${who}` } }),
+      new Request(signInUrl(`${boardUrl}/?cherami_state=${state}`), { headers: { cookie: `lantern_user=${who}` } }),
     );
     const back = new URL(redirect.headers.get("location") ?? "about:blank");
     const token = back.hash.slice("#token=".length);
-    check(redirect.status === 303 && back.origin === ORIGIN && token, `Lantern sends ${NAMES[who]} back with a token`);
+    check(
+      redirect.status === 303 && back.origin === origin && back.pathname === `${basePath}/` && token,
+      `Lantern sends ${NAMES[who]} back to the board with a token`,
+    );
     const response = await api("", "POST", "/api/session", { token, state });
-    const cookie = response.headers.get("set-cookie")?.split(";")[0] ?? "";
-    check(response.ok && cookie.startsWith("__Host-"), `${NAMES[who]} signs in with the shared secret`);
-    return cookie;
+    const setCookie = response.headers.get("set-cookie") ?? "";
+    check(
+      response.ok && setCookie.startsWith(cookieName) && setCookie.includes(`Path=${basePath}/;`),
+      `${NAMES[who]} signs in with the shared secret, with a session cookie for ${basePath}/`,
+    );
+    return setCookie.split(";")[0]!;
   }
   const maya = await signIn("maya");
   const session = await api(maya, "GET", "/api/session");
@@ -372,21 +312,164 @@ try {
   });
   check(
     init.ok && init.headers.get("cache-control") === "no-store" && (await init.text()).includes("Lantern"),
-    "/mcp answers initialize, with no-store",
+    `/mcp answers initialize ${where}, with no-store`,
   );
   const listed = await mcp(2, "tools/call", { name: "list_posts", arguments: { sort: "new" } });
   const text = await listed.text();
-  check(listed.ok && text.includes(title) && text.includes(`${ORIGIN}/posts/${post.id}`), "/mcp lists the post");
+  check(listed.ok && text.includes(title) && text.includes(`${boardUrl}/posts/${post.id}`), "/mcp lists the post");
 
   if (output) {
+    // The board in a browser: it renders, and every request it makes stays on the board.
+    await checkInBrowser(check, server, basePath, title);
     const handed = output.log().match(/^serve-output: waitUntil$/gm)?.length ?? 0;
     check(handed >= 5, `each write handed its pruning to Vercel's waitUntil (${handed} times)`);
   }
+}
+
+try {
+  if (remote) {
+    await checkBoard(remote, new URL(remote).origin, undefined);
+  } else {
+    console.log(`smoke: on ${postgres ? "Postgres" : "a Turso stand-in"}`);
+    let database: string;
+    let empty: string;
+    let tablesIn: (url: string) => Promise<number>;
+    if (postgres) {
+      // The board on the given database, and the start-up check on a new one beside it.
+      database = postgres;
+      const admin = new pg.Client({ connectionString: postgres });
+      await admin.connect();
+      await admin.query("DROP DATABASE IF EXISTS cherami_smoke_empty");
+      await admin.query("CREATE DATABASE cherami_smoke_empty");
+      await admin.end();
+      const emptyUrl = new URL(postgres);
+      emptyUrl.pathname = "/cherami_smoke_empty";
+      empty = emptyUrl.href;
+      tablesIn = async (url) => {
+        const client = new pg.Client({ connectionString: url });
+        await client.connect();
+        const { rows } = await client.query(
+          "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'",
+        );
+        await client.end();
+        return rows.length;
+      };
+    } else {
+      database = sqld();
+      empty = sqld();
+      await until(async () => (await fetch(`${database}/health`)).ok && (await fetch(`${empty}/health`)).ok, "sqld");
+      tablesIn = async (url) =>
+        (await createClient({ url }).execute("SELECT name FROM sqlite_master WHERE type = 'table'")).rows.length;
+    }
+
+    run(process.execPath, ["stage.ts"]);
+    // No Vercel account: a local project stub, an empty CLI config, and no token.
+    if (!existsSync(join(here, ".vercel/project.json"))) {
+      mkdirSync(join(here, ".vercel"), { recursive: true });
+      writeFileSync(
+        join(here, ".vercel/project.json"),
+        `${JSON.stringify({ projectId: "smoke", orgId: "smoke", settings: { framework: null } })}\n`,
+      );
+    }
+
+    for (const [index, boardUrl] of LOCATIONS.entries()) {
+      const { basePath } = parseUrl(boardUrl);
+      // Only the address and the routes change: vercel.json at its own host, vercel-path.json at a path.
+      const routes = basePath ? "vercel-path.json" : "vercel.json";
+      console.log(`smoke: the board at ${boardUrl}, built with ${routes}`);
+      rmSync(join(here, "public"), { recursive: true, force: true });
+      const cliConfig = mkdtempSync(join(tmpdir(), "cherami-vercel-cli-"));
+      const env: NodeJS.ProcessEnv = {
+        ...process.env,
+        DATABASE_URL: database,
+        BOARD_URL: boardUrl,
+        VERCEL_TELEMETRY_DISABLED: "1",
+      };
+      for (const name of ["VERCEL_TOKEN", "VERCEL_ORG_ID", "VERCEL_PROJECT_ID"]) delete env[name];
+      try {
+        const built = run(
+          "pnpm",
+          [
+            "exec",
+            "vercel",
+            "build",
+            "--standalone",
+            "--global-config",
+            cliConfig,
+            "--local-config",
+            join(here, routes),
+          ],
+          env,
+        );
+        check(
+          index === 0 ? /applied 0001_initial\.sql/.test(built.output) : /no migrations to apply/.test(built.output),
+          "vercel build builds the board and migrates the database",
+        );
+      } finally {
+        rmSync(cliConfig, { recursive: true, force: true });
+      }
+
+      if (index === 0) {
+        check(
+          /no migrations to apply/.test(run("pnpm", ["exec", "cherami", "migrate"], env).output),
+          "a second cherami migrate changes nothing",
+        );
+        // The built function on a database nothing migrated: it starts and answers, and leaves it empty.
+        const unmigrated = await serveOutput(empty, { BOARD_URL: boardUrl });
+        const page = await fetch(`${LOCAL}/`, { headers: { accept: "text/html" } });
+        check(page.status === 200, "the built function starts on an unmigrated database");
+        await fetch(`${LOCAL}/api/session`);
+        check((await tablesIn(empty)) === 0, "and applies no migrations when it starts");
+        await unmigrated.stop();
+
+        if (postgres) {
+          // DATABASE_CA_CERT reaches the function's pg pool: with a CA set it asks this (TLS-less)
+          // server for TLS, and the server refuses.
+          const withCa = await serveOutput(empty, {
+            BOARD_URL: boardUrl,
+            DATABASE_CA_CERT: "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n",
+          });
+          const refused = await fetch(`${LOCAL}/api/posts`);
+          check(
+            refused.status === 500 && /does not support SSL/.test(withCa.log()),
+            "the function's Postgres pool takes its CA certificate from DATABASE_CA_CERT",
+          );
+          await withCa.stop();
+        }
+      }
+
+      // Brand files of every type the routes name, in the build output and in public/ for Miniflare.
+      for (const type of [
+        "png",
+        "jpg",
+        "jpeg",
+        "gif",
+        "webp",
+        "avif",
+        "ico",
+        "woff",
+        "woff2",
+        "ttf",
+        "otf",
+        "txt",
+        "xml",
+        "webmanifest",
+        "map",
+        "mjs",
+      ]) {
+        for (const dir of ["public", ".vercel/output/static"])
+          writeFileSync(join(here, dir, basePath, `brand/fixture.${type}`), type);
+      }
+      const output = await serveOutput(database, { BOARD_URL: boardUrl }, `${basePath}/brand/theme.css`);
+      await checkBoard(boardUrl, LOCAL, output);
+      await output.stop();
+    }
+  }
   console.log(
-    `smoke: the Vercel host works${remote ? ` at ${remote}` : postgres ? " on Postgres" : " on a Turso stand-in"}`,
+    `smoke: the Vercel host works${remote ? ` at ${remote}` : postgres ? " on Postgres" : " on a Turso stand-in"}${remote ? "" : ", at its own host and at a path"}`,
   );
 } finally {
-  await miniflare?.dispose();
+  for (const miniflare of miniflares) await miniflare.dispose();
   for (const server of servers) server.kill("SIGTERM");
   for (const id of containers) spawnSync("docker", ["rm", "--force", id], { stdio: "ignore" });
 }

@@ -1,0 +1,109 @@
+---
+title: Serve the board on a path
+description: Put the board under a path of your existing site, such as lantern.example/feedback, with one setting and a route, instead of on its own hostname.
+---
+
+A board usually lives on its own hostname, such as `feedback.lantern.example`. It can also live under a path of your site, such as `lantern.example/feedback`, still in its own Worker. This guide moves the [Quick start](/docs/quick-start/)'s board there. Moving it back, or anywhere else, is the same two changes: the board's `url` and its route.
+
+You need:
+
+- A board in its own folder, as the Quick start sets up.
+- Your site's domain as a zone on the same Cloudflare account as the board, with the hostname, `lantern.example` here, proxied through Cloudflare (an orange-cloud DNS record, or your site's own Worker on a Custom Domain).
+
+## 1. Set the board's address
+
+In `cherami.config.ts`, set `url` to the path:
+
+```ts title="apps/feedback/cherami.config.ts"
+url: "https://lantern.example/feedback",
+```
+
+Everything the board serves moves under it: its pages, the prebuilt UI's files, your brand files (`/feedback/brand/theme.css`), the API (`/feedback/api/…`), `/mcp` (`/feedback/mcp`) and image URLs. The same build serves any address, so there's nothing else to change in the board. [Where the board lives](/docs/reference/configuration/#where-the-board-lives) lists the rules for the address.
+
+## 2. Route the path to the board
+
+In `wrangler.jsonc`, replace the Custom Domain with two zone routes, one for the path and one for everything under it:
+
+```jsonc title="apps/feedback/wrangler.jsonc"
+  "routes": [
+    { "pattern": "lantern.example/feedback", "zone_name": "lantern.example" },
+    { "pattern": "lantern.example/feedback/*", "zone_name": "lantern.example" },
+  ],
+```
+
+`cherami init --url https://lantern.example/feedback` writes these for a new board. `zone_name` is your domain, the zone the hostname is on.
+
+- The first route catches `/feedback` itself, which the board redirects to `/feedback/` (307, keeping any query), so links with or without the slash work.
+- The second sends every page and file under `/feedback/` to the board, at its full path. The board takes `/feedback` off before it looks up a file.
+- Don't use `lantern.example/feedback*`: it would also send `/feedbackx` and `/feedback-old` to the board, which answers 404 for anything outside its path, hiding your site's pages there.
+
+A route takes precedence over your site's Custom Domain, so the rest of `lantern.example` keeps going to your site and only these paths reach the board. The board's `assets` settings in `wrangler.jsonc` stay as they are: the zone routes send it only its own paths.
+
+Deploy the board:
+
+```sh
+pnpm run deploy
+```
+
+**Check:** `https://lantern.example/feedback` redirects to `https://lantern.example/feedback/`, which shows the board. In the browser's network panel, every request the page makes starts with `/feedback/`. `https://lantern.example/` is still your site.
+
+## 3. Point sign-in at the new address
+
+In your app's sign-in route, pass the same address as `boardUrl`:
+
+```ts
+const feedbackSignIn = signInHandler({
+  boardUrl: "https://lantern.example/feedback",
+  secret: env.CHERAMI_SECRET,
+  getUser,
+  signIn,
+});
+```
+
+`signInHandler` then only sends people back to pages under `/feedback/` on `lantern.example`: it refuses `/other`, `/feedbackx` and `/feedback/../other`. The token's audience is `https://lantern.example/feedback`, so a token minted for the board's old address, or for another board on the same site, is refused here.
+
+The board keeps its session to its path: the cookie is `__Secure-cherami_session` with `Path=/feedback/`, sent only with the board's requests, never with the rest of your site's. People signed in at the old address sign in once more at the new one.
+
+The board shares an origin with your site, so a script on any of your site's pages can call the board's API as the person visiting, and the board's pages can call your site's. Put the board under a path only on a site whose pages you trust as much as the board's, and on a domain whose subdomains you control: unlike `__Host-`, a `__Secure-` cookie can be set from a sibling subdomain.
+
+**Check:** select **Sign in** on the board. You come back to the same page under `/feedback/`, signed in.
+
+## On a Node server
+
+Set `url` the same way, and have your proxy forward `/feedback` and everything under it to the board's server, keeping the path: `/feedback/posts/12` must arrive as `/feedback/posts/12`. With Caddy, in your site's block:
+
+```text title="Caddyfile"
+lantern.example {
+  handle /feedback* {
+    reverse_proxy localhost:3000
+  }
+  # your site
+}
+```
+
+`/feedback*` here also matches `/feedbackx`, which the board answers with 404; list `/feedback` and `/feedback/*` as two matchers if your site has pages like that. See [Deploy on a Node server](/docs/guides/node/).
+
+## On Vercel
+
+The board's project builds its files under the path and routes the path to the function. Start from the `vercel.json` in [Deploy on Vercel](/docs/guides/vercel/) and change three things:
+
+- `buildCommand` writes the files under the path: `"cherami build --out public/feedback && cherami migrate"`.
+- The first route sends the path to the function, except its files: `{ "src": "/feedback(?:/(?!assets/|brand/).*)?", "dest": "/api/board" }`.
+- Each header rule after `"handle": "hit"` matches the files under the path: `/feedback/(assets|brand)/.*` instead of `/(assets|brand)/.*`.
+
+[`examples/vercel-host/vercel-path.json`](https://github.com/howarewoo/cherami/blob/main/examples/vercel-host/vercel-path.json) is the whole file. Then send the path to the board's deployment from your site's own Vercel project, keeping the path, with a rewrite in its `vercel.json`:
+
+```json
+{
+  "rewrites": [
+    { "source": "/feedback", "destination": "https://lantern-feedback.vercel.app/feedback" },
+    { "source": "/feedback/:path*", "destination": "https://lantern-feedback.vercel.app/feedback/:path*" }
+  ]
+}
+```
+
+Use your board project's production domain as the destination.
+
+## In your app's own Worker
+
+The board can also run inside your app's Worker, on a path of its hostname. Send it the path and everything under it, at their full path, as [Mount the board in your own Worker](/docs/guides/sign-in/#mount-the-board-in-your-own-worker) shows.

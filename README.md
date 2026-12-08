@@ -20,7 +20,7 @@ The full walkthrough, with a check after each step, is the docs' [Quick start](a
 2. Write the board's files with `pnpm exec cherami init`. It asks for your app's name and addresses (or takes them as flags: `--name Lantern --app-url http://localhost:8788 --yes`) and writes `src/worker.ts`, a `wrangler.jsonc` that runs `cherami build` and points the D1 `migrations_dir` at `node_modules/cherami/dist/migrations`, `.gitignore`, `cherami.config.ts` ([Configure a board](#configure-a-board)), `theme.css` and `logo.svg`, plus `dev` and `deploy` scripts in `package.json` that apply the migrations first. It never overwrites a file without `--force`.
 3. Run it: `pnpm dev` applies the migrations locally, then runs `wrangler dev`.
 4. In the host's server, publish a signing key and add the sign-in route with `cherami/host` (`publicJwks`, `jwksResponse` and `handoffRedirect`; see [Sign in through the host app](#sign-in-through-the-host-app)). `init` prints the code.
-5. To deploy, `wrangler d1 create`, put the `database_id` in `wrangler.jsonc`, add a Custom Domain route matching `origin`, and `pnpm run deploy` (it applies the migrations with `--remote`, then runs `wrangler deploy`).
+5. To deploy, `wrangler d1 create`, put the `database_id` in `wrangler.jsonc`, set `url` to the board's address and add its route, and `pnpm run deploy` (it applies the migrations with `--remote`, then runs `wrangler deploy`). The board stays in its own Worker either way: on its own hostname (`url: "https://feedback.lantern.example"`) the route is a Custom Domain, `{ "pattern": "feedback.lantern.example", "custom_domain": true }`; on a path of the app's site (`url: "https://lantern.example/feedback"`) it's two zone routes, `lantern.example/feedback` and `lantern.example/feedback/*`, each with `"zone_name": "lantern.example"`. `cherami init --url <address>` writes the matching route. The docs' [Serve the board on a path](apps/landing/content/docs/guides/path.mdx) covers the path.
 
 To upgrade, run `pnpm exec cherami upgrade`. It installs the newest release tag with the folder's package manager and prints the [CHANGELOG.md](CHANGELOG.md) sections in between, with breaking changes and new migrations called out; `--to vX.Y.Z` picks a version, and `--check` only reports (exit code 0 when current, 2 when a newer release exists). It never applies migrations or deploys: run `pnpm run deploy` (or apply the migrations with `--remote`, then `wrangler deploy`) when you're ready. Every command and option is in the docs' [The cherami command](apps/landing/content/docs/reference/cli.mdx).
 
@@ -90,7 +90,7 @@ pnpm test          # Vitest: Worker and D1 (in workerd), web app, theme contract
 pnpm check         # all of the above
 ```
 
-CI (`.github/workflows/ci.yml`) runs on GitHub-hosted runners for every pull request and every push to main, and can be started by hand. It runs `pnpm check` (with the Postgres tests, on a Postgres service container), the landing page build, `pnpm build:package` and the `dist/` manifest check, the same as `pnpm release`. The manifest check also refuses a build whose Workers entry (`dist/lib/index.js` and what it imports) pulls in Node-only code. A second job builds the package and runs `examples/node-host`'s smoke test on it: the board on a libSQL file, and again on Postgres, signed in through a stand-in host, posting, voting, moderating and answering `/mcp`. Run it locally with `pnpm build:package && pnpm --filter cherami-node-host smoke`, with `DATABASE_URL` set to an empty Postgres database for the Postgres run. A third job runs `vercel build` on `examples/vercel-host` with no Vercel account or token, then serves the build output locally (`serve-output.ts`), once over libSQL's server in Docker standing in for Turso and once on Postgres: it compares the static files with Workers static assets and signs in, posts, votes, moderates and reads `/mcp`. Run it with `pnpm build:package && pnpm --filter cherami-vercel-host smoke` (it needs Docker), with `DATABASE_URL` set to an empty Postgres database for the Postgres run. A pull request's CI run is the merge gate.
+CI (`.github/workflows/ci.yml`) runs on GitHub-hosted runners for every pull request and every push to main, and can be started by hand. It runs `pnpm check` (with the Postgres tests, on a Postgres service container), the landing page build, `pnpm build:package` and the `dist/` manifest check, the same as `pnpm release`. The manifest check also refuses a build whose Workers entry (`dist/lib/index.js` and what it imports) pulls in Node-only code. Every smoke test runs the same board at its own host (`https://feedback.example.test`) and at a path (`https://example.test/feedback`), changing only its `url` and its route, and loads it in headless Chrome, which must ask for nothing outside the board (it needs Chrome; set `CHROME_PATH` if it's somewhere unusual). One job runs the demo board (`apps/app` with `examples/demo-host`'s config) in workerd through `wrangler dev`, with local D1 and R2 and no Cloudflare account: `pnpm --filter cherami-demo-host smoke`. Another builds the package and runs `examples/node-host`'s smoke test on it: the board on a libSQL file, and again on Postgres, signed in through a stand-in host, posting, voting, moderating and answering `/mcp`. Run it locally with `pnpm build:package && pnpm --filter cherami-node-host smoke`, with `DATABASE_URL` set to an empty Postgres database for the Postgres run. A third job runs `vercel build` on `examples/vercel-host` with no Vercel account or token (with `vercel.json`, and with `vercel-path.json` at the path), then serves the build output locally (`serve-output.ts`), once over libSQL's server in Docker standing in for Turso and once on Postgres: it compares the static files with Workers static assets and signs in, posts, votes, moderates and reads `/mcp`. Run it with `pnpm build:package && pnpm --filter cherami-vercel-host smoke` (it needs Docker), with `DATABASE_URL` set to an empty Postgres database for the Postgres run. A pull request's CI run is the merge gate.
 
 ## Layout
 
@@ -119,7 +119,7 @@ packages/cherami/  the library that releases ship; it has no dev server of its o
   build/           Vite plugin that reads cherami.config.ts at build time
 apps/app/          the board as a runnable app with the example config: dev server, local D1, seed/
 apps/landing/      the project's landing page and docs (Astro, Fumadocs); see apps/landing/README.md
-examples/demo-host/  example host: config, theme.css, custom.css, logo, favicon, dev-host.mjs, tokens/
+examples/demo-host/  example host: config, theme.css, custom.css, logo, favicon, dev-host.mjs, tokens/; smoke.ts is CI's Workers test
 examples/node-host/  example host on a Node server with libSQL, run on the built package; smoke.ts is CI's test
 examples/vercel-host/  example host on Vercel with Turso or Postgres, built with `vercel build`; smoke.ts is CI's test
 scripts/release.ts   pnpm release
@@ -134,7 +134,7 @@ A host writes `cherami.config.ts`:
 import { defineConfig } from "cherami/config";
 
 export default defineConfig({
-  origin: "https://feedback.example.com",
+  url: "https://feedback.example.com", // or a path on your site: "https://example.com/feedback"
   name: "Example",
   label: "Feedback",
   logo: { src: "./logo.svg", srcDark: "./logo-dark.svg", alt: "" },
@@ -156,17 +156,19 @@ export default defineConfig({
 });
 ```
 
-Every visible string can be changed through `labels`; see `packages/cherami/src/config/defaults.ts` for the full list. Local paths are relative to the config file. The logo, favicon, theme, custom CSS and `files` are served from `/brand/` under their file names, so a theme loads a font listed in `files` with `url("./example-sans.woff2")`.
+`url` is the board's public address and the one setting for where it lives: its own host (`https://feedback.example.com`) or a path on an existing one (`https://example.com/feedback`). Pages, the prebuilt UI's files, `/brand/`, the API, `/mcp`, image URLs, the session cookie and sign-in all follow it, so moving the board means changing `url` and its route. At a path, `/feedback` redirects (307) to `/feedback/` and the board answers nothing outside its path. The address is an `http(s)` URL with no query, fragment or user info, and a path of plain segments; a trailing slash is dropped and the path keeps its case. `origin`, the setting before `url`, still works for a board at the root of its host, so existing configs keep working; it can't have a path, and a config sets one or the other. The docs' [configuration reference](apps/landing/content/docs/reference/configuration.mdx#where-the-board-lives) has the details.
+
+Every visible string can be changed through `labels`; see `packages/cherami/src/config/defaults.ts` for the full list. Local paths are relative to the config file. The logo, favicon, theme, custom CSS and `files` are served from `/brand/` under the board's address (`/feedback/brand/` at a path) under their file names, so a theme loads a font listed in `files` with `url("./example-sans.woff2")`.
 
 The theme contract, the light and dark rules and the stable `data-ca` attributes are documented in [docs/theming.md](docs/theming.md).
 
 ## Sign in through the host app
 
-The host app signs people in; the board trusts a short-lived token from the host's server. By default the host signs it with a secret it shares with the board, `CHERAMI_SECRET` (HS256, at least 32 bytes, used as it is; `cherami init` makes one in `.dev.vars`). `signInHandler` from `cherami/host` is the host's whole sign-in route: `signInHandler({ boardOrigin, secret, getUser, signIn })` returns a fetch handler. A key pair, with the public keys at `host.jwksUrl`, is still supported.
+The host app signs people in; the board trusts a short-lived token from the host's server. By default the host signs it with a secret it shares with the board, `CHERAMI_SECRET` (HS256, at least 32 bytes, used as it is; `cherami init` makes one in `.dev.vars`). `signInHandler` from `cherami/host` is the host's whole sign-in route: `signInHandler({ boardUrl, secret, getUser, signIn })` returns a fetch handler (`boardUrl` is the board's `url`; `boardOrigin`, its earlier name, still works). A key pair, with the public keys at `host.jwksUrl`, is still supported.
 
-1. A visitor who tries to vote or post sees "Sign in with <app>". The board stores a one-time random state in the tab and opens `host.signInUrl`, with `{returnTo}` replaced by the encoded board URL to come back to: always on the board's `origin`, with the state in a `cherami_state` query parameter. A vote they tried is remembered and applied when they come back.
+1. A visitor who tries to vote or post sees "Sign in with <app>". The board stores a one-time random state in the tab and opens `host.signInUrl`, with `{returnTo}` replaced by the encoded board URL to come back to: always on the board's address (its `url`), with the state in a `cherami_state` query parameter. A vote they tried is remembered and applied when they come back.
 2. The host signs them in if needed. Then, on its server, it **must**:
-   1. Parse `returnTo` and check that its origin (scheme, host and port) is exactly the board's `origin`. If it isn't, stop: never mint a token or redirect anywhere else. A string-prefix check isn't enough (`https://feedback.example.com.evil.example` starts with `https://feedback.example.com`). Without this check, anyone could send a signed-in user to the sign-in URL with their own return address and collect a valid token.
+   1. Parse `returnTo` and check that its origin (scheme, host and port) is exactly the board's and, for a board at a path, that its path is the board's path or under it, by whole segments (a board at `/feedback` refuses `/feedbackx` and `/feedback/../other`). If it isn't, stop: never mint a token or redirect anywhere else. A string-prefix check isn't enough (`https://feedback.example.com.evil.example` starts with `https://feedback.example.com`). Without this check, anyone could send a signed-in user to the sign-in URL with their own return address and collect a valid token.
    2. Read `cherami_state` from `returnTo` and sign it into the token as the `nonce` claim. If it's missing, stop.
    3. Mint the token below and redirect to `<returnTo>#token=<jwt>`. The token is in the URL fragment, so it never reaches the board's server logs.
 3. The page removes the token and the state from the address bar. It exchanges the token with `POST /api/session` only if the state matches a sign-in this tab started in the last 10 minutes, and the server checks that the token's `nonce` is that state. A token nobody in this tab asked for is dropped, so a link can't sign someone in as somebody else. The board then sets a session cookie.
@@ -177,7 +179,7 @@ The token is a JWT signed with the shared secret (HS256), or with a key publishe
 | ------- | ---------------------------------------------------------- |
 | `sub`   | The host's user ID (up to 255 characters)                  |
 | `name`  | The display name shown on posts (trimmed to 80 characters) |
-| `aud`   | The board's `origin`                                       |
+| `aud`   | The board's address: its `url`, with no trailing slash     |
 | `iss`   | `host.issuer`, when set                                    |
 | `iat`   | Issued at                                                  |
 | `exp`   | At most 2 minutes after `iat`                              |
@@ -186,7 +188,7 @@ The token is a JWT signed with the shared secret (HS256), or with a key publishe
 
 Any other claim, such as an email, is ignored and never stored. An expired, reused, wrong-audience, wrong-state or badly signed token gets "Please sign in again". With a key pair, the host's keys are cached for their `max-age` (5 to 60 minutes; 10 by default) and refetched once for an unknown `kid`, so keys can rotate; if the host can't be reached, reading still works and sign-in says to try again. `cherami/host` mints these tokens and checks `returnTo` (see the docs' [Connect sign-in](apps/landing/content/docs/guides/sign-in.mdx)). A board refuses a `CHERAMI_SECRET` under 32 bytes when it starts.
 
-The session cookie is `__Host-cherami_session`: HttpOnly, Secure, SameSite=Lax, 30 days, renewed while in use. D1 stores only its SHA-256. Every write must carry the board's own `Origin`. Browsers accept Secure cookies on `http://localhost` (Chrome and Firefox; Safari may not), so local sign-in works there.
+The session cookie is `__Host-cherami_session`: HttpOnly, Secure, SameSite=Lax, 30 days, renewed while in use. A board at a path uses `__Secure-cherami_session` with `Path=/feedback/` instead, since `__Host-` requires `Path=/`. D1 stores only its SHA-256. Every write must carry the board's own `Origin`. Browsers accept Secure cookies on `http://localhost` (Chrome and Firefox; Safari may not), so local sign-in works there.
 
 Limits: titles 1 to 120 characters, details up to 5,000. Each user can post 5 times in 10 minutes and 20 times a day, and change votes 60 times a minute; each address can exchange 20 tokens a minute and make 60 MCP requests a minute. A refused request gets 429 with `Retry-After` and doesn't count against the longer windows. Expired counters, sessions and token IDs are pruned after every write.
 
@@ -194,7 +196,7 @@ API: `GET`, `POST` and `DELETE /api/session`; `POST /api/posts` (a new post goes
 
 ## MCP for agents
 
-Every board serves a read-only MCP server at `/mcp` (stateless Streamable HTTP, JSON responses), so an agent can read it with no keys: `list_posts` (sort, status, a word search and the cursor, in the same order as `GET /api/posts`), `get_post` and `board_info`. It always answers as the anonymous viewer, whatever cookie or token comes with the request, so hidden posts, voters and admin data never reach it. `mcp: false` in the config turns it off (404). How to connect is in the docs' [Connect an agent](apps/landing/content/docs/guides/mcp.mdx); the server is `src/worker/mcp.ts`.
+Every board serves a read-only MCP server at `/mcp` under its address (stateless Streamable HTTP, JSON responses), so an agent can read it with no keys: `list_posts` (sort, status, a word search and the cursor, in the same order as `GET /api/posts`), `get_post` and `board_info`. It always answers as the anonymous viewer, whatever cookie or token comes with the request, so hidden posts, voters and admin data never reach it. `mcp: false` in the config turns it off (404). How to connect is in the docs' [Connect an agent](apps/landing/content/docs/guides/mcp.mdx); the server is `src/worker/mcp.ts`.
 
 ## Moderation
 

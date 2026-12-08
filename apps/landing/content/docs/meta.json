@@ -12,6 +12,7 @@
     "guides/upgrade",
     "guides/node",
     "guides/vercel",
+    "guides/path",
     "guides/database-adapter",
     "guides/auth-adapter",
     "---Reference---",

@@ -33,7 +33,7 @@ pnpm add github:howarewoo/cherami#v0.3.0 @libsql/client
 import { defineConfig } from "cherami/config";
 
 export default defineConfig({
-  origin: "http://localhost:3000",
+  url: "http://localhost:3000",
   name: "Lantern",
   label: "Feedback",
   logo: { src: "./logo.svg", alt: "" },
@@ -45,7 +45,7 @@ export default defineConfig({
 });
 ```
 
-`origin` is the board's public address, the one people type. Behind a proxy, it's the proxy's address, not the server's. Add `logo.svg` and `theme.css` beside it, or remove those lines. [Connect sign-in](/docs/guides/sign-in/) explains `host`; leave it out for a read-only board. With `host`, the board checks sign-in with the secret it shares with your app, which `serve` reads from the `CHERAMI_SECRET` environment variable: at least 32 random bytes, such as `node -e "console.log(crypto.randomBytes(32).toString('base64url'))"` prints. Keep it out of the config and out of git.
+`url` is the board's public address, the one people type. Behind a proxy, it's the proxy's address, not the server's. Add `logo.svg` and `theme.css` beside it, or remove those lines. [Connect sign-in](/docs/guides/sign-in/) explains `host`; leave it out for a read-only board. With `host`, the board checks sign-in with the secret it shares with your app, which `serve` reads from the `CHERAMI_SECRET` environment variable: at least 32 random bytes, such as `node -e "console.log(crypto.randomBytes(32).toString('base64url'))"` prints. Keep it out of the config and out of git.
 
 ## 3. Write the server
 
@@ -66,7 +66,7 @@ const board = await serve({
   database: libsqlDatabase(client),
   port: Number(process.env.PORT ?? 3000),
 });
-console.log(`Board on ${board.url}, public at ${config.origin}`);
+console.log(`Board on ${board.url}, public at ${config.url}`);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => void board.close().finally(() => client.close()));
@@ -91,7 +91,7 @@ const board = await serve({
   database: postgresDatabase(pool),
   port: Number(process.env.PORT ?? 3000),
 });
-console.log(`Board on ${board.url}, public at ${config.origin}`);
+console.log(`Board on ${board.url}, public at ${config.url}`);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.once(signal, () => void board.close().finally(() => pool.end()));
@@ -178,7 +178,7 @@ docker run -d -p 3000:3000 -v feedback-data:/data -e CHERAMI_SECRET lantern-feed
 
 Put the board behind a proxy or load balancer that terminates TLS, such as Caddy, nginx or your platform's, and forward `feedback.lantern.example` to the server's port. Then, in `cherami.config.ts`:
 
-1. Set `origin` to `https://feedback.lantern.example`. The board answers every request as that origin, whatever address the proxy forwards to, so sign-in, the session cookie and links work behind it.
+1. Set `url` to `https://feedback.lantern.example`. The board answers every request at that origin, whatever address the proxy forwards to, so sign-in, the session cookie and links work behind it.
 2. Point `host` and `backLink` at Lantern's real URLs, and move sign-in into Lantern's server as [Connect sign-in](/docs/guides/sign-in/) shows.
 
 The board needs HTTPS in front of it: its session cookie is `Secure`, and browsers only keep that over HTTPS (or on `localhost`).
@@ -186,6 +186,8 @@ The board needs HTTPS in front of it: its session cookie is `Secure`, and browse
 The board limits sign-ins and `/mcp` requests per client address. Behind a proxy every request comes from the proxy, so tell `serve` which header your proxy puts the client's address in, such as `clientIpHeader: "fly-client-ip"` on Fly or `"x-forwarded-for"` behind your own. Set it only when every request comes through that proxy, since anyone can send the header.
 
 **Check:** `https://feedback.lantern.example` shows the board, and signing in from it returns you signed in.
+
+To serve the board on a path of Lantern's own site instead, such as `https://lantern.example/feedback`, set `url` to that address and have the proxy forward the path and everything under it to the server, keeping the path: `/feedback/posts/12` arrives as `/feedback/posts/12`. With Caddy, that's `handle /feedback* { reverse_proxy localhost:3000 }` in Lantern's site block. The board redirects `/feedback` to `/feedback/` and answers 404 for anything else. See [Serve the board on a path](/docs/guides/path/).
 
 ## Upgrade
 

@@ -1,10 +1,11 @@
 // The board as a Vercel Function (Node.js runtime). vercel.json sends every request here except
-// the files `cherami build` wrote under /assets/ and /brand/, which Vercel's CDN serves.
+// the files `cherami build` wrote under /assets/ and /brand/, which Vercel's CDN serves
+// (vercel-path.json does the same under /feedback/, for a board on a path).
 //   DATABASE_URL         libsql://<your-db>.turso.io (Turso), or a Postgres URL: Neon's pooled
 //                        URL or Supabase's transaction pooler (port 6543)
 //   DATABASE_AUTH_TOKEN  Turso's token
 //   DATABASE_CA_CERT     a Postgres server's CA certificate (PEM), such as Supabase's
-//   BOARD_ORIGIN         the board's public URL, https://feedback.<your-domain> (cherami.config.ts)
+//   BOARD_URL            the board's public address, https://feedback.<your-domain> (cherami.config.ts)
 //   CHERAMI_SECRET       the secret shared with your app for sign-in, at least 32 bytes (read by createFunction)
 // Migrations run in the build command (`cherami migrate`), never here.
 import { createClient } from "@libsql/client/web";

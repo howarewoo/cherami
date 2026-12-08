@@ -1,4 +1,5 @@
 import { DEFAULT_LABELS } from "./defaults.ts";
+import { parseLocation, type BoardLocation } from "./location.ts";
 import type { BoardConfig, CheramiConfig, HostConfig, PublicConfig, ResolvedHost } from "./types.ts";
 
 const DEFAULT_ALGORITHMS = ["RS256", "ES256"];
@@ -36,31 +37,59 @@ export function defineConfig(config: CheramiConfig): CheramiConfig {
 }
 
 /**
+ * The board's location from its config: `url`, or `origin` (the earlier setting, for a board at
+ * the root of its host). Null when the config sets neither.
+ */
+export function configLocation(config: Pick<CheramiConfig, "url" | "origin">): BoardLocation | null {
+  if (config.url !== undefined && config.origin !== undefined) {
+    throw new Error("cherami: set the board's address in `url` or `origin`, not both");
+  }
+  if (config.url !== undefined) return parseLocation(config.url, "url");
+  if (config.origin === undefined || config.origin === "") return null;
+  const location = parseLocation(config.origin, "origin");
+  if (location.basePath) {
+    throw new Error(
+      `cherami: \`origin\` can't have a path; to serve the board under one, set \`url: "${location.url}"\` instead`,
+    );
+  }
+  return location;
+}
+
+/**
  * Resolves a host config into the board config. `assetUrl` maps a config asset path to the URL
- * it is served from (the build copies local assets under /brand/).
+ * it is served from (the build copies local assets under /brand/); a path from the root of the
+ * host is moved under the board's base path.
  */
 export function resolveConfig(config: CheramiConfig, assetUrl: (path: string) => string = (path) => path): BoardConfig {
   const labels = config.labels ?? {};
-  const origin = config.origin ? config.origin.replace(/\/+$/, "") : null;
+  const location = configLocation(config);
+  const origin = location?.origin ?? null;
+  const basePath = location?.basePath ?? "";
+  const asset = (path: string) => {
+    const url = assetUrl(path);
+    return url.startsWith("/") && !url.startsWith("//") ? `${basePath}${url}` : url;
+  };
   return {
     origin,
+    url: location?.url ?? null,
+    basePath,
     host: config.host ? resolveHost(config.host, origin) : null,
     signIn:
       config.host && origin ? { appName: config.host.name ?? config.name, url: config.host.signInUrl, origin } : null,
-    theme: config.theme ? assetUrl(config.theme) : null,
-    customCss: config.customCss ? assetUrl(config.customCss) : null,
+    theme: config.theme ? asset(config.theme) : null,
+    customCss: config.customCss ? asset(config.customCss) : null,
     mcp: config.mcp ?? true,
     images: config.images ?? false,
     name: config.name,
     label: config.label ?? null,
     logo: config.logo
       ? {
-          src: assetUrl(config.logo.src),
-          srcDark: config.logo.srcDark ? assetUrl(config.logo.srcDark) : null,
+          src: asset(config.logo.src),
+          srcDark: config.logo.srcDark ? asset(config.logo.srcDark) : null,
           alt: config.logo.alt ?? "",
         }
       : null,
-    favicon: config.favicon ? assetUrl(config.favicon) : null,
+    favicon: config.favicon ? asset(config.favicon) : null,
     backLink: config.backLink ?? null,
     colorScheme: config.colorScheme ?? "system",
     poweredBy: config.poweredBy ?? true,
@@ -76,7 +105,7 @@ export function resolveConfig(config: CheramiConfig, assetUrl: (path: string) =>
 }
 
 function resolveHost(host: HostConfig, origin: string | null): ResolvedHost {
-  if (!origin) throw new Error("cherami: `host` needs `origin`, the board's public URL (the token audience)");
+  if (!origin) throw new Error("cherami: `host` needs `url`, the board's public address (the token audience)");
   if (!host.signInUrl.includes("{returnTo}")) {
     throw new Error("cherami: `host.signInUrl` must contain {returnTo}, where the board puts its return URL");
   }
@@ -99,6 +128,6 @@ function resolveHost(host: HostConfig, origin: string | null): ResolvedHost {
 
 /** The subset of the board config sent to the browser. */
 export function publicConfig(board: BoardConfig): PublicConfig {
-  const { origin: _origin, host: _host, theme: _theme, customCss: _customCss, mcp: _mcp, ...rest } = board;
+  const { origin: _origin, url: _url, host: _host, theme: _theme, customCss: _customCss, mcp: _mcp, ...rest } = board;
   return rest;
 }

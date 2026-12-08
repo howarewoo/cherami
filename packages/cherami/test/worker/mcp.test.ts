@@ -221,11 +221,12 @@ describe("/mcp", () => {
     expect(value.postCount).toBe(58);
   });
 
-  it("describes the board: name, origin, statuses with their names and visible counts", async () => {
+  it("describes the board: name, origin, address, statuses with their names and visible counts", async () => {
     const { value } = await call(await connect(), "board_info");
     expect(value).toEqual({
       name: "Lantern",
       origin: ORIGIN,
+      url: ORIGIN,
       statuses: [
         { id: "open", label: "Open", postCount: 11 },
         { id: "planned", label: "Planned", postCount: 11 },

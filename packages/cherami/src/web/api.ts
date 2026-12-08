@@ -1,12 +1,13 @@
 import type { Sort, Status } from "../config/types";
 import type { ModerationChange, PostDetail, PostPage } from "../worker/posts";
+import { onBoard } from "./base";
 
 export type { ModerationChange, ModerationEvent, PostDetail, PostImage, PostPage, PostSummary } from "../worker/posts";
 
 export class NotFoundError extends Error {}
 
 async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
-  const response = await fetch(url, { signal: signal ?? null, headers: { accept: "application/json" } });
+  const response = await fetch(onBoard(url), { signal: signal ?? null, headers: { accept: "application/json" } });
   if (response.status === 404) throw new NotFoundError(url);
   if (!response.ok) throw new Error(`${url} answered ${response.status}`);
   return (await response.json()) as T;
@@ -45,7 +46,7 @@ export class ApiError extends Error {
 }
 
 async function send<T>(method: string, url: string, body?: unknown): Promise<T> {
-  const response = await fetch(url, {
+  const response = await fetch(onBoard(url), {
     method,
     credentials: "same-origin",
     headers: { accept: "application/json", ...(body === undefined ? {} : { "content-type": "application/json" }) },
@@ -77,7 +78,7 @@ export interface UploadedImage {
 export function uploadImage(file: Blob, onProgress: (fraction: number) => void, signal?: AbortSignal) {
   return new Promise<UploadedImage>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open("POST", "/api/images");
+    xhr.open("POST", onBoard("/api/images"));
     xhr.setRequestHeader("accept", "application/json");
     xhr.setRequestHeader("content-type", file.type || "application/octet-stream");
     xhr.upload.onprogress = (event) => {

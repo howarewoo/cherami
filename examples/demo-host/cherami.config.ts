@@ -2,8 +2,13 @@ import { defineConfig } from "cherami/config";
 
 // An example host: a fictional product, "Lantern", with its own theme, logo and wording.
 // The board app (apps/app) and the library tests build the board with this config. Point CHERAMI_CONFIG at your own.
+// The board's address: `pnpm dev` serves it on localhost:5173. The Workers smoke test (smoke.ts) builds
+// it at other addresses, its own host and a path, through BOARD_URL. `origin` is the setting before
+// `url`, still accepted for a board at the root of its host; the tests keep using it.
+const boardUrl = typeof process === "undefined" ? undefined : process.env.BOARD_URL;
+
 export default defineConfig({
-  origin: "http://localhost:5173",
+  ...(boardUrl ? { url: boardUrl } : { origin: "http://localhost:5173" }),
   name: "Lantern",
   label: "Feedback",
   logo: { src: "./logo.svg", alt: "" },

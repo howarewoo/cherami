@@ -1,6 +1,7 @@
 import { createLocalJWKSet, decodeProtectedHeader, errors, jwtVerify, type JSONWebKeySet, type JWTPayload } from "jose";
 import type { ResolvedHost } from "../config/types";
 import { InvalidHandoff, SignInUnavailable, type AuthAdapter, type Handoff } from "./auth";
+import { parseLocation } from "../config/location";
 import { getJwks, type KeySource } from "./jwks";
 
 /** Longest lifetime (exp - iat) a handoff token may have. */
@@ -43,7 +44,7 @@ export function checkSecret(secret: string) {
 
 /**
  * Checks a token's signature and the claims every token the board accepts shares: audience = this
- * board's origin, issuer when configured, unexpired, issued within the last two minutes, and
+ * board's address (its `url`), issuer when configured, unexpired, issued within the last two minutes, and
  * `requiredClaims` present. Which key verifies it is pinned per key source, never chosen by the
  * token's header: HS256 only with the shared secret, and the configured public-key algorithms only
  * with the host's key set. A token signed any other way, `none` included, is refused. Each kind of
@@ -55,9 +56,9 @@ async function verifyToken(
   now: number,
   kind: { requiredClaims: string[] },
 ): Promise<JWTPayload> {
-  const { origin, host, secret } = options;
+  const { host, secret } = options;
   const claims = {
-    audience: origin,
+    audience: audienceOf(options),
     clockTolerance: CLOCK_SKEW,
     maxTokenAge: MAX_TOKEN_LIFETIME + CLOCK_SKEW,
     requiredClaims: kind.requiredClaims,
@@ -138,22 +139,45 @@ export async function verifyHandoff(token: string, options: JwtAuthOptions & { n
 }
 
 /**
- * Options for `jwtAuth`: the board's origin (the token audience), its resolved `host` config, and
+ * Options for `jwtAuth`: the board's address (the token audience), its resolved `host` config, and
  * what verifies tokens: `secret`, the shared secret the app signs HS256 tokens with (the board's
  * `CHERAMI_SECRET`), and the host's public keys, from `keys` given in-process or fetched from
  * `host.jwksUrl`. At least one is needed. With both, each verifies only its own algorithms.
  */
-export interface JwtAuthOptions {
-  origin: string;
+export type JwtAuthOptions = {
   host: ResolvedHost;
   keys?: () => Promise<JSONWebKeySet>;
   /** The shared secret, at least 32 bytes, used as it is (never decoded). Never put it in the config. */
   secret?: string;
+} & (
+  | {
+      /**
+       * The board's address, `url` in the board config (`board.url` in an adapter factory), such as
+       * "https://example.com/feedback": the audience every token must name exactly.
+       */
+      url: string;
+      origin?: never;
+    }
+  | {
+      /** The earlier name for `url`, for a board at the root of its host: `board.origin`. */
+      origin: string;
+      url?: never;
+    }
+);
+
+/**
+ * The audience: the board's address with no trailing slash, as `cherami/host` mints it. A board at
+ * the root of its host has its origin as its address, so tokens minted before `url` still match.
+ */
+function audienceOf(options: JwtAuthOptions): string {
+  const address = options.url ?? options.origin;
+  if (typeof address !== "string" || !address) throw new Error("cherami: jwtAuth needs `url`, the board's address");
+  return parseLocation(address, options.url !== undefined ? "url" : "origin").url;
 }
 
-function keySourceOrNull({ origin, host, keys }: JwtAuthOptions): KeySource | null {
-  if (keys) return { id: origin, keys };
-  return host.jwksUrl ?? null;
+function keySourceOrNull(options: JwtAuthOptions): KeySource | null {
+  if (options.keys) return { id: audienceOf(options), keys: options.keys };
+  return options.host.jwksUrl ?? null;
 }
 
 /**
@@ -164,10 +188,11 @@ function keySourceOrNull({ origin, host, keys }: JwtAuthOptions): KeySource | nu
  * for an unknown key ID like fetched keys. A secret under 32 bytes is refused here, at start-up.
  */
 export function jwtAuth(options: JwtAuthOptions): AuthAdapter {
+  audienceOf(options);
   if (options.secret !== undefined) checkSecret(options.secret);
   else if (!keySourceOrNull(options)) {
     throw new Error(
-      "cherami: `host.jwksUrl` is missing and CHERAMI_SECRET isn't set. Set the CHERAMI_SECRET secret (see Connect sign-in), or set `host.jwksUrl`, or pass the keys in-process: `jwtAuth({ origin, host, keys })`",
+      "cherami: `host.jwksUrl` is missing and CHERAMI_SECRET isn't set. Set the CHERAMI_SECRET secret (see Connect sign-in), or set `host.jwksUrl`, or pass the keys in-process: `jwtAuth({ url, host, keys })`",
     );
   }
   return {

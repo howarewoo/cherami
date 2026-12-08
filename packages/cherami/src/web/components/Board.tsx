@@ -7,7 +7,7 @@ import { fetchPost, fetchPosts, type PostDetail, type PostPage, type PostSummary
 import { useAuth } from "../auth";
 import { useConfig } from "../config-context";
 import { durationMs, fill, formatDate } from "../format";
-import { boardHref, type Filter } from "../router";
+import { boardHref, postHref, type Filter } from "../router";
 import { useFlip } from "../use-flip";
 import { Check, ChevronDown, ImageIcon, Plus } from "./icons";
 import { Link } from "./Link";
@@ -434,7 +434,7 @@ export function Board({ sort, status: requested, navigate, announce }: BoardProp
               <article className="ca-row" data-vote="trail">
                 <div className="ca-row-body">
                   <h2 data-ca="post-title">
-                    <Link href={`/posts/${post.id}`} navigate={navigate}>
+                    <Link href={postHref(post.id)} navigate={navigate}>
                       {post.title}
                     </Link>
                   </h2>
@@ -452,7 +452,7 @@ export function Board({ sort, status: requested, navigate, announce }: BoardProp
                           onStatus={(next) => void changeStatus(post, next)}
                           onEdit={() => void edit(post)}
                           onHidden={(hidden) => void setHidden(post, hidden)}
-                          openPost={{ href: `/posts/${post.id}`, navigate }}
+                          openPost={{ href: postHref(post.id), navigate }}
                         />
                       </span>
                     ) : null}

@@ -48,7 +48,7 @@ describe("cherami init", () => {
     const { files } = await run({ given: lantern });
     expect(files).toEqual(INIT_PATHS);
     const config = read("cherami.config.ts");
-    expect(config).toContain(`origin: "http://localhost:8787",`);
+    expect(config).toContain(`url: "http://localhost:8787",`);
     expect(config).not.toContain("jwksUrl");
     expect(config).not.toContain("issuer");
     expect(config).toContain(`signInUrl: "http://localhost:8788/feedback/sign-in?return_to={returnTo}",`);
@@ -106,7 +106,7 @@ describe("cherami init", () => {
     const reference = docBlocks("reference/cli.mdx");
     const quickStart = docBlocks("quick-start.mdx");
     const signIn = initFiles({
-      origin: "http://localhost:8787",
+      url: "http://localhost:8787",
       ...lantern,
       signIn: {
         jwksUrl: null,
@@ -121,7 +121,7 @@ describe("cherami init", () => {
     // The Quick start shows the config and the theme.
     expect(quickStart.get("cherami.config.ts")).toBe(signIn["cherami.config.ts"]);
     expect(quickStart.get("theme.css")).toBe(signIn["theme.css"]);
-    const readOnly = initFiles({ origin: "http://localhost:8787", ...lantern, signIn: null });
+    const readOnly = initFiles({ url: "http://localhost:8787", ...lantern, signIn: null });
     expect(reference.get("cherami.config.ts (--no-sign-in)")).toBe(readOnly["cherami.config.ts"]);
     expect(reference.get("package.json (scripts)")).toBe(
       Object.entries(INIT_SCRIPTS)
@@ -166,7 +166,7 @@ describe("cherami init", () => {
     });
     const config = readFileSync(join(readOnly, "cherami.config.ts"), "utf8");
     expect(config).not.toContain("host: {");
-    expect(config).toContain(`origin: "https://feedback.lantern.example",`);
+    expect(config).toContain(`url: "https://feedback.lantern.example",`);
     const result = await buildBoard({
       configPath: join(readOnly, "cherami.config.ts"),
       outDir: join(readOnly, "dist/client"),
@@ -199,19 +199,57 @@ describe("cherami init", () => {
 
   it("names the missing answers instead of waiting when there's no terminal", async () => {
     await expect(run({ given: {}, yes: false })).rejects.toThrow(
-      "no terminal to ask in, so pass the answers as flags: --name, --origin, --app-url, --sign-in or --no-sign-in",
+      "no terminal to ask in, so pass the answers as flags: --name, --url, --app-url, --sign-in or --no-sign-in",
     );
     await expect(run({ given: { name: "Lantern" } })).rejects.toThrow("--app-url has no default");
     await expect(run({ given: { ...lantern, signIn: true }, yes: false })).rejects.toThrow(
-      "flags: --origin, --sign-in-url, --admin",
+      "flags: --url, --sign-in-url, --admin",
     );
-    await expect(run({ given: { ...lantern, origin: "feedback.lantern.example" } })).rejects.toThrow(
-      "--origin must be an http(s) URL",
+    await expect(run({ given: { ...lantern, url: "feedback.lantern.example" } })).rejects.toThrow(
+      "--url must be an http(s) URL",
+    );
+    await expect(run({ given: { ...lantern, url: "https://lantern.example/a/../feedback" } })).rejects.toThrow(
+      "cherami init: `--url` has a path segment that isn't plain text",
+    );
+    await expect(run({ given: { ...lantern, url: "https://a.example", origin: "https://b.example" } })).rejects.toThrow(
+      "pass --url or --origin, not both",
     );
     await expect(run({ given: { ...lantern, signInUrl: "https://lantern.example/sign-in" } })).rejects.toThrow(
       "must contain {returnTo}",
     );
     expect(existsSync(join(dir, "wrangler.jsonc"))).toBe(false);
+  });
+
+  it("writes the route for the board's address: a Custom Domain, or zone routes for a path", async () => {
+    await run({ given: lantern });
+    expect(read("wrangler.jsonc")).not.toContain('"routes"');
+    expect(logs.join("\n")).toContain('{ "pattern": "example.com/feedback/*", "zone_name": "example.com" },');
+
+    logs = [];
+    await run({ given: { ...lantern, url: "https://feedback.lantern.example/" }, force: true });
+    expect(read("wrangler.jsonc")).toContain(
+      '  "routes": [\n    { "pattern": "feedback.lantern.example", "custom_domain": true },\n  ],\n}\n',
+    );
+    expect(read("cherami.config.ts")).toContain(`url: "https://feedback.lantern.example",`);
+
+    logs = [];
+    await run({ given: { ...lantern, url: "https://www.lantern.example/feedback" }, force: true });
+    expect(read("wrangler.jsonc")).toContain(
+      [
+        '  "routes": [',
+        '    { "pattern": "www.lantern.example/feedback", "zone_name": "lantern.example" },',
+        '    { "pattern": "www.lantern.example/feedback/*", "zone_name": "lantern.example" },',
+        "  ],",
+      ].join("\n"),
+    );
+    expect(read("cherami.config.ts")).toContain(`url: "https://www.lantern.example/feedback",`);
+    const output = logs.join("\n");
+    expect(output).toContain(`boardUrl: "https://www.lantern.example/feedback",`);
+    expect(output).toContain("wrangler.jsonc routes www.lantern.example/feedback and everything under it");
+
+    // --origin, the earlier name, still sets the address.
+    await run({ given: { ...lantern, origin: "https://feedback.lantern.example" }, force: true });
+    expect(read("cherami.config.ts")).toContain(`url: "https://feedback.lantern.example",`);
   });
 
   it("takes any non-empty issuer, as host.issuer does", async () => {
@@ -233,11 +271,11 @@ describe("cherami init", () => {
     });
     expect(asked).toEqual([
       "Your app's name, shown in the board's header []",
-      "The board's address [http://localhost:8787]",
+      "The board's address: its own host (https://feedback.example.com) or a path on your site (https://example.com/feedback) [http://localhost:8787]",
       "Your app's address, for the back link and sign-in []",
       "Do people sign in through your app to post and vote? (yes/no) [yes]",
     ]);
-    expect(read("cherami.config.ts")).toContain(`origin: "http://localhost:8787",`);
+    expect(read("cherami.config.ts")).toContain(`url: "http://localhost:8787",`);
     expect(read("cherami.config.ts")).toContain("No host: a read-only board.");
   });
 });

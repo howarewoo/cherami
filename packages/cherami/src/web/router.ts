@@ -1,5 +1,6 @@
 import { useCallback, useSyncExternalStore } from "react";
 import { SORTS, STATUSES, type Sort, type Status } from "../config/types";
+import { boardPath, onBoard } from "./base";
 
 /** A board filter: every status, one status, or (admins only) the hidden posts. */
 export type Filter = Status | "all" | "hidden";
@@ -10,9 +11,10 @@ export type Route =
   | { page: "not-found" };
 
 export function parseRoute(location: { pathname: string; search: string }): Route {
-  const post = /^\/posts\/(\d+)\/?$/.exec(location.pathname);
+  const path = boardPath(location.pathname);
+  const post = path === null ? null : /^\/posts\/(\d+)\/?$/.exec(path);
   if (post) return { page: "post", id: Number(post[1]) };
-  if (location.pathname !== "/") return { page: "not-found" };
+  if (path !== "/") return { page: "not-found" };
   const params = new URLSearchParams(location.search);
   const sort = params.get("sort");
   const status = params.get("status");
@@ -29,8 +31,10 @@ export function boardHref(sort: Sort, status: Filter) {
   if (sort !== "top") params.set("sort", sort);
   if (status !== "all") params.set("status", status);
   const query = params.toString();
-  return query ? `/?${query}` : "/";
+  return onBoard(query ? `/?${query}` : "/");
 }
+
+export const postHref = (id: number) => onBoard(`/posts/${id}`);
 
 const subscribe = (callback: () => void) => {
   addEventListener("popstate", callback);

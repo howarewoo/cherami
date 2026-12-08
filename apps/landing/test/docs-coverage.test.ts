@@ -104,7 +104,7 @@ describe("docs coverage", () => {
 
   it("has the auth adapter guide require every check the built-in adapter makes", () => {
     const handoff = pkg("worker/handoff.ts");
-    assert.match(handoff, /audience: origin/);
+    assert.match(handoff, /audience: audienceOf\(options\)/);
     const claims = /requiredClaims: \[([^\]]*)\]/.exec(handoff)?.[1]?.match(/\w+/g) ?? ([] as string[]);
     assert.ok(claims.includes("nonce"));
     const guide = doc("guides/auth-adapter.mdx");
@@ -112,7 +112,7 @@ describe("docs coverage", () => {
     assert.deepEqual(missing, [], "claims the auth adapter guide doesn't name");
     // The rule must be in the prose, not only in a code sample's comment.
     const prose = plain(guide.replace(/^```[^\n]*\n[\s\S]*?^```$/gm, ""));
-    assert.match(prose, /throw InvalidHandoff unless the audience is exactly this board's origin/);
+    assert.match(prose, /throw InvalidHandoff unless the audience is exactly this board's address/);
   });
 
   it("shows the Vercel guide's vercel.json exactly as examples/vercel-host builds with it", () => {
