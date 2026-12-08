@@ -12,6 +12,7 @@ The package installs a `cherami` command. Run it with `pnpm exec cherami` in the
 | `cherami build`   | Copies the prebuilt board UI and your brand files into `dist/client`, for Wrangler's assets. |
 | `cherami theme`   | Writes `theme.css` from W3C Design Tokens. See [Write a theme](/docs/guides/theme/).         |
 | `cherami migrate` | Applies the board's migrations to a Node server's or Vercel project's database.              |
+| `cherami check`   | Tests a live board and your app's sign-in route end to end, and names any problem.           |
 
 ## cherami init
 
@@ -246,3 +247,37 @@ It runs only when you run it. A board's server never applies migrations when it 
 | `cherami migrate: a Postgres database needs pg; install it beside cherami`                                                          | Install `pg` in the board's folder.                                                 |
 
 It exits with 0 when the database is up to date, and with 1 when something failed.
+
+## cherami check
+
+```sh
+pnpm exec cherami check <board url> [--secret <secret>] [--issuer <issuer>] [--config cherami.config.ts]
+```
+
+Tests a live board from the outside, as a visitor and your app reach it, and reports each step as `pass`, `FAIL` or `skip`. A failure names the problem and the fix in the words of [What cherami check reports](/docs/guides/sign-in/#what-cherami-check-reports). The address is the board's `url`: its own host, such as `https://feedback.lantern.example`, or a path, such as `https://lantern.example/feedback`. Run it after every deploy.
+
+Without a secret it only reads. It checks that:
+
+1. the board answers at the address, and its `url` setting is that address;
+2. its database is migrated, through the board's `/api/health` route;
+3. sign-in is configured (`host`), and your app's sign-in route sends someone signed out to its sign-in, keeping the return URL;
+4. the sign-in route answers 400 for a `return_to` that isn't the board: another host, and for a board on a path, a path that only starts like it;
+5. with `host.autoSignIn` on, the route answers a `prompt=none` request with `#error=login_required` and no login screen;
+6. with a key pair, the key set at `host.jwksUrl` has a usable key. It reads `host.jwksUrl` from `cherami.config.ts` in the folder it runs in.
+
+With the shared secret it also runs the round trip with a test user, ID `cherami-check` and name "cherami check": it signs a sign-in token for the user, checks the board accepts it, then signs out; then the same with a launch token, as [`createLaunchUrl`](/docs/guides/native-app/) makes. It compares the board's clock with this machine's, and when the board refuses the token it says whether the secret, the audience or the clock is wrong.
+
+The test user never posts, votes or moderates, and the check never touches a post. It writes only what any sign-in writes: the user's ID and name, each token's ID until it expires, a session that it deletes at once, and the sign-in rate limit's counter. Exchanging the launch token makes a session too, like any sign-in, and the check deletes it the same way. If `host.adminUserIds` names `cherami-check`, the check fails, since the test user must never be an admin.
+
+| Option              | Does                                                                                                                                                        |
+| ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--secret <secret>` | The board's `CHERAMI_SECRET`, for the round trip. Default: `CHERAMI_SECRET` from the environment, then from `.dev.vars` in this folder. It's never printed. |
+| `--issuer <issuer>` | The board's `host.issuer`, when it sets one. Default: the one in `cherami.config.ts` here.                                                                  |
+| `--config <path>`   | The board's config, for `host.jwksUrl`, `host.issuer` and `host.algorithms`. Default: `cherami.config.ts`, when the folder has one.                         |
+
+`/api/health` answers `{ "status": "ok" }`, or 503 with `{ "error": "database_not_migrated" }` or `{ "error": "database_unavailable" }`, and logs `cherami: health check failed` with the database's error. It reads one page of posts and a session that can't exist, which needs every migration's tables, and tells nothing else: no counts, posts, names or settings. An uptime monitor can use it too.
+
+| Exit code | Means                                                  |
+| --------- | ------------------------------------------------------ |
+| 0         | Every step passed or was skipped.                      |
+| 1         | A step failed, or the address isn't a board's address. |

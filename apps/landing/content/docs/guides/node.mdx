@@ -187,6 +187,14 @@ The board limits sign-ins and `/mcp` requests per client address. Behind a proxy
 
 **Check:** `https://feedback.lantern.example` shows the board, and signing in from it returns you signed in.
 
+Then check the live board and Lantern's sign-in route end to end, with the secret in the environment:
+
+```sh
+CHERAMI_SECRET=… pnpm exec cherami check https://feedback.lantern.example
+```
+
+Run it after every deploy: it exits with 1 and names the problem when something's wrong. See [`cherami check`](/docs/reference/cli/#cherami-check).
+
 To serve the board on a path of Lantern's own site instead, such as `https://lantern.example/feedback`, set `url` to that address and have the proxy forward the path and everything under it to the server, keeping the path: `/feedback/posts/12` arrives as `/feedback/posts/12`. With Caddy, that's `handle /feedback* { reverse_proxy localhost:3000 }` in Lantern's site block. The board redirects `/feedback` to `/feedback/` and answers 404 for anything else. See [Serve the board on a path](/docs/guides/path/).
 
 ## Upgrade

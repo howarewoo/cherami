@@ -228,6 +228,14 @@ To serve the board on a path of Lantern's site instead, see [Serve the board on 
 
 **Check:** `https://feedback.lantern.example` shows the board, signing in from it returns you signed in, and `curl -I https://feedback.lantern.example/brand/theme.css` shows `content-type: text/css; charset=utf-8` and `cache-control: public, max-age=0, must-revalidate`.
 
+Then check the live board and Lantern's sign-in route end to end, with the secret in the environment:
+
+```sh
+CHERAMI_SECRET=… pnpm exec cherami check https://feedback.lantern.example
+```
+
+Run it after every deploy: it exits with 1 and names the problem when something's wrong. See [`cherami check`](/docs/reference/cli/#cherami-check).
+
 ## Upgrade
 
 `cherami upgrade` works the same as on a Worker:

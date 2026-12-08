@@ -84,7 +84,8 @@ jobs:
       # at https://feedback.example.test and at https://example.test/feedback: signed in through a
       # stand-in host, posting, voting, moderating, answering /mcp, and loaded in the runner's
       # Chrome, which must ask for nothing outside the board; and automatic sign-in in Chrome, on
-      # and off, through a stand-in Lantern at an https address.
+      # and off, through a stand-in Lantern at an https address; and `cherami check`, passing on the
+      # board and naming each broken setup.
       - run: pnpm --filter cherami-demo-host smoke
         env:
           WRANGLER_SEND_METRICS: "false"
@@ -118,7 +119,7 @@ jobs:
       - run: pnpm build:package
       # examples/node-host on the built package: its types, then the board on a libSQL file or
       # Postgres, at its own host and at a path, signed in through a stand-in host, posting, voting,
-      # moderating, answering /mcp and loaded in the runner's Chrome.
+      # moderating, answering /mcp and loaded in the runner's Chrome, and `cherami check` on it.
       - run: pnpm --filter cherami-node-host typecheck:dist
       - run: pnpm --filter cherami-node-host smoke
         env:
@@ -156,7 +157,7 @@ jobs:
       # Turso stand-in (libSQL's sqld in Docker) or Postgres, compared with Workers static assets,
       # signed in through a stand-in host's signInHandler, posting, voting, moderating, answering
       # /mcp and loaded in the runner's Chrome, at its own host (vercel.json) and at a path
-      # (vercel-path.json).
+      # (vercel-path.json), and `cherami check` on it.
       - run: pnpm --filter cherami-vercel-host stage
       - run: pnpm --filter cherami-vercel-host typecheck:dist
       - run: pnpm --filter cherami-vercel-host smoke

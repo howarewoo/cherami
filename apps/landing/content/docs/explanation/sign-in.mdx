@@ -93,7 +93,7 @@ Each sign-in refreshes the display name, so a name change in your app shows on t
 
 ## What the board stores
 
-For each person, only your app's user ID and their display name. For each accepted token, sign-in or launch, its `jti` until the token would have expired. For each session, the cookie's hash, the person and the expiry. Expired token IDs, sessions and rate-limit counters are deleted after each write.
+For each person, only your app's user ID and their display name. For each accepted token, sign-in or launch, its `jti` until the token would have expired. For each session, the cookie's hash, the person and the expiry. Expired token IDs, sessions and rate-limit counters are deleted after each write. [`cherami check`](/docs/reference/cli/#cherami-check) with the secret signs its test user, `cherami-check`, in the same way, so the board keeps that user's ID and name too.
 
 ## Admins
 

@@ -144,6 +144,32 @@ export function boardRoutes(boardConfig?: BoardConfig) {
     }
   }
 
+  // Health, for `cherami check` and uptime checks: whether the database answers with the tables
+  // this release's migrations make. It reads one page of posts the admin way and a session that
+  // can't exist, which touch every migration's tables, and says only "ok" or why not: no counts,
+  // posts, names or settings.
+  app.get("/api/health", async (c) => {
+    const { db } = c.get("board");
+    const now = Date.now();
+    try {
+      await db.listPosts({
+        sort: "trending",
+        status: null,
+        cursor: null,
+        limit: 1,
+        viewerId: 0,
+        moderation: true,
+        now,
+      });
+      await db.findSession("", now);
+    } catch (error) {
+      console.error("cherami: health check failed", error);
+      const missing = /no such (table|column)|does not exist/i.test(errorText(error));
+      return c.json({ error: missing ? "database_not_migrated" : "database_unavailable" }, 503, noStore);
+    }
+    return c.json({ status: "ok" }, 200, noStore);
+  });
+
   // Session: who is signed in, the token exchange, and sign-out.
 
   app.get("/api/session", (c) => c.json({ viewer: publicViewer(c.get("viewer")) }, 200, noStore));
@@ -485,6 +511,16 @@ export function boardRoutes(boardConfig?: BoardConfig) {
       return withBasePath(await app.fetch(routed, { ...platform, board }), basePath);
     },
   };
+}
+
+/** An error's message and its causes' messages. */
+function errorText(error: unknown): string {
+  const parts: string[] = [];
+  for (let cause = error, depth = 0; cause && depth < 5; depth++) {
+    parts.push(cause instanceof Error ? cause.message : String(cause));
+    cause = cause instanceof Error ? cause.cause : undefined;
+  }
+  return parts.join("\n");
 }
 
 /** The request's body, or null when it's longer than `max` bytes. */

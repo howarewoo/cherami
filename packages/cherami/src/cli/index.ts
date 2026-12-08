@@ -5,14 +5,16 @@
 //   cherami init [--name … --url … --app-url … --sign-in | --no-sign-in …] [--yes] [--force]
 //   cherami upgrade [--to vX.Y.Z] [--check]
 //   cherami migrate [--database <url>]
+//   cherami check <board url> [--secret <secret>] [--issuer <issuer>] [--config cherami.config.ts]
 import { execFile, spawn } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { createInterface } from "node:readline/promises";
 import { basename, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
-import { buildBoard } from "./build.ts";
+import { buildBoard, loadConfig } from "./build.ts";
+import { checkBoard, type Step } from "./check.ts";
 import { init } from "./init.ts";
 import { MIGRATIONS_DIR, migrate, openDatabase } from "./migrate.ts";
 import { buildTheme, contractProperties } from "./theme.ts";
@@ -54,7 +56,16 @@ const USAGE = `Usage:
       second run changes nothing. The URL defaults to DATABASE_URL: a libSQL URL (file:board.db,
       libsql://…) or a Postgres URL (postgres://…). A Turso token comes from
       DATABASE_AUTH_TOKEN, and a Postgres server's CA certificate (PEM) from DATABASE_CA_CERT. Workers
-      hosts use wrangler d1 migrations apply instead.`;
+      hosts use wrangler d1 migrations apply instead.
+  cherami check <board url> [--secret <secret>] [--issuer <issuer>] [--config cherami.config.ts]
+      Tests a live board and its app's sign-in route, and names the problem: the board answers at
+      its address and its url setting matches it, its database is migrated, and the sign-in route
+      sends someone signed out to sign in, refuses a return_to off the board and, with
+      host.autoSignIn on, answers prompt=none with login_required. With the shared secret (--secret,
+      or CHERAMI_SECRET from the environment or .dev.vars) it also signs a test user, cherami-check,
+      in and out with a sign-in token and a launch token. It never posts or votes, and never prints
+      the secret. Run in the board's folder, it reads host.jwksUrl and host.issuer from its config.
+      Exit code 0 when everything passes, 1 on any failure.`;
 
 // The installed package's package.json: dist/lib/cli.js in a release, src/cli/index.ts in the workspace.
 const version = () => (JSON.parse(readFileSync(packageFile("../package.json"), "utf8")) as { version: string }).version;
@@ -190,8 +201,62 @@ async function main(argv: string[]) {
     }
     return;
   }
+  if (command === "check") {
+    const { values, positionals } = parseArgs({
+      args: rest,
+      allowPositionals: true,
+      options: { secret: { type: "string" }, issuer: { type: "string" }, config: { type: "string" } },
+    });
+    const [url] = positionals;
+    if (!url || positionals.length > 1) throw new Error(`cherami check needs the board's address\n\n${USAGE}`);
+    // The board's own config, when the check runs in its folder: a key pair's key set and the issuer.
+    const configPath = resolve(values.config ?? "cherami.config.ts");
+    const local =
+      values.config !== undefined
+        ? await loadConfig(configPath)
+        : existsSync(configPath)
+          ? await loadConfig(configPath).catch((error: unknown) => {
+              console.log(
+                `cherami check: couldn't read cherami.config.ts, so checking without it: ${(error as Error).message}`,
+              );
+              return null;
+            })
+          : null;
+    const secret = values.secret ?? (process.env.CHERAMI_SECRET || devVarsSecret());
+    console.log(`cherami check ${url}`);
+    const steps = await checkBoard(
+      {
+        url,
+        secret,
+        issuer: values.issuer ?? local?.host?.issuer,
+        jwksUrl: local?.host?.jwksUrl,
+        algorithms: local?.host?.algorithms,
+      },
+      { report: (step) => console.log(formatStep(step)) },
+    );
+    const count = (status: Step["status"]) => steps.filter((step) => step.status === status).length;
+    console.log(`\ncherami check: ${count("pass")} passed, ${count("fail")} failed, ${count("skip")} skipped`);
+    if (count("fail") > 0) process.exitCode = 1;
+    return;
+  }
   console.log(USAGE);
   if (command !== "help" && command !== "--help" && command !== "-h") process.exitCode = 1;
+}
+
+/** CHERAMI_SECRET from .dev.vars in this folder, as `cherami init` writes it and `wrangler dev` reads it. */
+function devVarsSecret(): string | undefined {
+  if (!existsSync(".dev.vars")) return undefined;
+  const line = /^\s*CHERAMI_SECRET\s*=\s*(.*?)\s*$/m.exec(readFileSync(".dev.vars", "utf8"))?.[1];
+  return line?.replace(/^(["'])(.*)\1$/, "$2") || undefined;
+}
+
+const MARK = { pass: "pass", fail: "FAIL", skip: "skip" } as const;
+
+/** One step as a line, and for a failure the problem and the fix under it. */
+function formatStep(step: Step): string {
+  const head = `  ${MARK[step.status]}  ${step.title}`;
+  if (step.status !== "fail") return step.detail ? `${head} (${step.detail})` : head;
+  return `${head}\n        ${step.problem}${step.detail ? ` (${step.detail})` : ""}\n        Fix: ${step.fix}`;
 }
 
 main(process.argv.slice(2)).catch((error: unknown) => {

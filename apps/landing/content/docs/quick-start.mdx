@@ -211,6 +211,18 @@ When you're ready to put the board online, give it its address, a real database 
 
 To run the board inside Lantern's own Worker instead of its own, see [Mount the board in your own Worker](/docs/guides/sign-in/#mount-the-board-in-your-own-worker).
 
+## 8. Check the board
+
+In the board's folder, check the live board and Lantern's sign-in route end to end, with the board's address:
+
+```sh
+pnpm exec cherami check https://feedback.lantern.example
+```
+
+It reads the secret from `.dev.vars`, never prints it, and signs a test user, `cherami-check`, in and out. That user never posts or votes. Run it after every deploy, for example at the end of your deploy script: it exits with 1 if anything fails.
+
+**Check:** every line says `pass` or `skip`, and the last line says `0 failed`. A `FAIL` line names the problem and the fix; [What cherami check reports](/docs/guides/sign-in/#what-cherami-check-reports) has every one.
+
 ## Next steps
 
 - [Write a theme](/docs/guides/theme/) that matches your design system.
