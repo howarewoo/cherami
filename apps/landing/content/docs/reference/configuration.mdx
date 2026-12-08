@@ -140,6 +140,17 @@ labels: {
 },
 ```
 
+Labels with a `.one` and an `.other` key in the table below take a form for a count of 1 and one for any other count, 0 included. Give either or both. `hiddenNoticeBody`, the note an admin sees on a hidden post, also takes a plain string, used for every count, as it did before it had two forms:
+
+```ts
+labels: {
+  hiddenNoticeBody: {
+    one: "Only admins can see this. Its {n} {votes} is saved for when it’s back.",
+    other: "Only admins can see this. Its {n} {votes} are saved for when it’s back.",
+  },
+},
+```
+
 In the defaults, `{app}` is the app's name (`host.name`, or the board's `name`). Other placeholders, such as `{name}`, `{status}` or `{n}`, are filled in where the text is used; keep them in your own wording.
 
 <LabelsTable />

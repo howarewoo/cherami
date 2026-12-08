@@ -145,7 +145,7 @@ export function PostPage({
           <output data-ca="notice" data-tone="hidden">
             <h2>{labels.hiddenNoticeTitle}</h2>
             <p>
-              {fill(labels.hiddenNoticeBody, {
+              {fill(post.voteCount === 1 ? labels.hiddenNoticeBody.one : labels.hiddenNoticeBody.other, {
                 n: post.voteCount.toLocaleString(),
                 votes: votesWord(labels, post.voteCount),
               })}

@@ -116,8 +116,11 @@ export interface Labels {
   unhiddenToast: string;
   undo: string;
   hiddenNoticeTitle: string;
-  /** {n} is the vote count and {votes} the word for it. */
-  hiddenNoticeBody: string;
+  /**
+   * {n} is the vote count and {votes} the word for it. `one` is for 1 vote and `other` for any
+   * other count, 0 included. A host's plain string is used for every count.
+   */
+  hiddenNoticeBody: { one: string; other: string };
   refusedTitle: string;
   refusedBody: string;
   /** Who changed what, and when: {status}, {name} and {date} are filled in. */
@@ -188,7 +191,7 @@ export interface Labels {
 }
 
 /** Labels with a form for one and a form for more, such as `votes`. */
-type PluralLabel = "votes" | "imagesAdded" | "imagesCount";
+type PluralLabel = "votes" | "imagesAdded" | "imagesCount" | "hiddenNoticeBody";
 
 export interface BrandAsset {
   /** Path relative to the config file, or an absolute URL. */
@@ -279,7 +282,9 @@ export interface CheramiConfig {
   images?: boolean;
   labels?: Partial<Omit<Labels, "statuses" | PluralLabel>> & {
     statuses?: Partial<Record<Status, string>>;
-  } & { [K in PluralLabel]?: Partial<Labels[K]> };
+    /** Before it had a form for one vote it was one string, which still works for every count. */
+    hiddenNoticeBody?: string | Partial<Labels["hiddenNoticeBody"]>;
+  } & { [K in Exclude<PluralLabel, "hiddenNoticeBody">]?: Partial<Labels[K]> };
 }
 
 /** What the web app receives. Asset paths are public URLs. */

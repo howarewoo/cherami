@@ -95,7 +95,10 @@ export const DEFAULT_LABELS: Labels = {
   unhiddenToast: "Back on the board.",
   undo: "Undo",
   hiddenNoticeTitle: "Hidden from the board",
-  hiddenNoticeBody: "Only admins can see this post. Its {n} {votes} are kept and count again once it’s back.",
+  hiddenNoticeBody: {
+    one: "Only admins can see this post. Its {n} {votes} is kept and counts again once it’s back.",
+    other: "Only admins can see this post. Its {n} {votes} are kept and count again once it’s back.",
+  },
   refusedTitle: "That change wasn’t saved",
   refusedBody: "Your account can’t manage this board any more. Ask the board’s owner if that’s a mistake.",
   recordStatus: "Set to {status} by {name} on {date}.",
