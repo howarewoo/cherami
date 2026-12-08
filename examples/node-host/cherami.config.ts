@@ -15,8 +15,11 @@ export default defineConfig({
   theme: "../demo-host/theme.css",
   customCss: "../demo-host/custom.css",
   host: {
-    signInUrl: "http://localhost:8791/sign-in?return_to={returnTo}",
+    signInUrl: `${process.env.LANTERN_URL ?? "http://localhost:8791"}/sign-in?return_to={returnTo}`,
     adminUserIds: ["lantern-admin"],
+    // Off, as on a board set up before it existed; the smoke test also runs it on (AUTO_SIGN_IN=on),
+    // with Lantern at LANTERN_URL.
+    autoSignIn: process.env.AUTO_SIGN_IN === "on",
   },
   labels: {
     boardIntro: "Ideas and requests from people who use Lantern, and where each one stands.",

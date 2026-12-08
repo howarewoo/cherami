@@ -2,9 +2,12 @@
 // locations, changing only its `url` and its route: its own host, and a path of an existing site.
 // At a path, nothing may reach the root of the host. `strayUrls` reads a page for root URLs, and
 // `crawl` loads the board in headless Chrome through a proxy that records every request it makes.
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
-import { createServer, request as forward } from "node:http";
+// `checkAutoSignIn` loads it at its real https address, beside a stand-in Lantern, for the
+// automatic sign-in round trip.
+import { spawn, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { createServer, request as forward, type IncomingMessage, type ServerResponse } from "node:http";
+import { createServer as createHttpsServer } from "node:https";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -79,6 +82,214 @@ export async function crawl(upstream: string, path: string): Promise<{ paths: st
     proxy.closeAllConnections();
     rmSync(profile, { recursive: true, force: true });
   }
+}
+
+/** Headless Chrome dumping the page it ends on, with a new profile, so a new browser session. */
+async function dumpDom(url: string, flags: string[] = []): Promise<string> {
+  const profile = mkdtempSync(join(tmpdir(), "cherami-smoke-chrome-"));
+  try {
+    return await run(chrome(), [
+      "--headless=new",
+      "--disable-gpu",
+      "--no-sandbox",
+      "--no-first-run",
+      "--no-default-browser-check",
+      `--user-data-dir=${profile}`,
+      "--virtual-time-budget=15000",
+      ...flags,
+      "--dump-dom",
+      url,
+    ]);
+  } finally {
+    rmSync(profile, { recursive: true, force: true });
+  }
+}
+
+/** Forwards a request to `upstream` (http://host:port), keeping its path, and pipes the answer back. */
+function forwardTo(upstream: string, req: IncomingMessage, res: ServerResponse) {
+  const target = new URL(upstream);
+  const out = forward(
+    {
+      host: target.hostname,
+      port: target.port,
+      method: req.method,
+      path: req.url,
+      // The host as the server knows it, as a reverse proxy sends it (wrangler dev reads it).
+      headers: { ...req.headers, host: target.host },
+    },
+    (answer) => {
+      res.writeHead(answer.statusCode ?? 502, answer.headers);
+      answer.pipe(res);
+    },
+  );
+  out.on("error", () => res.writeHead(502).end());
+  req.pipe(out);
+}
+
+/** A request one of the checkAutoSignIn page loads made: its host, method, path with query, and cookies. */
+export interface Seen {
+  host: string;
+  method: string;
+  path: string;
+  cookie: string;
+}
+
+/** The stand-in Lantern for the browser: its sign-in route, as signInHandler, given who's signed in. */
+export type LanternSignIn = (request: Request) => Promise<Response>;
+
+/**
+ * Loads `url` in headless Chrome at its real https address: the board's host and Lantern's resolve to
+ * a local TLS server with a throwaway certificate. Board requests go to `upstream`; Lantern's go to
+ * `lantern`, with Lantern's session cookie for `signedInAs`, or are cut off when `lantern` is
+ * "down". Resolves to the requests made and the page Chrome ended on.
+ */
+async function crawlAt(
+  upstream: string,
+  url: string,
+  options: { lanternOrigin: string; lantern: LanternSignIn | "down"; signedInAs: string | null },
+): Promise<{ seen: Seen[]; dom: string }> {
+  const dir = mkdtempSync(join(tmpdir(), "cherami-smoke-tls-"));
+  const made = spawnSync(
+    "openssl",
+    ["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=example.test"].concat([
+      "-keyout",
+      join(dir, "key.pem"),
+      "-out",
+      join(dir, "cert.pem"),
+    ]),
+    { stdio: "ignore" },
+  );
+  if (made.status !== 0) throw new Error("smoke: openssl couldn't make a certificate");
+  const lanternHost = new URL(options.lanternOrigin).host;
+  const seen: Seen[] = [];
+  const server = createHttpsServer(
+    { key: readFileSync(join(dir, "key.pem")), cert: readFileSync(join(dir, "cert.pem")) },
+    (req, res) => {
+      const host = req.headers.host ?? "";
+      seen.push({ host, method: req.method ?? "GET", path: req.url ?? "/", cookie: req.headers.cookie ?? "" });
+      if (host !== lanternHost) return forwardTo(upstream, req, res);
+      if (options.lantern === "down") return req.socket.destroy();
+      const cookie = options.signedInAs ? `lantern_user=${options.signedInAs}` : "";
+      const request = new Request(new URL(req.url ?? "/", options.lanternOrigin), {
+        method: req.method ?? "GET",
+        headers: cookie ? { cookie } : {},
+      });
+      void options.lantern(request).then(async (response) => {
+        res.writeHead(response.status, Object.fromEntries(response.headers)).end(await response.text());
+      });
+    },
+  );
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const hosts = [...new Set([new URL(url).hostname, new URL(options.lanternOrigin).hostname])];
+    const rules = hosts.map((host) => `MAP ${host}:443 127.0.0.1:${port}`).join(", ");
+    const dom = await dumpDom(url, [`--host-resolver-rules=${rules}`, "--ignore-certificate-errors"]);
+    return { seen, dom };
+  } finally {
+    server.close();
+    server.closeAllConnections();
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+/**
+ * Automatic sign-in in a browser, for a board at `boardUrl` served by `upstream`, whose
+ * `host.signInUrl` is `${lanternOrigin}/sign-in?return_to={returnTo}`. `deepLink` is a page under
+ * the board (path and query) that renders `expect`. With `on`, each case is a new browser session:
+ * signed in to Lantern, the page lands signed in on the same page after one redirect; signed out,
+ * it shows the board signed out, never Lantern's login, and marks the session so a reload doesn't
+ * go again; with Lantern down, or with a forged "not signed in", or with no JavaScript, it goes
+ * nowhere. With `on` false, the board never asks Lantern anything.
+ */
+export async function checkAutoSignIn(
+  check: (condition: unknown, message: string) => void,
+  options: {
+    upstream: string;
+    boardUrl: string;
+    lanternOrigin: string;
+    lantern: LanternSignIn;
+    deepLink: string;
+    expect: string;
+    on: boolean;
+  },
+) {
+  const { upstream, boardUrl, lanternOrigin, lantern, deepLink, expect } = options;
+  const { origin, basePath } = parseUrl(boardUrl);
+  const page = `${origin}${deepLink}`;
+  const load = (signedInAs: string | null, extra: { url?: string; down?: boolean } = {}) =>
+    crawlAt(upstream, extra.url ?? page, { lanternOrigin, lantern: extra.down ? "down" : lantern, signedInAs });
+  const lanternHost = new URL(lanternOrigin).host;
+  const signIns = (seen: Seen[]) => seen.filter((r) => r.host === lanternHost && r.method === "GET");
+  const signedInDom = (dom: string) => dom.includes("Account: Maya R.");
+  const signInLink = (dom: string) => dom.includes('data-ca="sign-in-link"');
+  const tried = basePath ? "__Secure-cherami_auto_sign_in=1" : "__Host-cherami_auto_sign_in=1";
+
+  if (!options.on) {
+    const { seen, dom } = await load("maya");
+    check(
+      dom.includes(expect) && signInLink(dom) && !seen.some((r) => r.host === lanternHost),
+      `with host.autoSignIn off, the board at ${boardUrl} shows signed out and asks Lantern nothing`,
+    );
+    return;
+  }
+
+  const signedIn = await load("maya");
+  const asked = signIns(signedIn.seen);
+  const back = signedIn.seen.filter(
+    (r) => r.host !== lanternHost && r.method === "GET" && r.path.includes("cherami_state="),
+  );
+  check(
+    asked.length === 1 && new URL(asked[0]!.path, lanternOrigin).searchParams.get("prompt") === "none",
+    `signed in to Lantern, opening ${deepLink} asks Lantern once, marked don't prompt`,
+  );
+  const returned = back.length === 1 ? new URL(back[0]!.path, origin) : null;
+  returned?.searchParams.delete("cherami_state");
+  check(
+    returned !== null && `${returned.pathname}${returned.search}` === deepLink,
+    `Lantern sends them back to ${deepLink}, path and query kept`,
+  );
+  check(
+    signedInDom(signedIn.dom) &&
+      signedIn.dom.includes(expect) &&
+      !signedIn.seen.some((r) => r.path.startsWith("/login")),
+    `they land signed in as Maya R. on that page, with no login screen`,
+  );
+
+  const signedOut = await load(null);
+  const afterReturn = signedOut.seen.filter((r) => r.host !== lanternHost && r.path.includes("/api/"));
+  check(
+    signIns(signedOut.seen).length === 1 && signInLink(signedOut.dom) && !signedInDom(signedOut.dom),
+    "signed out of Lantern, the board asks once and shows itself signed out",
+  );
+  check(
+    !signedOut.seen.some((r) => r.path.startsWith("/login")) && !signedOut.dom.includes("Lantern (dev stand-in)"),
+    "and never shows Lantern's login screen",
+  );
+  check(
+    afterReturn.length > 0 && afterReturn.at(-1)!.cookie.includes(tried),
+    `the browser session is marked (${tried.split("=")[0]}), so a reload doesn't go again`,
+  );
+
+  const down = await load("maya", { down: true });
+  check(
+    signIns(down.seen).length === 0 && down.dom.includes(expect) && signInLink(down.dom),
+    "with Lantern unreachable, the board still loads for reading, signed out with Sign in",
+  );
+
+  const forgedUrl = `${page}${deepLink.includes("?") ? "&" : "?"}cherami_state=forged#error=login_required`;
+  const forged = await load("maya", { url: forgedUrl });
+  check(
+    signIns(forged.seen).length === 0 && forged.dom.includes(expect) && signInLink(forged.dom),
+    "a forged not signed in only stops the attempt: no redirect, the board signed out",
+  );
+
+  // A visitor or crawler without JavaScript: the server never redirects; only the page's script does.
+  const plain = await fetch(`${upstream}${deepLink}`, { redirect: "manual", headers: { accept: "text/html" } });
+  check(
+    plain.status === 200 && plain.headers.get("location") === null && (await plain.text()).includes('id="root"'),
+    "without JavaScript, the board's page is served as it is, with no redirect",
+  );
 }
 
 /** Runs a command to its end, resolving to what it printed. */

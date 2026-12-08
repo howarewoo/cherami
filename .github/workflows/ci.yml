@@ -83,7 +83,8 @@ jobs:
       # The demo board built with Vite and run by `wrangler dev` in workerd, with local D1 and R2,
       # at https://feedback.example.test and at https://example.test/feedback: signed in through a
       # stand-in host, posting, voting, moderating, answering /mcp, and loaded in the runner's
-      # Chrome, which must ask for nothing outside the board.
+      # Chrome, which must ask for nothing outside the board; and automatic sign-in in Chrome, on
+      # and off, through a stand-in Lantern at an https address.
       - run: pnpm --filter cherami-demo-host smoke
         env:
           WRANGLER_SEND_METRICS: "false"

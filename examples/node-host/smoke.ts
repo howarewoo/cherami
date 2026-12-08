@@ -8,7 +8,8 @@
 // time it starts server.ts and, through a stand-in Lantern whose sign-in route is cherami/host's
 // signInHandler with the secret it shares with the board: loads the themed board, signs in end to
 // end, posts, votes, moderates, asks /mcp for the posts, and loads the board in headless Chrome,
-// checking that nothing asks for a URL outside the board.
+// checking that nothing asks for a URL outside the board, nor Lantern with automatic sign-in off.
+// Then it restarts the server with automatic sign-in on and runs the round trip in Chrome.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -16,13 +17,15 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mintHandoffToken, signInHandler } from "cherami/host";
-import { checkInBrowser, LOCATIONS, parseUrl, strayUrls } from "../demo-host/location-checks.ts";
+import { checkAutoSignIn, checkInBrowser, LOCATIONS, parseUrl, strayUrls } from "../demo-host/location-checks.ts";
 import config from "./cherami.config.ts";
 
 const PORT = 8790;
 // Where the server listens. The proxy in front of a real board forwards to it, keeping the path.
 const SERVER = `http://localhost:${PORT}`;
 const LANTERN = "http://localhost:8791";
+// Lantern at an https address in the browser, for automatic sign-in (location-checks.ts serves it).
+const LANTERN_IN_BROWSER = "https://lantern.example.test";
 // The secret the board and Lantern share: new for each run, as `cherami init` makes one.
 const SECRET = randomBytes(32).toString("base64url");
 const here = new URL(".", import.meta.url).pathname;
@@ -82,19 +85,56 @@ async function runAt(boardUrl: string) {
   const where = basePath ? `at ${basePath}` : "at the root of its host";
   console.log(`smoke: the board at ${boardUrl}`);
   feedbackSignIn = sharedSignIn(boardUrl);
-  const server = spawn(process.execPath, ["--import", "./use-dist.mjs", "server.ts"], {
-    cwd: here,
-    env: { ...env, BOARD_URL: boardUrl },
-    stdio: "inherit",
-  });
-  try {
-    await checkBoard(boardUrl, origin, basePath, where, server);
-  } finally {
-    await new Promise<void>((done) => {
+  const start = (more: NodeJS.ProcessEnv = {}) =>
+    spawn(process.execPath, ["--import", "./use-dist.mjs", "server.ts"], {
+      cwd: here,
+      env: { ...env, BOARD_URL: boardUrl, ...more },
+      stdio: "inherit",
+    });
+  const stop = (server: ReturnType<typeof spawn>) =>
+    new Promise<void>((done) => {
       if (server.exitCode !== null) return done();
       server.once("exit", () => done());
       server.kill("SIGTERM");
     });
+  const browserCheck = (on: boolean, post: { id: number; title: string }) =>
+    checkAutoSignIn(check, {
+      upstream: SERVER,
+      boardUrl,
+      lanternOrigin: LANTERN_IN_BROWSER,
+      lantern: feedbackSignIn,
+      deepLink: `${basePath}/posts/${post.id}?ref=smoke`,
+      expect: post.title,
+      on,
+    });
+  let server = start();
+  let post: { id: number; title: string };
+  try {
+    post = await checkBoard(boardUrl, origin, basePath, where, server);
+    await browserCheck(false, post);
+  } finally {
+    await stop(server);
+  }
+  // The same board with automatic sign-in on.
+  server = start({ AUTO_SIGN_IN: "on", LANTERN_URL: LANTERN_IN_BROWSER });
+  try {
+    await waitFor(basePath, server);
+    await browserCheck(true, post);
+  } finally {
+    await stop(server);
+  }
+}
+
+/** Waits for the server to answer. */
+async function waitFor(basePath: string, server: ReturnType<typeof spawn>) {
+  for (let tries = 0; ; tries++) {
+    const up = await fetch(`${SERVER}${basePath}/api/session`).then(
+      (r) => r.ok,
+      () => false,
+    );
+    if (up) return;
+    if (tries > 100 || server.exitCode !== null) throw new Error("smoke: the server didn't start");
+    await new Promise((wait) => setTimeout(wait, 200));
   }
 }
 
@@ -107,17 +147,7 @@ async function checkBoard(
 ) {
   // Requests reach the server at the board's full path, as the proxy forwards them.
   const board = (path: string, init: RequestInit = {}) => fetch(`${SERVER}${basePath}${path}`, init);
-  for (let tries = 0; ; tries++) {
-    if (
-      await board("/api/session").then(
-        (r) => r.ok,
-        () => false,
-      )
-    )
-      break;
-    if (tries > 100 || server.exitCode !== null) throw new Error("smoke: the server didn't start");
-    await new Promise((wait) => setTimeout(wait, 200));
-  }
+  await waitFor(basePath, server);
 
   if (basePath) {
     const bare = await fetch(`${SERVER}${basePath}?sort=new`, { redirect: "manual" });
@@ -253,6 +283,7 @@ async function checkBoard(
 
   // The board in a browser: it renders, and every request it makes stays on the board.
   await checkInBrowser(check, SERVER, basePath, title);
+  return { id: post.id, title };
 }
 
 try {

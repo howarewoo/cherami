@@ -75,7 +75,15 @@ export function resolveConfig(config: CheramiConfig, assetUrl: (path: string) =>
     basePath,
     host: config.host ? resolveHost(config.host, origin) : null,
     signIn:
-      config.host && origin ? { appName: config.host.name ?? config.name, url: config.host.signInUrl, origin } : null,
+      config.host && origin
+        ? {
+            appName: config.host.name ?? config.name,
+            url: config.host.signInUrl,
+            origin,
+            // Only when on, so a board with it off gets the same page as before.
+            ...(config.host.autoSignIn === true ? { auto: true as const } : {}),
+          }
+        : null,
     theme: config.theme ? asset(config.theme) : null,
     customCss: config.customCss ? asset(config.customCss) : null,
     mcp: config.mcp ?? true,

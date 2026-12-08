@@ -222,6 +222,14 @@ export interface HostConfig {
   signInUrl: string;
   /** Host user IDs (the token's `sub`) that may use admin actions. */
   adminUserIds?: string[];
+  /**
+   * Sign people in automatically when they open the board: on the first visit in a browser
+   * session, the board asks `signInUrl` once, marked "don't prompt" (`prompt=none`), whether the
+   * person is signed in to your app. Your sign-in route must answer without showing its login
+   * screen, as `signInHandler` and `handoffRedirect` in `cherami/host` do. Defaults to false;
+   * `cherami init` turns it on.
+   */
+  autoSignIn?: boolean;
 }
 
 /** What a host writes in `cherami.config.ts`. */
@@ -285,8 +293,11 @@ export interface PublicConfig {
   backLink: { label: string; href: string } | null;
   colorScheme: "system" | "light" | "dark";
   poweredBy: boolean;
-  /** How to sign in through the host app, or null when the board is read-only. `origin` is the board's. */
-  signIn: { appName: string; url: string; origin: string } | null;
+  /**
+   * How to sign in through the host app, or null when the board is read-only. `origin` is the
+   * board's. `auto` is there, as true, only when `host.autoSignIn` is on.
+   */
+  signIn: { appName: string; url: string; origin: string; auto?: true } | null;
   /** Whether the new-post sheet offers image uploads. */
   images: boolean;
   labels: Labels;

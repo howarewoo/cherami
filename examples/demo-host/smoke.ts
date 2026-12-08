@@ -8,14 +8,17 @@
 // full path, as a route sends them. Each time it builds the board, applies the migrations, signs
 // people in through a stand-in Lantern's signInHandler with the shared secret, posts, votes,
 // moderates, asks /mcp for the post, and loads the board in headless Chrome, checking that nothing
-// asks for a URL outside the board.
+// asks for a URL outside the board. Then, in Chrome at the board's real https address beside a
+// stand-in Lantern (location-checks.ts), automatic sign-in: signed in and signed out of Lantern,
+// Lantern down, a forged "not signed in", no JavaScript. Each location runs with automatic sign-in on
+// and again with it off (AUTO_SIGN_IN=off), when the board must never ask Lantern anything.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mintHandoffToken, signInHandler } from "cherami/host";
-import { checkInBrowser, LOCATIONS, parseUrl, strayUrls } from "./location-checks.ts";
+import { checkAutoSignIn, checkInBrowser, LOCATIONS, parseUrl, strayUrls } from "./location-checks.ts";
 
 const PORT = 8795;
 const SERVER = `http://127.0.0.1:${PORT}`;
@@ -23,6 +26,8 @@ const SERVER = `http://127.0.0.1:${PORT}`;
 const SECRET = randomBytes(32).toString("base64url");
 const app = new URL("../../apps/app/", import.meta.url).pathname;
 const USERS: Record<string, string> = { maya: "Maya R.", jonas: "Jonas P.", admin: "Ada Admin" };
+// The stand-in Lantern's address, in the board's host.signInUrl (cherami.config.ts reads LANTERN_URL).
+const LANTERN = "https://lantern.example.test";
 
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`smoke: ${message}`);
@@ -76,11 +81,17 @@ async function stop(child: ChildProcess) {
   await exited;
 }
 
-async function runAt(boardUrl: string) {
+async function runAt(boardUrl: string, autoSignIn: boolean) {
   const { origin, basePath } = parseUrl(boardUrl);
   const where = basePath ? `at ${basePath}` : "at the root of its host";
-  console.log(`smoke: the board at ${boardUrl}`);
-  const env: NodeJS.ProcessEnv = { ...process.env, BOARD_URL: boardUrl, WRANGLER_SEND_METRICS: "false" };
+  console.log(`smoke: the board at ${boardUrl}, automatic sign-in ${autoSignIn ? "on" : "off"}`);
+  const env: NodeJS.ProcessEnv = {
+    ...process.env,
+    BOARD_URL: boardUrl,
+    LANTERN_URL: LANTERN,
+    AUTO_SIGN_IN: autoSignIn ? "on" : "off",
+    WRANGLER_SEND_METRICS: "false",
+  };
   run("pnpm", ["exec", "vite", "build"], env);
   const persist = mkdtempSync(join(tmpdir(), "cherami-workers-smoke-"));
   let wrangler: ChildProcess | undefined;
@@ -97,14 +108,14 @@ async function runAt(boardUrl: string) {
     );
     check(/0001_initial\.sql/.test(migrated), "the migrations apply to a new local D1 database");
     wrangler = await wranglerDev(env, persist);
-    await checkBoard(boardUrl, origin, basePath, where);
+    await checkBoard(boardUrl, origin, basePath, where, autoSignIn);
   } finally {
     if (wrangler) await stop(wrangler);
     rmSync(persist, { recursive: true, force: true });
   }
 }
 
-async function checkBoard(boardUrl: string, origin: string, basePath: string, where: string) {
+async function checkBoard(boardUrl: string, origin: string, basePath: string, where: string, autoSignIn: boolean) {
   const board = (path: string, init: RequestInit = {}) =>
     fetch(`${SERVER}${basePath}${path}`, { redirect: "manual", ...init });
 
@@ -143,14 +154,19 @@ async function checkBoard(boardUrl: string, origin: string, basePath: string, wh
       const who = /lantern_user=(\w+)/.exec(request.headers.get("cookie") ?? "")?.[1];
       return who && USERS[who] ? { id: `lantern-${who}`, name: USERS[who] } : null;
     },
-    signIn: (_request, returnHere) =>
-      Response.redirect(`https://lantern.example/login?next=${encodeURIComponent(returnHere)}`, 303),
+    signIn: (_request, returnHere) => Response.redirect(`${LANTERN}/login?next=${encodeURIComponent(returnHere)}`, 303),
   });
-  const signInUrl = (returnTo: string) => "https://lantern.example/sign-in?return_to=" + encodeURIComponent(returnTo);
+  const signInUrl = (returnTo: string) => `${LANTERN}/sign-in?return_to=` + encodeURIComponent(returnTo);
   const signedOut = await feedbackSignIn(new Request(signInUrl(`${boardUrl}/?cherami_state=s0`)));
   check(
-    signedOut.status === 303 && signedOut.headers.get("location")!.startsWith("https://lantern.example/login?next="),
+    signedOut.status === 303 && signedOut.headers.get("location")!.startsWith(`${LANTERN}/login?next=`),
     "someone signed out goes through Lantern's own sign-in first",
+  );
+  const quiet = await feedbackSignIn(new Request(`${signInUrl(`${boardUrl}/posts/1?cherami_state=s0`)}&prompt=none`));
+  check(
+    quiet.status === 303 &&
+      quiet.headers.get("location") === `${boardUrl}/posts/1?cherami_state=s0#error=login_required`,
+    "asked don't prompt, Lantern sends someone signed out straight back with not signed in and no token",
   );
   const elsewhere = basePath ? `${origin}${basePath}x/` : `${LOCATIONS[1]}/`;
   const refused = await feedbackSignIn(
@@ -237,7 +253,17 @@ async function checkBoard(boardUrl: string, origin: string, basePath: string, wh
 
   // The board in a browser: it renders, and every request it makes stays on the board.
   await checkInBrowser(check, SERVER, basePath, title);
+  // Automatic sign-in at the board's real address, with this Lantern in the browser too.
+  await checkAutoSignIn(check, {
+    upstream: SERVER,
+    boardUrl,
+    lanternOrigin: LANTERN,
+    lantern: feedbackSignIn,
+    deepLink: `${basePath}/posts/${post.id}?ref=smoke`,
+    expect: title,
+    on: autoSignIn,
+  });
 }
 
-for (const location of LOCATIONS) await runAt(location);
+for (const location of LOCATIONS) for (const autoSignIn of [true, false]) await runAt(location, autoSignIn);
 console.log("smoke: the Workers host works, at its own host and at a path");

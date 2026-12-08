@@ -6,6 +6,9 @@ import { defineConfig } from "cherami/config";
 // it at other addresses, its own host and a path, through BOARD_URL. `origin` is the setting before
 // `url`, still accepted for a board at the root of its host; the tests keep using it.
 const boardUrl = typeof process === "undefined" ? undefined : process.env.BOARD_URL;
+// The smoke test also moves Lantern (LANTERN_URL) and turns automatic sign-in off (AUTO_SIGN_IN=off) to check both.
+const lantern = (typeof process === "undefined" ? undefined : process.env.LANTERN_URL) ?? "http://localhost:5174";
+const autoSignIn = typeof process === "undefined" || process.env.AUTO_SIGN_IN !== "off";
 
 export default defineConfig({
   ...(boardUrl ? { url: boardUrl } : { origin: "http://localhost:5173" }),
@@ -19,8 +22,11 @@ export default defineConfig({
   // Sign-in through the host app. `pnpm dev` also runs a stand-in Lantern (dev-host.mjs) that signs anyone in,
   // with the secret it shares with the board: CHERAMI_SECRET in apps/app/.dev.vars, made on the first `pnpm dev`.
   host: {
-    signInUrl: "http://localhost:5174/sign-in?return_to={returnTo}",
+    signInUrl: `${lantern}/sign-in?return_to={returnTo}`,
     adminUserIds: ["lantern-admin"],
+    // Someone signed in to Lantern opens the board signed in: once per browser session, the board asks
+    // Lantern's sign-in route "don't prompt", and signInHandler answers without showing Lantern's login.
+    autoSignIn,
   },
   // Image uploads, kept in the R2 bucket bound as IMAGES (apps/app's wrangler.jsonc; a local bucket in dev).
   images: true,

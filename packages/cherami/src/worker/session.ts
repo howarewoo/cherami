@@ -1,3 +1,4 @@
+import { cookieScope } from "../config/location";
 import type { Database } from "./database";
 
 const DAY = 86_400_000;
@@ -12,8 +13,7 @@ export const SESSION_COOKIE = "__Host-cherami_session";
 export const PATH_SESSION_COOKIE = "__Secure-cherami_session";
 
 /** The session cookie's name and `Path` for a board at `basePath` ("" at the root of its host). */
-export const sessionScope = (basePath = "") =>
-  basePath ? { name: PATH_SESSION_COOKIE, path: `${basePath}/` } : { name: SESSION_COOKIE, path: "/" };
+export const sessionScope = (basePath = "") => cookieScope("cherami_session", basePath);
 /** Sessions last 30 days and are renewed while in use, once less than half is left. */
 export const SESSION_TTL = 30 * DAY;
 const RENEW_BELOW = SESSION_TTL / 2;

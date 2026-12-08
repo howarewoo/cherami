@@ -7,7 +7,8 @@
 // with Workers static assets (Miniflare), loads the themed board, signs people in through a
 // stand-in Lantern's signInHandler with the shared secret, posts, votes, moderates, asks /mcp for
 // the post, loads the board in headless Chrome, and checks pruning went through waitUntil, and that
-// the API and /mcp keep their own cache headers. It does all that for the same board twice,
+// the API and /mcp keep their own cache headers. In Chrome it checks automatic sign-in too: off, the
+// board never asks Lantern anything; served again with it on (AUTO_SIGN_IN=on), the round trip. It does all that for the same board twice,
 // changing only its `url` (BOARD_URL) and its routes: at its own host, https://feedback.example.test,
 // with vercel.json, and at a path, https://example.test/feedback, with vercel-path.json. Turso is stood in for by
 // libSQL's own server (sqld) in Docker, over HTTP; with a Postgres DATABASE_URL, the board runs on
@@ -27,7 +28,7 @@ import { parseArgs } from "node:util";
 import { createClient } from "@libsql/client";
 import pg from "pg";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
-import { checkInBrowser, LOCATIONS, parseUrl, strayUrls } from "../demo-host/location-checks.ts";
+import { checkAutoSignIn, checkInBrowser, LOCATIONS, parseUrl, strayUrls } from "../demo-host/location-checks.ts";
 
 // libSQL's server, sqld 0.24.33, pinned by digest.
 const SQLD =
@@ -107,6 +108,32 @@ async function serveOutput(databaseUrl: string, extraEnv: NodeJS.ProcessEnv = {}
 
 /** The secret-sharing stand-in Lantern's sign-in route for a board, and who it knows. */
 const NAMES: Record<string, string> = { maya: "Maya R.", jonas: "Jonas P.", admin: "Ada Admin" };
+const LANTERN = "https://lantern.example";
+async function lanternSignIn(boardUrl: string) {
+  const { signInHandler } = await import("cherami/host");
+  return signInHandler({
+    boardUrl,
+    secret: secret(),
+    getUser: (request) => {
+      const who = /lantern_user=(\w+)/.exec(request.headers.get("cookie") ?? "")?.[1];
+      return who && NAMES[who] ? { id: `lantern-${who}`, name: NAMES[who] } : null;
+    },
+    signIn: (_request, returnHere) => Response.redirect(`${LANTERN}/login?next=${encodeURIComponent(returnHere)}`, 303),
+  });
+}
+
+/** Automatic sign-in in Chrome for the board built for `boardUrl`, served locally, on or off. */
+async function checkAutoSignInAt(boardUrl: string, post: { id: number; title: string }, on: boolean) {
+  await checkAutoSignIn(check, {
+    upstream: LOCAL,
+    boardUrl,
+    lanternOrigin: LANTERN,
+    lantern: await lanternSignIn(boardUrl),
+    deepLink: `${parseUrl(boardUrl).basePath}/posts/${post.id}?ref=smoke`,
+    expect: post.title,
+    on,
+  });
+}
 
 /** What the board answers when built for `boardUrl` and served from `server` (its address as fetched). */
 async function checkBoard(
@@ -221,17 +248,7 @@ async function checkBoard(
   check(fallback.headers.get("cache-control") === "no-cache", "a missing UI file's fallback page isn't cached either");
 
   // Sign-in end to end through the stand-in Lantern's sign-in route, signInHandler with the secret.
-  const { signInHandler } = await import("cherami/host");
-  const feedbackSignIn = signInHandler({
-    boardUrl,
-    secret: secret(),
-    getUser: (request) => {
-      const who = /lantern_user=(\w+)/.exec(request.headers.get("cookie") ?? "")?.[1];
-      return who && NAMES[who] ? { id: `lantern-${who}`, name: NAMES[who] } : null;
-    },
-    signIn: (_request, returnHere) =>
-      Response.redirect(`https://lantern.example/login?next=${encodeURIComponent(returnHere)}`, 303),
-  });
+  const feedbackSignIn = await lanternSignIn(boardUrl);
   const signInUrl = (returnTo: string) => "https://lantern.example/sign-in?return_to=" + encodeURIComponent(returnTo);
   const signedOut = await feedbackSignIn(new Request(signInUrl(`${boardUrl}/?cherami_state=s0`)));
   check(
@@ -323,7 +340,9 @@ async function checkBoard(
     await checkInBrowser(check, server, basePath, title);
     const handed = output.log().match(/^serve-output: waitUntil$/gm)?.length ?? 0;
     check(handed >= 5, `each write handed its pruning to Vercel's waitUntil (${handed} times)`);
+    await checkAutoSignInAt(boardUrl, { id: post.id, title }, false);
   }
+  return { id: post.id, title };
 }
 
 try {
@@ -461,8 +480,16 @@ try {
           writeFileSync(join(here, dir, basePath, `brand/fixture.${type}`), type);
       }
       const output = await serveOutput(database, { BOARD_URL: boardUrl }, `${basePath}/brand/theme.css`);
-      await checkBoard(boardUrl, LOCAL, output);
+      const post = await checkBoard(boardUrl, LOCAL, output);
       await output.stop();
+      // The same build with automatic sign-in on: the function reads its config when it starts.
+      const auto = await serveOutput(
+        database,
+        { BOARD_URL: boardUrl, AUTO_SIGN_IN: "on" },
+        `${basePath}/brand/theme.css`,
+      );
+      await checkAutoSignInAt(boardUrl, post, true);
+      await auto.stop();
     }
   }
   console.log(
