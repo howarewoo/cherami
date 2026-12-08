@@ -25,6 +25,11 @@ describe("host sign-in config", () => {
     expect(JSON.stringify(sent)).not.toContain("u1");
   });
 
+  it("leaves out the JWKS URL for a host that passes its keys in-process", () => {
+    const { jwksUrl: _jwksUrl, ...inProcess } = host;
+    expect(resolveConfig({ ...base, host: inProcess }).host?.jwksUrl).toBeNull();
+  });
+
   it("uses the host's own name when given", () => {
     expect(resolveConfig({ ...base, host: { ...host, name: "Acme App" } }).signIn?.appName).toBe("Acme App");
   });

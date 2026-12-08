@@ -117,6 +117,41 @@ Deploy the board and your app, then select **Sign in** on the board.
 
 **Check:** you come back to the same page, the header shows your name, and a message says "Signed in as" and your name.
 
+## Mount the board in your own Worker
+
+If your app is a Worker, you can serve the board from that same Worker, sending requests for the board's hostname to it. Then the board mustn't fetch `host.jwksUrl`: that would be your Worker fetching its own domain, which a Worker shouldn't do and which can't work in local dev. Give `jwtAuth` your public keys in-process with `keys`, and leave `host.jwksUrl` out of the config:
+
+```ts title="src/worker.ts"
+import { createWorker, jwtAuth, type Env } from "cherami";
+import { publicJwks } from "cherami/host";
+import config from "../cherami.config"; // origin: "https://feedback.lantern.example", host without jwksUrl
+import lantern from "./app"; // your app's own fetch handler
+
+type LanternEnv = Env & { FEEDBACK_SIGNING_KEY: string };
+
+const board = createWorker(config, {
+  auth: (env, resolved) =>
+    jwtAuth({
+      origin: resolved.origin!,
+      host: resolved.host!,
+      keys: () =>
+        publicJwks([{ key: JSON.parse((env as LanternEnv).FEEDBACK_SIGNING_KEY), kid: "feedback-1", alg: "ES256" }]),
+    }),
+});
+const boardHost = new URL(config.origin!).hostname;
+
+export default {
+  fetch(request, env, ctx) {
+    if (new URL(request.url).hostname === boardHost) return board.fetch!(request, env, ctx);
+    return lantern.fetch(request, env, ctx);
+  },
+} satisfies ExportedHandler<LanternEnv>;
+```
+
+Add both hostnames to `routes` in `wrangler.jsonc`, each as a Custom Domain. The board reads its `DB` and `ASSETS` bindings from the env it's passed, as a board in its own Worker does.
+
+The board caches the keys for 10 minutes and calls `keys` again when a token names a `kid` it doesn't know, so key rotation works as below. If `keys` throws, sign-in says to try again in a moment. The [adapters reference](/docs/reference/adapters/#jwtauth) has the details.
+
 ## Rotate the signing key
 
 1. Create a new key with a new `kid`, such as `feedback-2`.

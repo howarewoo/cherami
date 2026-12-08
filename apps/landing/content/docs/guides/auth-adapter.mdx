@@ -86,7 +86,7 @@ export default createWorker(config, {
 
 The factory gets the Worker's bindings and the resolved config. Return `null` to make the board read-only.
 
-Keep `host` in the config: the board reads `host.signInUrl` to send people to your app, and needs `origin` for the return address. `host.jwksUrl` must still be a valid URL even though your adapter may not use it.
+Keep `host` in the config: the board reads `host.signInUrl` to send people to your app, and needs `origin` for the return address. Your adapter may not need `host.jwksUrl`, so you can leave it out; when it's set, it must be a valid URL.
 
 **Check:** run `pnpm exec wrangler dev`, select **Sign in**, and come back signed in. Sign in as an admin and check that the account menu says "Admin on this board".
 

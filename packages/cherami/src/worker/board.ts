@@ -45,8 +45,9 @@ export interface Adapters {
   auth?: (env: Env, config: BoardConfig) => AuthAdapter | null;
 }
 
-function defaultAuth(config: BoardConfig): AuthAdapter | null {
-  return config.host && config.origin ? jwtAuth({ origin: config.origin, host: config.host }) : null;
+// Throws when the config has `host` but no `host.jwksUrl` (see `jwtAuth`).
+function defaultAuth({ host, origin }: BoardConfig): AuthAdapter | null {
+  return host && origin ? jwtAuth({ origin, host }) : null;
 }
 
 /** The Cloudflare entry's inputs: the host's adapters with `env`, or D1 and the assets binding. */

@@ -10,7 +10,7 @@ import { SESSION_COOKIE } from "../../src/worker/session";
 // The example host config ("Lantern"): no fixed domain, everything comes from config.
 const ORIGIN = example.origin ?? "";
 const HOST = example.host!;
-const JWKS_URL = HOST.jwksUrl;
+const JWKS_URL = HOST.jwksUrl!;
 
 // A test host: its own signing keys, published at the configured JWKS URL.
 interface TestKey {
