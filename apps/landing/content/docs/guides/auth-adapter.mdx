@@ -31,6 +31,8 @@ So your credential must carry what the built-in adapter checks in its JWT, and `
 
 Your app must also still check that `returnTo` is on the board's address. `checkReturnTo` from `cherami/host` does that check for any credential.
 
+**Launch links are optional.** To let a native app open the board signed in ([Open the board from a native app](/docs/guides/native-app/)), also implement `verifyLaunch(credential, now)`, which returns `{ user, tokenId, expiresAt }` and throws like `verifyHandoff`. The board calls it for `#launch=` credentials, with no state to compare, so a launch credential must be a kind of its own that `verifyHandoff` refuses, and `verifyLaunch` must refuse every other kind, check the same audience and signature, and allow a minute at most. Without `verifyLaunch`, the board refuses launch links with "Please sign in again".
+
 ## 1. Implement verifyHandoff and isAdmin
 
 ```ts title="src/my-auth.ts"

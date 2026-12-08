@@ -1,10 +1,20 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ApiError, exchangeToken, fetchViewer, signOut as requestSignOut, vote, type Viewer } from "./api";
+import {
+  ApiError,
+  exchangeLaunch,
+  exchangeToken,
+  fetchViewer,
+  signOut as requestSignOut,
+  vote,
+  type Viewer,
+} from "./api";
+import { onBoard } from "./base";
 import { SignInSheet } from "./components/SignInSheet";
 import { cookieScope } from "../config/location";
 import type { PublicConfig } from "../config/types";
 import { useConfig } from "./config-context";
-import { fill } from "./format";
+import { fill, fillName } from "./format";
+import { parseRoute } from "./router";
 
 /** What a visitor was doing when they were sent to sign in; finished when they come back. */
 type Intent = { vote: number };
@@ -37,6 +47,51 @@ export interface Handoff {
   intent: Intent | null;
 }
 
+/**
+ * The line under the header after an app opened the board signed in with a launch link: who it
+ * signed in, and whether they've posted or voted since (the next page view then removes it). Kept
+ * per tab in session storage, so a reload keeps it and a new tab doesn't inherit it.
+ */
+export interface LaunchBanner {
+  name: string;
+  acted: boolean;
+}
+const LAUNCH_BANNER_KEY = "cherami:launch-banner";
+/** The fragment parameter a launch link carries its token in, as `cherami/host` writes it. */
+const LAUNCH_PARAM = "launch";
+
+function readBanner(): LaunchBanner | null {
+  try {
+    const value = JSON.parse(sessionStorage.getItem(LAUNCH_BANNER_KEY) ?? "null") as Partial<LaunchBanner> | null;
+    return typeof value?.name === "string" ? { name: value.name, acted: value.acted === true } : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveBanner(banner: LaunchBanner | null) {
+  try {
+    if (banner) sessionStorage.setItem(LAUNCH_BANNER_KEY, JSON.stringify(banner));
+    else sessionStorage.removeItem(LAUNCH_BANNER_KEY);
+  } catch {
+    // Without storage the banner lasts for this page only.
+  }
+}
+
+/**
+ * Reads a launch token (`#launch=…`, from an app's launch link) and removes it from the address
+ * bar at once, before anything else can read or share it, so it never stays in history. A page
+ * that isn't one of the board's becomes the board's home. Called at start-up, before the first
+ * render and before automatic sign-in, and when the fragment changes.
+ */
+export function takeLaunch(): string | null {
+  const token = new URLSearchParams(location.hash.slice(1)).get(LAUNCH_PARAM);
+  if (token === null) return null;
+  const page = parseRoute(location).page === "not-found" ? onBoard("/") : `${location.pathname}${location.search}`;
+  history.replaceState(history.state, "", page);
+  return token || null;
+}
+
 export type Notice = "progress" | "again" | "unavailable" | "refused" | null;
 
 /** A toast's optional action, such as Undo after hiding a post. */
@@ -60,7 +115,17 @@ interface Auth {
   startSignIn: (intent?: Intent) => void;
   /** Opens the "Sign in to vote" or "Sign in to post" sheet. */
   promptSignIn: (reason: "vote" | "post", intent?: Intent) => void;
-  signOut: () => Promise<void>;
+  /** Ends the session. `focusSignIn` puts focus on the header's Sign in once it shows. */
+  signOut: (options?: { focusSignIn?: boolean }) => Promise<void>;
+  /** True once after a sign-out asked for focus on Sign in (`signOut({ focusSignIn })`). */
+  takeFocusSignIn: () => boolean;
+  /** After a launch sign-in: who it signed in, until × or the page after a post or vote. */
+  launchBanner: LaunchBanner | null;
+  dismissLaunchBanner: () => void;
+  /** A post or vote went through: the next page view removes the launch banner. */
+  notePostOrVote: () => void;
+  /** The board moved to another page. */
+  notePageView: () => void;
   /** A write answered 401: the session ended. */
   sessionEnded: () => void;
   /**
@@ -197,10 +262,16 @@ export function takeReturn(now = Date.now()): Return | null {
 }
 
 type HandoffOutcome = { viewer: Viewer } | { notice: "again" | "unavailable" };
+/** A sign-in to exchange: a handoff token for this tab's sign-in, or a launch link's token. */
+type Attempt = { kind: "handoff"; handoff: Handoff } | { kind: "launch"; token: string };
 
-/** Exchanges a handoff token for a session, then finishes what the visitor was doing (a vote). */
-async function completeHandoff(handoff: Handoff): Promise<HandoffOutcome> {
+/**
+ * Exchanges a token for a session. After a handoff it finishes what the visitor was doing (a vote).
+ */
+async function complete(attempt: Attempt): Promise<HandoffOutcome> {
   try {
+    if (attempt.kind === "launch") return { viewer: await exchangeLaunch(attempt.token) };
+    const { handoff } = attempt;
     const viewer = await exchangeToken(handoff.token, handoff.state);
     if (handoff.intent) await vote(handoff.intent.vote, true).catch(() => undefined);
     return { viewer };
@@ -216,20 +287,34 @@ export function AuthProvider(props: {
   announce: (text: string) => void;
   /** A handoff token from the URL, for a sign-in this tab started (see `takeHandoff`). */
   handoff: Handoff | null;
+  /** A launch link's token from the URL (see `takeLaunch`). */
+  launch?: string | null | undefined;
   /** The viewer, when the page found it before the first render (automatic sign-in does). */
   viewer?: Viewer | null | undefined;
 }) {
   const { children, announce, handoff } = props;
+  const launch = props.launch ?? null;
   const config = useConfig();
   const { labels } = config;
   const appName = config.signIn?.appName ?? config.name;
   const [viewer, setViewer] = useState<Viewer | null>(props.viewer ?? null);
   const knownViewer = props.viewer !== undefined;
   const [generation, setGeneration] = useState(0);
-  const [notice, setNotice] = useState<Notice>(handoff ? "progress" : null);
+  const [notice, setNotice] = useState<Notice>(handoff || launch ? "progress" : null);
+  // A page load after a post or vote is the page view that removes the launch banner.
+  const [banner, setBanner] = useState<LaunchBanner | null>(() => {
+    const stored = readBanner();
+    if (stored?.acted) saveBanner(null);
+    return stored?.acted ? null : stored;
+  });
+  const changeBanner = useCallback((next: LaunchBanner | null) => {
+    saveBanner(next);
+    setBanner(next);
+  }, []);
+  const focusSignIn = useRef(false);
   const [prompt, setPrompt] = useState<{ reason: "vote" | "post"; intent?: Intent } | null>(null);
   const [toastState, setToast] = useState<{ text: string; id: number; action: ToastAction | null } | null>(null);
-  const pendingHandoff = useRef<Handoff | null>(null);
+  const pendingAttempt = useRef<Attempt | null>(null);
   const promptOpener = useRef<HTMLElement | null>(null);
   const started = useRef(false);
 
@@ -247,35 +332,44 @@ export function AuthProvider(props: {
     return () => clearTimeout(timer);
   }, [toastState, held]);
 
-  const finishHandoff = useCallback(
-    (outcome: HandoffOutcome, attempt: Handoff) => {
+  const finish = useCallback(
+    (outcome: HandoffOutcome, attempt: Attempt) => {
       if ("viewer" in outcome) {
-        pendingHandoff.current = null;
+        pendingAttempt.current = null;
         setViewer(outcome.viewer);
         setGeneration((n) => n + 1);
         setNotice(null);
-        toast(fill(labels.signedIn, { name: outcome.viewer.displayName }));
+        const name = outcome.viewer.displayName;
+        if (attempt.kind === "launch") {
+          // The banner says who, instead of the toast; screen readers hear it once, and focus stays.
+          changeBanner({ name, acted: false });
+          announce(fillName(labels.launchAnnounce, name));
+        } else {
+          changeBanner(null);
+          toast(fill(labels.signedIn, { name }));
+        }
       } else {
         // Unavailable means unchecked: the same token can be tried again while it's still valid.
-        pendingHandoff.current = outcome.notice === "unavailable" ? attempt : null;
+        pendingAttempt.current = outcome.notice === "unavailable" ? attempt : null;
         setNotice(outcome.notice);
       }
     },
-    [labels, toast],
+    [labels, toast, announce, changeBanner],
   );
   const exchange = useCallback(
-    (attempt: Handoff) => {
-      void completeHandoff(attempt).then((outcome) => {
-        finishHandoff(outcome, attempt);
+    (attempt: Attempt) => {
+      void complete(attempt).then((outcome) => {
+        finish(outcome, attempt);
       });
     },
-    [finishHandoff],
+    [finish],
   );
 
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    if (handoff) exchange(handoff);
+    if (launch) exchange({ kind: "launch", token: launch });
+    else if (handoff) exchange({ kind: "handoff", handoff });
     else if (!knownViewer) {
       fetchViewer()
         .then((found) => {
@@ -285,15 +379,16 @@ export function AuthProvider(props: {
           setViewer(null);
         });
     }
-  }, [exchange, handoff, knownViewer]);
+  }, [exchange, handoff, launch, knownViewer]);
 
   // A token can also arrive without a page load (a same-page redirect from the host).
   useEffect(() => {
     const onHashChange = () => {
-      const returned = takeHandoff();
-      if (!returned) return;
+      const token = takeLaunch();
+      const returned = token ? null : takeHandoff();
+      if (!token && !returned) return;
       setNotice("progress");
-      exchange(returned);
+      exchange(token ? { kind: "launch", token } : { kind: "handoff", handoff: returned! });
     };
     addEventListener("hashchange", onHashChange);
     return () => removeEventListener("hashchange", onHashChange);
@@ -319,24 +414,42 @@ export function AuthProvider(props: {
       notice,
       dismissNotice: () => setNotice(null),
       retrySignIn: () => {
-        if (!pendingHandoff.current) return startSignIn();
+        if (!pendingAttempt.current) return startSignIn();
         setNotice("progress");
-        exchange(pendingHandoff.current);
+        exchange(pendingAttempt.current);
       },
       startSignIn,
       promptSignIn: (reason, intent) => {
         promptOpener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
         setPrompt(intent ? { reason, intent } : { reason });
       },
-      signOut: async () => {
+      signOut: async (options) => {
         await requestSignOut().catch(() => undefined);
         // Signing out sticks: automatic sign-in doesn't sign them back in this browser session.
         if (config.signIn?.auto) markAutoSignInTried(config.basePath);
+        focusSignIn.current = options?.focusSignIn === true;
+        changeBanner(null);
+        // Nothing earlier, such as who a launch link signed in, stays in the live region.
+        announce("");
         setViewer(null);
         setGeneration((n) => n + 1);
         toast(labels.signedOut);
       },
+      takeFocusSignIn: () => {
+        const take = focusSignIn.current;
+        focusSignIn.current = false;
+        return take;
+      },
+      launchBanner: banner && viewer?.displayName === banner.name ? banner : null,
+      dismissLaunchBanner: () => changeBanner(null),
+      notePostOrVote: () => {
+        if (banner && !banner.acted) changeBanner({ ...banner, acted: true });
+      },
+      notePageView: () => {
+        if (banner?.acted) changeBanner(null);
+      },
       sessionEnded: () => {
+        changeBanner(null);
         setViewer(null);
         setGeneration((n) => n + 1);
         setNotice("again");
@@ -361,6 +474,8 @@ export function AuthProvider(props: {
       labels,
       toast,
       announce,
+      banner,
+      changeBanner,
     ],
   );
 

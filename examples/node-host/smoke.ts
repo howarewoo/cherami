@@ -9,15 +9,25 @@
 // signInHandler with the secret it shares with the board: loads the themed board, signs in end to
 // end, posts, votes, moderates, asks /mcp for the posts, and loads the board in headless Chrome,
 // checking that nothing asks for a URL outside the board, nor Lantern with automatic sign-in off.
-// Then it restarts the server with automatic sign-in on and runs the round trip in Chrome.
+// Then it restarts the server with automatic sign-in on and runs the round trip in Chrome. Each run
+// also opens a launch link (createLaunchUrl) in Chrome, and again to see it refused.
+import { createClient } from "@libsql/client";
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mintHandoffToken, signInHandler } from "cherami/host";
-import { checkAutoSignIn, checkInBrowser, LOCATIONS, parseUrl, strayUrls } from "../demo-host/location-checks.ts";
+import pg from "pg";
+import { createLaunchUrl, mintHandoffToken, signInHandler } from "cherami/host";
+import {
+  checkAutoSignIn,
+  checkInBrowser,
+  checkLaunch,
+  LOCATIONS,
+  parseUrl,
+  strayUrls,
+} from "../demo-host/location-checks.ts";
 import config from "./cherami.config.ts";
 
 const PORT = 8790;
@@ -79,6 +89,23 @@ const lantern = createServer(async (req, res) => {
   res.writeHead(response.status, Object.fromEntries(response.headers)).end(await response.text());
 });
 
+/**
+ * Clears the per-address rate limits. Every sign-in in this test comes from one address, more than
+ * 20 token exchanges a minute across both locations and both runs, which a real visitor never makes.
+ */
+async function clearRateLimits() {
+  if (postgres) {
+    const client = new pg.Client({ connectionString: env.DATABASE_URL });
+    await client.connect();
+    await client.query("DELETE FROM rate_limits");
+    await client.end();
+  } else {
+    const client = createClient({ url: env.DATABASE_URL! });
+    await client.execute("DELETE FROM rate_limits");
+    client.close();
+  }
+}
+
 /** The board at `boardUrl`, from its first page to /mcp. */
 async function runAt(boardUrl: string) {
   const { origin, basePath } = parseUrl(boardUrl);
@@ -97,8 +124,8 @@ async function runAt(boardUrl: string) {
       server.once("exit", () => done());
       server.kill("SIGTERM");
     });
-  const browserCheck = (on: boolean, post: { id: number; title: string }) =>
-    checkAutoSignIn(check, {
+  const browserCheck = async (on: boolean, post: { id: number; title: string }) => {
+    await checkAutoSignIn(check, {
       upstream: SERVER,
       boardUrl,
       lanternOrigin: LANTERN_IN_BROWSER,
@@ -107,6 +134,20 @@ async function runAt(boardUrl: string) {
       expect: post.title,
       on,
     });
+    // A launch link from Lantern's server (createLaunchUrl), as a native app's in-app browser opens it.
+    await checkLaunch(check, {
+      upstream: SERVER,
+      boardUrl,
+      secret: SECRET,
+      host: { createLaunchUrl, mintHandoffToken },
+      lanternOrigin: LANTERN_IN_BROWSER,
+      lantern: feedbackSignIn,
+      deepLink: `${basePath}/posts/${post.id}?ref=app`,
+      expect: post.title,
+      api: !on,
+    });
+  };
+  await clearRateLimits();
   let server = start();
   let post: { id: number; title: string };
   try {
@@ -116,6 +157,7 @@ async function runAt(boardUrl: string) {
     await stop(server);
   }
   // The same board with automatic sign-in on.
+  await clearRateLimits();
   server = start({ AUTO_SIGN_IN: "on", LANTERN_URL: LANTERN_IN_BROWSER });
   try {
     await waitFor(basePath, server);

@@ -292,6 +292,105 @@ export async function checkAutoSignIn(
   );
 }
 
+/** What `checkLaunch` needs from the smoke test's own `cherami/host`. */
+export interface HostHelpers {
+  createLaunchUrl(options: {
+    boardUrl: string;
+    user: { id: string; name: string };
+    secret: string;
+    path?: string;
+  }): Promise<string>;
+  mintHandoffToken(options: {
+    boardUrl: string;
+    user: { id: string; name: string };
+    secret: string;
+    state: string;
+  }): Promise<string>;
+}
+
+/**
+ * A launch link (`createLaunchUrl`) in a browser, for the board at `boardUrl` served by `upstream`:
+ * it opens `deepLink` (a page under the board that renders `expect`) signed in as Maya R. with the
+ * banner, without asking Lantern anything even with automatic sign-in on; opened again, it shows
+ * "Please sign in again". A path off the board opens the board's home. With `api`, over the API: a
+ * launch token isn't a handoff token and the reverse, and a token for another board (another host,
+ * or a sibling path) is refused. (Once per board is enough, and token exchanges are rate limited.)
+ */
+export async function checkLaunch(
+  check: (condition: unknown, message: string) => void,
+  options: {
+    upstream: string;
+    boardUrl: string;
+    secret: string;
+    host: HostHelpers;
+    lanternOrigin: string;
+    lantern: LanternSignIn;
+    deepLink: string;
+    expect: string;
+    api: boolean;
+  },
+) {
+  const { upstream, boardUrl, secret, host, lanternOrigin, lantern, deepLink, expect } = options;
+  const { origin, basePath } = parseUrl(boardUrl);
+  const maya = { id: "lantern-maya", name: "Maya R." };
+  const launchUrl = (path: string, board = boardUrl) =>
+    host.createLaunchUrl({ boardUrl: board, user: maya, secret, path });
+  const pageOf = (url: string) => url.slice(0, url.indexOf("#"));
+  const tokenOf = (url: string) => url.slice(url.indexOf("#launch=") + "#launch=".length);
+  const lanternHost = new URL(lanternOrigin).host;
+
+  const page = deepLink.slice(basePath.length);
+  const url = await launchUrl(page);
+  check(pageOf(url) === `${origin}${deepLink}`, `createLaunchUrl links to ${deepLink} with the token in the fragment`);
+  const opened = await crawlAt(upstream, url, { lanternOrigin, lantern, signedInAs: "maya" });
+  const banner = (dom: string) => dom.includes('data-ca="launch-banner"');
+  check(
+    banner(opened.dom) &&
+      opened.dom.includes('<b class="ca-launch-name">Maya R.</b> Not you?') &&
+      opened.dom.includes("Account: Maya R.") &&
+      opened.dom.includes(expect),
+    `the launch link opens ${deepLink} signed in as Maya R., with "Signed in as Maya R. Not you? Sign out"`,
+  );
+  const exchanged = opened.seen.filter((r) => r.method === "POST" && r.path === `${basePath}/api/session/launch`);
+  check(exchanged.length === 1, `the page posts the token to ${basePath}/api/session/launch once`);
+  check(
+    !opened.seen.some((r) => r.host === lanternHost) && !opened.seen.some((r) => r.path.includes(tokenOf(url))),
+    "no request carries the token in its URL, and the board asks Lantern nothing on that load",
+  );
+  const again = await crawlAt(upstream, url, { lanternOrigin, lantern, signedInAs: null });
+  check(
+    again.dom.includes("Please sign in again") && !banner(again.dom) && again.dom.includes(expect),
+    'the same link opened again shows "Please sign in again", and the page still reads',
+  );
+  for (const path of [
+    "//evil.example/x",
+    "/\\evil.example",
+    "/%2F%2Fevil.example",
+    "/../other",
+    "https://evil.example/",
+  ]) {
+    check(pageOf(await launchUrl(path)) === `${boardUrl}/`, `a launch path of ${path} opens the board's home`);
+  }
+
+  if (!options.api) return;
+  const api = (path: string, body: unknown) =>
+    fetch(`${upstream}${basePath}${path}`, {
+      method: "POST",
+      headers: { origin, "content-type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  const asHandoff = await api("/api/session", { token: tokenOf(await launchUrl("/")), state: "s1" });
+  check(asHandoff.status === 401, "a launch token sent as a handoff token is refused");
+  const handoff = await host.mintHandoffToken({ boardUrl, user: maya, secret, state: "s1" });
+  check(
+    (await api("/api/session/launch", { token: handoff })).status === 401,
+    "a handoff token sent as a launch token is refused",
+  );
+  const elsewhere = basePath ? `${origin}${basePath}x` : LOCATIONS.find((location) => location !== boardUrl)!;
+  const misdirected = await api("/api/session/launch", { token: tokenOf(await launchUrl("/", elsewhere)) });
+  check(misdirected.status === 401, `a launch token for ${elsewhere} is refused`);
+}
+
 /** Runs a command to its end, resolving to what it printed. */
 function run(command: string, args: string[]): Promise<string> {
   return new Promise((done, fail) => {

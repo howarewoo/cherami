@@ -1,11 +1,15 @@
 import { createLocalJWKSet, decodeProtectedHeader, errors, jwtVerify, type JSONWebKeySet, type JWTPayload } from "jose";
 import type { ResolvedHost } from "../config/types";
-import { InvalidHandoff, SignInUnavailable, type AuthAdapter, type Handoff } from "./auth";
+import { InvalidHandoff, SignInUnavailable, type AuthAdapter, type Handoff, type Launch } from "./auth";
 import { parseLocation } from "../config/location";
 import { getJwks, type KeySource } from "./jwks";
 
 /** Longest lifetime (exp - iat) a handoff token may have. */
 export const MAX_TOKEN_LIFETIME = 120;
+/** Longest lifetime (exp - iat) a launch token may have. */
+export const MAX_LAUNCH_LIFETIME = 60;
+/** The `typ` header that marks a launch token, as `cherami/host` mints it. */
+export const LAUNCH_TOKEN_TYPE = "cherami-launch+jwt";
 /** Allowed clock difference between the host and the board, in seconds. */
 const CLOCK_SKEW = 30;
 const MAX_ID_LENGTH = 255;
@@ -42,35 +46,49 @@ export function checkSecret(secret: string) {
   }
 }
 
+/** What tells the kinds of token apart: a launch token's `typ` header, and how long each may live. */
+interface TokenKind {
+  /** The claims the kind needs. */
+  requiredClaims: string[];
+  /** Longest lifetime, in seconds. */
+  maxLifetime: number;
+  /** Whether it's a launch token: its `typ` must be LAUNCH_TOKEN_TYPE, and no other kind's may be. */
+  launch: boolean;
+}
+
+// `typ` compared as RFC 7515 says: case-insensitive, with an optional "application/" in front.
+const isLaunchType = (typ: unknown) =>
+  typeof typ === "string" && typ.toLowerCase().replace(/^application\//, "") === LAUNCH_TOKEN_TYPE;
+
 /**
  * Checks a token's signature and the claims every token the board accepts shares: audience = this
- * board's address (its `url`), issuer when configured, unexpired, issued within the last two minutes, and
+ * board's address (its `url`), issuer when configured, unexpired, issued within the kind's
+ * lifetime, its `typ` header for its kind (a launch token is marked, and nothing else may be), and
  * `requiredClaims` present. Which key verifies it is pinned per key source, never chosen by the
  * token's header: HS256 only with the shared secret, and the configured public-key algorithms only
  * with the host's key set. A token signed any other way, `none` included, is refused. Each kind of
  * token the board accepts names its own required claims (`kind`), and checks the rest itself.
  */
-async function verifyToken(
-  token: string,
-  options: JwtAuthOptions,
-  now: number,
-  kind: { requiredClaims: string[] },
-): Promise<JWTPayload> {
+async function verifyToken(token: string, options: JwtAuthOptions, now: number, kind: TokenKind): Promise<JWTPayload> {
   const { host, secret } = options;
   const claims = {
     audience: audienceOf(options),
     clockTolerance: CLOCK_SKEW,
-    maxTokenAge: MAX_TOKEN_LIFETIME + CLOCK_SKEW,
+    maxTokenAge: kind.maxLifetime + CLOCK_SKEW,
     requiredClaims: kind.requiredClaims,
     currentDate: new Date(now),
     ...(host.issuer ? { issuer: host.issuer } : {}),
   };
   let alg: unknown;
+  let typ: unknown;
   try {
-    ({ alg } = decodeProtectedHeader(token));
+    ({ alg, typ } = decodeProtectedHeader(token));
   } catch (error) {
     throw new InvalidHandoff(error instanceof Error ? error.message : "invalid token", { cause: error });
   }
+  // Before the signature, so a token of the wrong kind costs no key fetch.
+  if (kind.launch && !isLaunchType(typ)) throw new InvalidHandoff("it isn't a launch token (typ)");
+  if (!kind.launch && isLaunchType(typ)) throw new InvalidHandoff("a launch token can't be used as a handoff token");
   const source = keySourceOrNull(options);
   try {
     if (alg === SECRET_ALG) {
@@ -126,7 +144,11 @@ async function verifyToken(
  */
 export async function verifyHandoff(token: string, options: JwtAuthOptions & { now?: number }): Promise<Handoff> {
   const now = options.now ?? Date.now();
-  const payload = await verifyToken(token, options, now, { requiredClaims: ["sub", "exp", "iat", "jti", "nonce"] });
+  const payload = await verifyToken(token, options, now, {
+    requiredClaims: ["sub", "exp", "iat", "jti", "nonce"],
+    maxLifetime: MAX_TOKEN_LIFETIME,
+    launch: false,
+  });
 
   const { sub, jti, iat, exp, name, nonce } = payload;
   if (!isId(sub) || !isId(jti) || !isId(nonce)) throw new InvalidHandoff("sub, jti and nonce must be short strings");
@@ -136,6 +158,30 @@ export async function verifyHandoff(token: string, options: JwtAuthOptions & { n
   const displayName = typeof name === "string" ? normalizeDisplayName(name) : "";
   if (!displayName) throw new InvalidHandoff("the token has no display name (name claim)");
   return { user: { hostUserId: sub, displayName }, tokenId: jti, expiresAt: (exp + CLOCK_SKEW) * 1000, state: nonce };
+}
+
+/**
+ * Verifies a launch token minted by `createLaunchUrl` (see `verifyToken` for the signature and
+ * shared claims): marked `typ: cherami-launch+jwt`, living 60 seconds or less, with `sub`, `name`
+ * and `jti` and no `nonce`, since it answers no sign-in a tab started. Only the host user ID and
+ * display name are read. Single use of the jti is enforced by the board when it records the token.
+ */
+export async function verifyLaunch(token: string, options: JwtAuthOptions & { now?: number }): Promise<Launch> {
+  const now = options.now ?? Date.now();
+  const payload = await verifyToken(token, options, now, {
+    requiredClaims: ["sub", "exp", "iat", "jti"],
+    maxLifetime: MAX_LAUNCH_LIFETIME,
+    launch: true,
+  });
+  const { sub, jti, iat, exp, name } = payload;
+  if (payload.nonce !== undefined) throw new InvalidHandoff("a launch token has no nonce");
+  if (!isId(sub) || !isId(jti)) throw new InvalidHandoff("sub and jti must be short strings");
+  if (typeof iat !== "number" || typeof exp !== "number" || exp - iat > MAX_LAUNCH_LIFETIME) {
+    throw new InvalidHandoff(`launch tokens may live at most ${MAX_LAUNCH_LIFETIME} seconds`);
+  }
+  const displayName = typeof name === "string" ? normalizeDisplayName(name) : "";
+  if (!displayName) throw new InvalidHandoff("the token has no display name (name claim)");
+  return { user: { hostUserId: sub, displayName }, tokenId: jti, expiresAt: (exp + CLOCK_SKEW) * 1000 };
 }
 
 /**
@@ -197,6 +243,7 @@ export function jwtAuth(options: JwtAuthOptions): AuthAdapter {
   }
   return {
     verifyHandoff: (token, now) => verifyHandoff(token, { ...options, now }),
+    verifyLaunch: (token, now) => verifyLaunch(token, { ...options, now }),
     isAdmin: (user) => options.host.adminUserIds.includes(user.hostUserId),
   };
 }

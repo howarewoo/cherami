@@ -60,6 +60,9 @@ async function send<T>(method: string, url: string, body?: unknown): Promise<T> 
 export const fetchViewer = async () => (await getJson<{ viewer: Viewer | null }>("/api/session")).viewer ?? null;
 export const exchangeToken = async (token: string, state: string) =>
   (await send<{ viewer: Viewer }>("POST", "/api/session", { token, state })).viewer;
+/** Exchanges a launch token (`#launch=`, from an app's launch link) for a session. */
+export const exchangeLaunch = async (token: string) =>
+  (await send<{ viewer: Viewer }>("POST", "/api/session/launch", { token })).viewer;
 export const signOut = () => send<{ viewer: null }>("DELETE", "/api/session");
 export const createPost = async (input: { title: string; details: string; images?: string[] }) =>
   (await send<{ post: PostDetail }>("POST", "/api/posts", input)).post;

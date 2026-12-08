@@ -24,6 +24,13 @@ export function durationMs(value: string) {
 export const fill = (template: string, values: Record<string, string | number>) =>
   template.replace(/\{(\w+)\}/g, (match, key: string) => (key in values ? String(values[key]) : match));
 
+/**
+ * Fills {name} in a label with a display name, keeping one full stop when the name ends in one and
+ * the label puts one straight after it ("Maya R." in "Signed in as {name}." isn't "Maya R..").
+ */
+export const fillName = (template: string, name: string) =>
+  fill(name.endsWith(".") ? template.replace("{name}.", "{name}") : template, { name });
+
 /** "40 seconds", "1 minute", "9 minutes" in the page's language: how long until a limit lifts. */
 export function waitText(seconds: number) {
   const unit = seconds < 60 ? "second" : seconds < 3600 ? "minute" : "hour";

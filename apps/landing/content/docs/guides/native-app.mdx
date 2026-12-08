@@ -1,0 +1,120 @@
+---
+title: Open the board from a native app
+description: Open the feedback board already signed in from your iOS or Android app, with one call on your app's server and one in the app.
+---
+
+Your app has a **Feedback** button. When someone taps it, the board opens in the app's in-app browser, already signed in as them, on the page you choose. Your app's server makes a launch link for them with `createLaunchUrl`, and the app opens it. There's no ticket table, migration or extra route to build. [How sign-in works](/docs/explanation/sign-in/#launch-links) explains what the link holds and the trade-off below.
+
+You need:
+
+- Sign-in connected with the shared secret or a key pair, as in [Connect sign-in](/docs/guides/sign-in/). Every board with `host` accepts launch links; there's no setting to turn on.
+- `cherami/host` installed in your app's server, the same release as the board.
+- A way for your app to ask its own server for something as the signed-in person, as it does for everything else.
+
+## The trade-off
+
+A normal sign-in starts in the board's own tab, and the board accepts a token only in that tab. An in-app browser opens the board fresh, so a launch link can't be tied to a tab. Anyone who opens the link within its minute is signed in as the person it was made for. Someone could send another person their own link, and that person would post or vote under the sender's name until they noticed.
+
+So the board says who it signed in, under the header: "Signed in as Maya R. Not you? Sign out". It stays there until the person closes it with × or Escape, or until the first page they open after their first post or vote, so it's on screen when they act. On a feedback board the worst case is a post or vote under the wrong name. If that isn't acceptable for your board, don't call `createLaunchUrl`: a board whose app never makes a launch link is no easier to attack, because only your app's server can make one.
+
+## 1. Make the link on your server
+
+Add a route to your app's server that answers the signed-in person with a launch link. It runs only for someone your app has already signed in, the same way your other API routes do:
+
+```ts
+import { createLaunchUrl } from "cherami/host";
+
+// GET /api/feedback-link?path=/posts/12, called by your app with its usual sign-in.
+export async function feedbackLink(request: Request, env: Env): Promise<Response> {
+  const user = await currentUser(request);
+  if (!user) return new Response("Sign in first", { status: 401 });
+  const url = await createLaunchUrl({
+    boardUrl: "https://feedback.lantern.example", // the board's url
+    secret: env.CHERAMI_SECRET,
+    user: { id: user.id, name: user.displayName },
+    path: new URL(request.url).searchParams.get("path") ?? "/",
+  });
+  return Response.json({ url }, { headers: { "cache-control": "no-store" } });
+}
+```
+
+The result is `<board url><path>#launch=<token>`, such as `https://feedback.lantern.example/posts/12#launch=eyJ…`. Make a new one for every tap, right before the app opens it: it works once, and for 60 seconds.
+
+The same function works on Node, Vercel or any server with `fetch` types. In an Express app, say:
+
+```ts
+app.get("/api/feedback-link", requireUser, async (req, res) => {
+  const url = await createLaunchUrl({
+    boardUrl: process.env.FEEDBACK_URL!,
+    secret: process.env.CHERAMI_SECRET!,
+    user: { id: req.user.id, name: req.user.displayName },
+    path: typeof req.query.path === "string" ? req.query.path : "/",
+  });
+  res.set("cache-control", "no-store").json({ url });
+});
+```
+
+| Option      | Meaning                                                                                                                                  |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
+| `boardUrl`  | The board's `url` from its config, including the path for a board on one. `boardOrigin` still works for a board at the root of its host. |
+| `secret`    | The board's `CHERAMI_SECRET`. Or `key`, your signing key, for a [key pair](/docs/guides/sign-in/#use-a-key-pair).                        |
+| `user`      | `{ id, name }`: your app's user ID (up to 255 characters) and the name shown on their posts. Nothing else reaches the board.             |
+| `path`      | The board page to open, relative to the board, such as `/posts/12` or `/?sort=new`. `/`, the board's home, by default.                   |
+| `issuer`    | The board's `host.issuer`, when it sets one.                                                                                             |
+| `expiresIn` | Seconds until the link expires: 1 to 60, 60 by default.                                                                                  |
+
+`path` is a page on the board, never an address. Anything that isn't one opens the board's home instead: an absolute URL, `//host`, a backslash, an escaped slash (`%2F` or `%5C`), or a `.` or `..` segment. So passing `path` straight from the app can't send the person anywhere else, and for a board at `https://lantern.example/feedback`, `path: "/posts/12"` opens `https://lantern.example/feedback/posts/12`.
+
+## 2. Open it in the app
+
+Ask your server for the link, then open it in the system's in-app browser. With Expo:
+
+```tsx
+import * as WebBrowser from "expo-web-browser";
+import { Button } from "react-native";
+
+async function openFeedback(path = "/") {
+  const response = await api.get(`/api/feedback-link?path=${encodeURIComponent(path)}`);
+  const { url } = await response.json();
+  await WebBrowser.openBrowserAsync(url);
+}
+
+export function FeedbackButton() {
+  return <Button title="Feedback" onPress={() => void openFeedback()} />;
+}
+```
+
+`openBrowserAsync` opens `SFSafariViewController` on iOS and a Chrome Custom Tab on Android. The board's session lives in that browser's cookies, so it's still signed in the next time the person opens it from the app, for up to 30 days.
+
+Open the link, and nothing else: don't log it, put it in analytics, or send it in a message. Anyone with it in that minute is signed in as the person.
+
+**Check:** sign in to your app, tap **Feedback**, and the board opens on the page you chose, with your name in the header and "Signed in as" and your name under it. Copy the address: it has no `#launch=` part, because the board removes it straight away. Open the same link again (from your server's log while you test, say) and the board shows "Please sign in again".
+
+## What the board does
+
+1. The page reads the token from the fragment and removes it from the address bar before anything else runs, so it never stays in history and never reaches a server's logs or a `Referer` header.
+2. It posts the token to the board's own API, `POST /api/session/launch`. The board checks it: signed with the secret or your key set, a launch token (not a sign-in token), for this board's address, at most 60 seconds old, and not used before.
+3. The board starts a session as for any sign-in, and the page shows the banner instead of the usual "Signed in as" message. Screen readers hear "Signed in as Maya R. If that's not you, sign out." once, and focus stays put.
+4. **Sign out** in the banner ends the session and shows the board signed out, with focus on the header's **Sign in**. There's no Undo: it would give back a session the person just said isn't theirs.
+
+The banner is remembered per tab, so a reload keeps it and a new tab doesn't show it. A launch sign-in also skips [automatic sign-in](/docs/guides/sign-in/#sign-people-in-automatically) on that load. Rename its text with the `launchNotice` and `launchAnnounce` [labels](/docs/reference/configuration/#labels), and restyle it through the page part `data-ca="launch-banner"`; it uses the board's theme variables.
+
+## Troubleshooting
+
+A link that's been used, has expired or was made for another board shows "Please sign in again. That sign-in link expired or was already used." with **Sign in with \{app\}**, and the board stays readable. The board's log says why, in a line that starts with `cherami: rejected launch token:`:
+
+| Log message ends with                                      | Cause and fix                                                                                                                                               |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `already used`                                             | Each link works once. Make a new one for every tap; an in-app browser that reloads the link, or a link the app caches, hits this.                           |
+| `"exp" claim timestamp check failed`                       | The link is more than 60 seconds old. Make it right before the app opens it, and check your server's clock (the board allows 30 seconds of difference).     |
+| `"iat" claim timestamp check failed (too far in the past)` | The link was made more than 90 seconds ago, or your server's clock is behind.                                                                               |
+| `unexpected "aud" claim value`                             | `boardUrl` isn't the board's `url`. Use exactly the same address, including the path: a link for `/feedback` doesn't work on a board at `/ideas`.           |
+| `it isn't a launch token (typ)`                            | The token isn't from `createLaunchUrl`. A sign-in token from `signInHandler` or `mintHandoffToken` can't open the board from an app; use `createLaunchUrl`. |
+| `a launch token has no nonce`                              | The token carries a sign-in state. Only `createLaunchUrl` makes launch tokens; check any other code that mints them.                                        |
+| `launch tokens may live at most 60 seconds`                | The token's lifetime is over 60 seconds. `createLaunchUrl` never does this; check any other code that mints them.                                           |
+| `sub and jti must be short strings`                        | The user ID or token ID is empty or over 255 characters.                                                                                                    |
+| `this board's auth adapter doesn't accept launch tokens`   | The board uses its own [auth adapter](/docs/guides/auth-adapter/) without `verifyLaunch`. Add it, or open the board without a launch link.                  |
+
+The messages about the secret, the key set, the issuer and the algorithm are the same as for sign-in: see [Connect sign-in](/docs/guides/sign-in/#please-sign-in-again). When the banner doesn't show at all and the board opens signed out with no message, check that the board's `url` has `host` set (a read-only board ignores launch links) and that the link still has its `#launch=` part when the app opens it.
+
+`createLaunchUrl` throws for a mistake in your server's code, with the same messages as `mintHandoffToken` (see [Errors from cherami/host](/docs/guides/sign-in/#errors-from-cheramihost)), and "cherami/host: expiresIn must be 1 to 60 seconds" for a lifetime outside 1 to 60.

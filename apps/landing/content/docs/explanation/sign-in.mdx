@@ -26,9 +26,25 @@ The try is noted in a session cookie, `__Host-cherami_auto_sign_in` (`__Secure-c
 
 If your app's sign-in route doesn't answer within 3 seconds, the board doesn't go: it loads for reading, and **Sign in** works.
 
+## Launch links
+
+A native app's in-app browser opens the board fresh, with no sign-in that tab started, so the round trip above can't hand the person over. A launch link does it in one step: your app's server calls `createLaunchUrl` for the signed-in person, and the app opens `<board url><path>#launch=<token>`. [Open the board from a native app](/docs/guides/native-app/) shows how.
+
+1. The page reads the token from the fragment and removes it from the address bar with `history.replaceState`, before it renders or does anything else. A page that isn't one of the board's becomes the board's home.
+2. It posts the token to `POST /api/session/launch`. The board checks it as it checks a sign-in token (the signature, the audience, the issuer when it's set, the times) and that it's a launch token, at most 60 seconds old, and not used before. There's no state to compare.
+3. The board starts a session, and the page shows "Signed in as \{name\}. Not you? Sign out" under the header. On that load it doesn't try automatic sign-in.
+
+A launch token is its own kind, marked in its header with `typ: cherami-launch+jwt`. The board accepts a token with that mark only at `/api/session/launch`, and accepts nothing else there, so a launch token can't be used as a sign-in token, and a sign-in token can't be used as a launch token. It holds `sub`, `name`, `aud`, `iat`, `exp` (at most 60 seconds after `iat`), `jti` and `iss` when the board sets `host.issuer`, and no `nonce`. Its `jti` goes in the same store of used token IDs as sign-in tokens, until it would have expired: both are random IDs from your app, one table needs no migration, and the mark in the header, not the store, tells the kinds apart.
+
+### The trade-off
+
+The state is what stops login CSRF in the round trip above, and a launch link has none: no tab started it. So anyone who opens a launch link within its minute is signed in as the person it was made for, and someone could send another person their own link to sign them in as the sender. Cher Ami accepts that, as Canny's single sign-on links do, because on a feedback board the worst case is a post or vote under the wrong name.
+
+Three things keep it small. Only your app's server can make a link, with the secret or your private key, so a board whose app never calls `createLaunchUrl` is no easier to attack. A link lives a minute and works once. And the board says who it signed in, under the header, until the person closes it with × or Escape, or until the first page they open after their first post or vote, so it's on screen when they act. **Sign out** there ends the session at once, with no Undo. The banner is remembered in the tab's session storage, so a reload keeps it and a new tab doesn't show it.
+
 ## Why a fragment and a POST
 
-The token travels in the URL fragment (after `#`), which browsers never send to a server, so it doesn't reach the board's request logs or a `Referer` header. The page then posts it to the board itself, and removes it from the address bar so it doesn't stay in history.
+The token (a sign-in token or a launch link's) travels in the URL fragment (after `#`), which browsers never send to a server, so it doesn't reach the board's request logs or a `Referer` header. The page then posts it to the board itself, and removes it from the address bar so it doesn't stay in history.
 
 The state ties a token to the tab that asked for it. Without it, someone could send a person a link holding the sender's own token and sign them in as somebody else. The browser drops a token whose state it doesn't recognise, and the server refuses one whose `nonce` doesn't match.
 
@@ -77,7 +93,7 @@ Each sign-in refreshes the display name, so a name change in your app shows on t
 
 ## What the board stores
 
-For each person, only your app's user ID and their display name. For each accepted token, its `jti` until the token would have expired. For each session, the cookie's hash, the person and the expiry. Expired token IDs, sessions and rate-limit counters are deleted after each write.
+For each person, only your app's user ID and their display name. For each accepted token, sign-in or launch, its `jti` until the token would have expired. For each session, the cookie's hash, the person and the expiry. Expired token IDs, sessions and rate-limit counters are deleted after each write.
 
 ## Admins
 

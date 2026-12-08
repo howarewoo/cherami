@@ -1,8 +1,16 @@
 import { generateKeyPairSync } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { decodeJwt, decodeProtectedHeader, type JWK } from "jose";
-import { handoffRedirect, isNoPrompt, jwksResponse, mintHandoffToken, publicJwks, signInHandler } from "../../src/host";
-import { verifyHandoff } from "../../src/worker/handoff";
+import {
+  createLaunchUrl,
+  handoffRedirect,
+  isNoPrompt,
+  jwksResponse,
+  mintHandoffToken,
+  publicJwks,
+  signInHandler,
+} from "../../src/host";
+import { verifyHandoff, verifyLaunch } from "../../src/worker/handoff";
 import { clearJwksCache } from "../../src/worker/jwks";
 
 // cherami/host in Node, with a Node KeyObject, checked by the board's own verifier.
@@ -301,5 +309,73 @@ describe("cherami/host with the shared secret", () => {
         handoffRedirect({ boardUrl, returnTo: "https://evil.example/?cherami_state=s1", user: null, secret: SECRET }),
       ).resolves.toBeNull();
     });
+  });
+});
+
+describe("createLaunchUrl", () => {
+  const SECRET = "lantern-test-secret-0123456789-abcdefghij";
+  const user = { id: "lantern-maya", name: "Maya R." };
+  const secretHost = { ...host, jwksUrl: null, issuer: null };
+  const launch = (boardUrl: string, path?: string) =>
+    createLaunchUrl({ boardUrl, user, secret: SECRET, ...(path === undefined ? {} : { path }) });
+  const page = (url: string) => url.slice(0, url.indexOf("#"));
+
+  it("puts a 60-second launch token in the fragment, marked as one, with only sub and name", async () => {
+    const url = new URL(await launch(ORIGIN, "/posts/12"));
+    expect(`${url.origin}${url.pathname}`).toBe(`${ORIGIN}/posts/12`);
+    const token = url.hash.slice("#launch=".length);
+    expect(decodeProtectedHeader(token)).toEqual({ alg: "HS256", typ: "cherami-launch+jwt" });
+    const claims = decodeJwt(token);
+    expect(Object.keys(claims).sort()).toEqual(["aud", "exp", "iat", "jti", "name", "sub"]);
+    expect(claims).toMatchObject({ aud: ORIGIN, sub: "lantern-maya", name: "Maya R." });
+    expect(claims.exp! - claims.iat!).toBe(60);
+    const verified = await verifyLaunch(token, { url: ORIGIN, host: secretHost, secret: SECRET });
+    expect(verified.user).toEqual({ hostUserId: "lantern-maya", displayName: "Maya R." });
+    await expect(verifyHandoff(token, { url: ORIGIN, host: secretHost, secret: SECRET })).rejects.toThrow(
+      "a launch token can't be used as a handoff token",
+    );
+  });
+
+  it("is for the board's full address at a path, and opens pages under it", async () => {
+    const board = "https://lantern.example/feedback";
+    expect(page(await launch(board))).toBe(`${board}/`);
+    expect(page(await launch(`${board}/`, "/posts/3?ref=app"))).toBe(`${board}/posts/3?ref=app`);
+    const token = new URL(await launch(board)).hash.slice("#launch=".length);
+    expect(decodeJwt(token).aud).toBe(board);
+  });
+
+  it.each([
+    "https://evil.example/",
+    "//evil.example/",
+    "/\\evil.example/",
+    "\\evil.example",
+    "/%2f%2fevil.example",
+    "/posts%2F1",
+    "/posts%5c1",
+    "/../other",
+    "/%2e%2e/other",
+    "/posts/../../other",
+    "/\t/evil.example",
+    "@evil.example",
+    "posts/1",
+    "javascript:alert(1)",
+  ])("opens the board's home for %s", async (path) => {
+    for (const board of [ORIGIN, "https://lantern.example/feedback"]) {
+      expect(page(await launch(board, path))).toBe(`${board}/`);
+    }
+  });
+
+  it("drops a fragment in the path, so the token is the only one", async () => {
+    expect(page(await launch(ORIGIN, "/posts/1#comments"))).toBe(`${ORIGIN}/posts/1`);
+  });
+
+  it("refuses a lifetime over 60 seconds, and an empty user", async () => {
+    await expect(createLaunchUrl({ boardUrl: ORIGIN, user, secret: SECRET, expiresIn: 61 })).rejects.toThrow(
+      "expiresIn must be 1 to 60 seconds",
+    );
+    await expect(createLaunchUrl({ boardUrl: ORIGIN, user: { id: "", name: "x" }, secret: SECRET })).rejects.toThrow(
+      "user.id must be 1 to 255 characters",
+    );
+    await expect(createLaunchUrl({ boardUrl: ORIGIN, user, secret: "short" })).rejects.toThrow("at least 32");
   });
 });

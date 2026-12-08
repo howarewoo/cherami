@@ -147,10 +147,11 @@ Where uploaded images are kept, under the board's own random IDs. The board chec
 
 Turns your app's sign-in handoff into a verified user, and says who's an admin. The board does everything after verification: single use, the user record, the session and the cookie.
 
-| Method                           | Returns            | Does                                                                                                                                                                                        |
-| -------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `verifyHandoff(credential, now)` | `Promise<Handoff>` | Checks the credential from the return URL's `#token=` fragment. Throws `InvalidHandoff` when it's expired, forged or malformed, and `SignInUnavailable` when it can't be checked right now. |
-| `isAdmin(user)`                  | `boolean`          | Whether a `VerifiedUser` may moderate. Asked on every request.                                                                                                                              |
+| Method                           | Returns            | Does                                                                                                                                                                                                   |
+| -------------------------------- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `verifyHandoff(credential, now)` | `Promise<Handoff>` | Checks the credential from the return URL's `#token=` fragment. Throws `InvalidHandoff` when it's expired, forged or malformed, and `SignInUnavailable` when it can't be checked right now.            |
+| `verifyLaunch(credential, now)`  | `Promise<Launch>`  | Optional. Checks a [launch link](/docs/guides/native-app/)'s credential, from its `#launch=` fragment: a `Handoff` without `state`. Throws like `verifyHandoff`. Without it, launch links are refused. |
+| `isAdmin(user)`                  | `boolean`          | Whether a `VerifiedUser` may moderate. Asked on every request.                                                                                                                                         |
 
 `Handoff`:
 
@@ -163,12 +164,12 @@ Turns your app's sign-in handoff into a verified user, and says who's an admin. 
 
 ## Errors
 
-| Error               | Thrown by                   | The board answers                                                                                       |
-| ------------------- | --------------------------- | ------------------------------------------------------------------------------------------------------- |
-| `InvalidHandoff`    | `AuthAdapter.verifyHandoff` | 401 `sign_in_again`; the page says "Please sign in again".                                              |
-| `SignInUnavailable` | `AuthAdapter.verifyHandoff` | 503 `sign_in_unavailable`; the page says "Sign-in isn't available right now" and reading keeps working. |
-| `InvalidCursor`     | `Database.listPosts`        | 400 `invalid cursor`.                                                                                   |
-| `InvalidImages`     | `Database.createPost`       | 400 `invalid`, with the field `images`; nothing is posted.                                              |
+| Error               | Thrown by                                   | The board answers                                                                                       |
+| ------------------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| `InvalidHandoff`    | `AuthAdapter.verifyHandoff`, `verifyLaunch` | 401 `sign_in_again`; the page says "Please sign in again".                                              |
+| `SignInUnavailable` | `AuthAdapter.verifyHandoff`, `verifyLaunch` | 503 `sign_in_unavailable`; the page says "Sign-in isn't available right now" and reading keeps working. |
+| `InvalidCursor`     | `Database.listPosts`                        | 400 `invalid cursor`.                                                                                   |
+| `InvalidImages`     | `Database.createPost`                       | 400 `invalid`, with the field `images`; nothing is posted.                                              |
 
 ## Built-in adapters
 

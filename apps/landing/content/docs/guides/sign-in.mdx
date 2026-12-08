@@ -121,6 +121,10 @@ The board tries once per browser session, across its tabs, and not again after s
 - In a fresh private window, sign in to your app, then open the board in a tab of that window. After one quick redirect, the header shows your name, with no **Sign in**, no login screen and no "Signed in as" message.
 - Close that window and open another fresh private window. Without signing in to your app, open the board. It shows **Sign in** after one quick redirect, never your app's login screen, and reloading doesn't redirect again.
 
+## Open the board from a native app
+
+An in-app browser can't use the round trip above, because no board tab started the sign-in. `createLaunchUrl` in `cherami/host` makes a one-minute, one-use link that opens the board already signed in. [Open the board from a native app](/docs/guides/native-app/) shows the server route and the Expo call.
+
 ## Build the route yourself
 
 If your sign-in can't fit one handler, for example because the route shows a form first, use the parts `signInHandler` is made of. They all take `secret` (or `key`, below).
@@ -317,7 +321,7 @@ The board's Worker logs why it refused a token. Read them with `pnpm exec wrangl
 
 ### "Please sign in again"
 
-The full message is "Please sign in again. That sign-in link expired or was already used." The board refused the token or the session. Find the log line that starts with `cherami: rejected handoff token:`.
+The full message is "Please sign in again. That sign-in link expired or was already used." The board refused the token or the session. Find the log line that starts with `cherami: rejected handoff token:` (or `cherami: rejected launch token:` for a [launch link](/docs/guides/native-app/#troubleshooting)).
 
 | Log message ends with                                                                                | Cause and fix                                                                                                                                                                                                    |
 | ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -337,6 +341,7 @@ The full message is "Please sign in again. That sign-in link expired or was alre
 | `sub, jti and nonce must be short strings`                                                           | The user ID, token ID or state is empty or over 255 characters.                                                                                                                                                  |
 | `it answers a different sign-in`                                                                     | The token's `nonce` isn't the state of the sign-in this tab started. Pass the state from `return_to` through unchanged.                                                                                          |
 | `an ID has a NUL character`                                                                          | The user ID or token ID contains a NUL character (U+0000), which the board never stores. Send IDs without it.                                                                                                    |
+| `a launch token can't be used as a handoff token`                                                    | The token came from `createLaunchUrl`, which is for opening the board from an app. The sign-in route mints with `signInHandler`, `handoffRedirect` or `mintHandoffToken`.                                        |
 | `already used`                                                                                       | Reused: each token works once. This happens when the same token URL is opened twice, for example by reloading it.                                                                                                |
 | `"alg" (Algorithm) Header Parameter value not allowed`                                               | Key pair: the token's algorithm isn't in the board's `host.algorithms`, which defaults to `["RS256", "ES256"]`. Add it there. HS256 is only ever checked with `CHERAMI_SECRET`, never through `host.algorithms`. |
 

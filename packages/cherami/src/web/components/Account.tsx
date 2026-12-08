@@ -19,7 +19,15 @@ export function Account() {
   if (!auth.available) return null;
   if (!auth.viewer) {
     return (
-      <button type="button" data-ca="sign-in-link" onClick={() => auth.startSignIn()}>
+      <button
+        type="button"
+        data-ca="sign-in-link"
+        // After Sign out in the launch banner, focus lands here: the next step for someone who isn't them.
+        ref={(button) => {
+          if (button && auth.takeFocusSignIn()) button.focus();
+        }}
+        onClick={() => auth.startSignIn()}
+      >
         {labels.signIn}
       </button>
     );

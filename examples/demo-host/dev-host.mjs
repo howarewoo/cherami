@@ -7,13 +7,17 @@
 //                              someone signed out straight back with "not signed in" instead
 //   GET  /login?next=…         Lantern's own sign-in: pick who to be
 //   POST /login                signs in to Lantern for 30 seconds, then goes back to `next`
+//   GET  /open-feedback?path=… what Lantern's native app does for a Feedback button: its server makes
+//                              a launch link with createLaunchUrl for whoever is signed in, and the app
+//                              opens it in its in-app browser. Here, a redirect to it
+//   GET  /                     links to try it
 // The short Lantern session means each sign-in from the board asks who to be again.
 // Root `pnpm dev` runs it with the board; alone, `pnpm --filter cherami-demo-host dev`.
 import { createServer } from "node:http";
-import { signInHandler } from "cherami/host";
+import { createLaunchUrl, signInHandler } from "cherami/host";
 import { devSecret } from "./dev-secret.mjs";
 
-const PORT = 5174;
+const PORT = Number(process.env.LANTERN_PORT) || 5174; // LANTERN_PORT moves it, with LANTERN_URL on the board
 const APP = `http://localhost:${PORT}`;
 const BOARD = process.env.CHERAMI_ORIGIN ?? "http://localhost:5173"; // the board's `origin`
 
@@ -31,9 +35,10 @@ const signedInAs = (request) => {
 // Lantern's own redirects stay on Lantern: `next` must be one of its URLs.
 const onLantern = (value) => (value && URL.canParse(value) && new URL(value).origin === APP ? value : null);
 
+const SECRET = process.env.CHERAMI_SECRET ?? devSecret();
 const feedbackSignIn = signInHandler({
   boardOrigin: BOARD,
-  secret: process.env.CHERAMI_SECRET ?? devSecret(),
+  secret: SECRET,
   getUser: signedInAs,
   signIn: (_request, returnHere) => Response.redirect(`${APP}/login?next=${encodeURIComponent(returnHere)}`, 303),
 });
@@ -53,9 +58,34 @@ function loginPage(next) {
 <p><button>Sign in and go back to feedback</button></p></form>`;
 }
 
+const homePage = () => `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>Lantern</title>
+<body style="font: 16px system-ui; max-width: 28rem; margin: 3rem auto; padding: 0 1rem">
+<h1>Lantern (dev stand-in)</h1>
+<p>Open the feedback board signed in, as Lantern's app would with a launch link:</p>
+<ul><li><a href="/open-feedback">Feedback</a></li><li><a href="/open-feedback?path=/posts/1">The first post</a></li></ul>`;
+
 async function lantern(request) {
   const url = new URL(request.url);
   if (url.pathname === "/sign-in") return feedbackSignIn(request);
+  if (url.pathname === "/" && request.method === "GET") {
+    return new Response(homePage(), { headers: { "content-type": "text/html; charset=utf-8" } });
+  }
+  if (url.pathname === "/open-feedback" && request.method === "GET") {
+    const user = signedInAs(request);
+    if (!user) return Response.redirect(`${APP}/login?next=${encodeURIComponent(url.href)}`, 303);
+    // In a real app, the server answers the app with this URL and the app opens it straight away.
+    const launch = await createLaunchUrl({
+      boardOrigin: BOARD,
+      secret: SECRET,
+      user,
+      path: url.searchParams.get("path") ?? "/",
+    });
+    return new Response(null, {
+      status: 303,
+      headers: { location: launch, "referrer-policy": "no-referrer", "cache-control": "no-store" },
+    });
+  }
   if (url.pathname === "/login" && request.method === "GET") {
     const next = onLantern(url.searchParams.get("next"));
     if (!next) return new Response("next must be a Lantern URL", { status: 400 });

@@ -7,6 +7,7 @@ import { Board } from "./components/Board";
 import { ChevronLeft } from "./components/icons";
 import { Link } from "./components/Link";
 import { NotFound, PostPage } from "./components/PostPage";
+import { LaunchBanner } from "./components/LaunchBanner";
 import { SignInNotice } from "./components/SignInNotice";
 import { setBasePath } from "./base";
 import { ConfigContext } from "./config-context";
@@ -15,10 +16,13 @@ import { boardHref, useRoute } from "./router";
 export function App({
   config,
   handoff = null,
+  launch = null,
   viewer,
 }: {
   config: PublicConfig;
   handoff?: Handoff | null;
+  /** A launch link's token, taken from the URL before rendering (`takeLaunch`). */
+  launch?: string | null;
   /** The viewer, when the page found it before rendering (automatic sign-in). */
   viewer?: Viewer | null | undefined;
 }) {
@@ -50,7 +54,7 @@ export function App({
 
   return (
     <ConfigContext.Provider value={config}>
-      <AuthProvider announce={announce} handoff={handoff} viewer={viewer}>
+      <AuthProvider announce={announce} handoff={handoff} launch={launch} viewer={viewer}>
         <a data-ca="skip-link" href="#main">
           {labels.skipToPosts}
         </a>
@@ -74,6 +78,7 @@ export function App({
         </header>
         <main id="main" data-ca="main" tabIndex={-1}>
           <SignInNotice />
+          <LaunchBanner page={pageKey} />
           {route.page === "board" ? (
             <Board sort={route.sort} status={route.status} navigate={navigate} announce={announce} />
           ) : route.page === "post" ? (

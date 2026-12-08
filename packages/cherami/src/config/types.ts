@@ -53,6 +53,13 @@ export interface Labels {
   signOut: string;
   /** {name} is the display name. */
   signedIn: string;
+  /**
+   * The line under the header after an app opened the board signed in (a launch link), before its
+   * Sign out. {name} is the display name.
+   */
+  launchNotice: string;
+  /** What screen readers hear once after a launch sign-in. {name} is the display name. */
+  launchAnnounce: string;
   signedOut: string;
   signingIn: string;
   signInAgainTitle: string;

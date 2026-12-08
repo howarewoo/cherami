@@ -7,7 +7,7 @@ export { createHandler } from "./worker/handler";
 export type { BoardHandler, RequestContext } from "./worker/handler";
 export type { Adapters, Assets, BoardInputs, Env } from "./worker/board";
 export { InvalidHandoff, SignInUnavailable } from "./worker/auth";
-export type { AuthAdapter, Handoff, VerifiedUser } from "./worker/auth";
+export type { AuthAdapter, Handoff, Launch, VerifiedUser } from "./worker/auth";
 export { jwtAuth } from "./worker/handoff";
 export type { JwtAuthOptions } from "./worker/handoff";
 export {

@@ -104,6 +104,7 @@ export function VoteButton({
     try {
       const result = await vote(post.id, next.voted);
       setState({ voted: result.voted, count: result.voteCount });
+      auth.notePostOrVote();
       auth.announce(fill(result.voted ? labels.voted : labels.unvoted, { n: result.voteCount }));
     } catch (error) {
       setState(before);

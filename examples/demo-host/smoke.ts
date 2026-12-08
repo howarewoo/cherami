@@ -10,15 +10,16 @@
 // moderates, asks /mcp for the post, and loads the board in headless Chrome, checking that nothing
 // asks for a URL outside the board. Then, in Chrome at the board's real https address beside a
 // stand-in Lantern (location-checks.ts), automatic sign-in: signed in and signed out of Lantern,
-// Lantern down, a forged "not signed in", no JavaScript. Each location runs with automatic sign-in on
-// and again with it off (AUTO_SIGN_IN=off), when the board must never ask Lantern anything.
+// Lantern down, a forged "not signed in", no JavaScript; and a launch link from Lantern's server
+// (createLaunchUrl), used once and refused the second time. Each location runs with automatic sign-in
+// on and again with it off (AUTO_SIGN_IN=off), when the board must never ask Lantern anything.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { mintHandoffToken, signInHandler } from "cherami/host";
-import { checkAutoSignIn, checkInBrowser, LOCATIONS, parseUrl, strayUrls } from "./location-checks.ts";
+import { createLaunchUrl, mintHandoffToken, signInHandler } from "cherami/host";
+import { checkAutoSignIn, checkInBrowser, checkLaunch, LOCATIONS, parseUrl, strayUrls } from "./location-checks.ts";
 
 const PORT = 8795;
 const SERVER = `http://127.0.0.1:${PORT}`;
@@ -262,6 +263,18 @@ async function checkBoard(boardUrl: string, origin: string, basePath: string, wh
     deepLink: `${basePath}/posts/${post.id}?ref=smoke`,
     expect: title,
     on: autoSignIn,
+  });
+  // A launch link from Lantern's server, opened in the browser as an in-app browser would.
+  await checkLaunch(check, {
+    upstream: SERVER,
+    boardUrl,
+    secret: SECRET,
+    host: { createLaunchUrl, mintHandoffToken },
+    lanternOrigin: LANTERN,
+    lantern: feedbackSignIn,
+    deepLink: `${basePath}/posts/${post.id}?ref=app`,
+    expect: title,
+    api: !autoSignIn,
   });
 }
 
