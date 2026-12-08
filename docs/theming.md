@@ -259,6 +259,22 @@ Seen only by admins.
 | `--ca-hidden-badge-border`  | `var(--ca-color-border-strong)` | Dashed edge of the Hidden badge and hidden notice   |
 | `--ca-changed-surface`      | `var(--ca-color-accent-soft)`   | Brief wash on a post an admin just changed          |
 
+### Images
+
+Seen only when the host turns on image uploads.
+
+| Property                         | Default                                         | Use                                                           |
+| -------------------------------- | ----------------------------------------------- | ------------------------------------------------------------- |
+| `--ca-image-radius`              | `var(--ca-radius-md)`                           | Corners of post images and the New post sheet's previews      |
+| `--ca-image-surface`             | `var(--ca-color-surface-muted)`                 | Fill behind an image while it loads                           |
+| `--ca-image-border`              | `var(--ca-color-border)`                        | Edge around post images and previews                          |
+| `--ca-image-preview-height`      | `calc(var(--ca-size-target) * 4)`               | Height of each image in the post page's preview row on phones |
+| `--ca-image-preview-height-wide` | `calc(var(--ca-size-target) * 5)`               | Height of each image in the preview row on wider screens      |
+| `--ca-size-image-preview`        | `calc(var(--ca-size-vote) + var(--ca-space-4))` | Width and height of a preview in the New post sheet           |
+| `--ca-image-viewer-surface`      | `var(--ca-color-canvas)`                        | Behind the enlarged image                                     |
+| `--ca-progress-fill`             | `var(--ca-color-accent)`                        | Filled part of an upload's progress bar                       |
+| `--ca-progress-track`            | `var(--ca-color-border)`                        | Unfilled part of an upload's progress bar                     |
+
 ### Elevation, focus and motion
 
 | Property                         | Default                                                       | Use                                                                                                                           |
@@ -275,6 +291,7 @@ Seen only by admins.
 | `--ca-motion-duration-sheet`     | `var(--ca-motion-duration)`                                   | The New post and sign-in sheets opening and closing                                                                           |
 | `--ca-motion-duration-feedback`  | `var(--ca-motion-duration)`                                   | Toasts and the sign-in notice appearing, and the vote button changing colour                                                  |
 | `--ca-motion-duration-highlight` | `calc(var(--ca-motion-duration) * 6)`                         | How long a new post stays highlighted                                                                                         |
+| `--ca-motion-duration-viewer`    | `var(--ca-motion-duration-sheet)`                             | The enlarged image view opening and closing                                                                                   |
 
 ## Stable data attributes
 
@@ -340,5 +357,16 @@ Each main part of the page carries a `data-ca` attribute that custom CSS can tar
 | `data-ca="admin-menu-item"`    | One item in it; `data-checked` on the current status                                   |
 | `data-ca="moderation-record"`  | Who last changed the status or visibility, and when (admins only)                      |
 | `data-ca="hidden-badge"`       | Hidden badge on a hidden post (admins only)                                            |
+| `data-ca="image-count"`        | A list row's image icon and count, after the date                                      |
+| `data-ca="image-field"`        | The New post sheet's Images field; `data-dragover` while files are dragged over it     |
+| `data-ca="image-add"`          | Add images                                                                             |
+| `data-ca="image-picks"`        | The sheet's image previews                                                             |
+| `data-ca="image-pick"`         | One preview; `data-state` is `uploading`, `done` or `failed`                           |
+| `data-ca="post-images"`        | The post page's images, under the details                                              |
+| `data-ca="image-previews"`     | Their scrolling row; `data-more-start` and `data-more-end` when more are that way      |
+| `data-ca="post-image"`         | One image in the row                                                                   |
+| `data-ca="image-admin"`        | An admin's More button on an image                                                     |
+| `data-ca="image-viewer"`       | The enlarged image view                                                                |
+| `data-ca="viewer-close"`       | Its Close button                                                                       |
 
 `data-status` values are `open`, `planned`, `in_progress`, `done` and `declined`.

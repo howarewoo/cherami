@@ -273,6 +273,27 @@
     /* Brief wash on a post an admin just changed. */
     --ca-changed-surface: var(--ca-color-accent-soft);
 
+    /* Images: seen only when the host turns on image uploads */
+
+    /* Corners of post images and their previews in the New post sheet. */
+    --ca-image-radius: var(--ca-radius-md);
+    /* Fill behind an image while it loads. */
+    --ca-image-surface: var(--ca-color-surface-muted);
+    /* Edge around post images and previews. */
+    --ca-image-border: var(--ca-color-border);
+    /* Height of each image in the post page's preview row on phones; widths follow each image's shape. */
+    --ca-image-preview-height: calc(var(--ca-size-target) * 4);
+    /* Height of each image in the preview row on wider screens. */
+    --ca-image-preview-height-wide: calc(var(--ca-size-target) * 5);
+    /* Width and height of a preview in the New post sheet. */
+    --ca-size-image-preview: calc(var(--ca-size-vote) + var(--ca-space-4));
+    /* Behind the enlarged image. */
+    --ca-image-viewer-surface: var(--ca-color-canvas);
+    /* Filled part of an upload's progress bar. */
+    --ca-progress-fill: var(--ca-color-accent);
+    /* Unfilled part of an upload's progress bar. */
+    --ca-progress-track: var(--ca-color-border);
+
     /* Shadows */
 
     /* Soft shadow under the post list. */
@@ -305,6 +326,8 @@
     --ca-motion-duration-feedback: var(--ca-motion-duration);
     /* How long a new post stays highlighted in the list. */
     --ca-motion-duration-highlight: calc(var(--ca-motion-duration) * 6);
+    /* How long the enlarged image view takes to open and close. */
+    --ca-motion-duration-viewer: var(--ca-motion-duration-sheet);
   }
 
   /* The brand config's colorScheme: "system" follows the visitor's setting. */

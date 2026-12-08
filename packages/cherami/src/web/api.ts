@@ -1,7 +1,7 @@
 import type { Sort, Status } from "../config/types";
 import type { ModerationChange, PostDetail, PostPage } from "../worker/posts";
 
-export type { ModerationChange, ModerationEvent, PostDetail, PostPage, PostSummary } from "../worker/posts";
+export type { ModerationChange, ModerationEvent, PostDetail, PostImage, PostPage, PostSummary } from "../worker/posts";
 
 export class NotFoundError extends Error {}
 
@@ -60,8 +60,49 @@ export const fetchViewer = async () => (await getJson<{ viewer: Viewer | null }>
 export const exchangeToken = async (token: string, state: string) =>
   (await send<{ viewer: Viewer }>("POST", "/api/session", { token, state })).viewer;
 export const signOut = () => send<{ viewer: null }>("DELETE", "/api/session");
-export const createPost = async (input: { title: string; details: string }) =>
+export const createPost = async (input: { title: string; details: string; images?: string[] }) =>
   (await send<{ post: PostDetail }>("POST", "/api/posts", input)).post;
+
+export interface UploadedImage {
+  id: string;
+  width: number;
+  height: number;
+}
+
+/**
+ * Uploads one image as the request body, reporting progress from 0 to 1. Rejects with ApiError
+ * for a refused upload (401, 413, 415, 429), or a plain Error when the connection fails or the
+ * signal aborts it. XMLHttpRequest, because fetch can't report upload progress.
+ */
+export function uploadImage(file: Blob, onProgress: (fraction: number) => void, signal?: AbortSignal) {
+  return new Promise<UploadedImage>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open("POST", "/api/images");
+    xhr.setRequestHeader("accept", "application/json");
+    xhr.setRequestHeader("content-type", file.type || "application/octet-stream");
+    xhr.upload.onprogress = (event) => {
+      if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
+    };
+    xhr.onload = () => {
+      let body = null as (ApiError["body"] & { image?: UploadedImage }) | null;
+      try {
+        body = JSON.parse(xhr.responseText) as typeof body;
+      } catch {
+        // Not JSON: treated as a failure below.
+      }
+      if (xhr.status === 201 && body?.image) resolve(body.image);
+      else reject(new ApiError(xhr.status, body ?? {}));
+    };
+    xhr.onerror = () => reject(new Error("upload failed"));
+    xhr.onabort = () => reject(new Error("upload aborted"));
+    signal?.addEventListener("abort", () => xhr.abort());
+    xhr.send(file);
+  });
+}
+
+/** An admin removes one image from a post (DELETE) or undoes that (PUT). Answers the admin view. */
+export const setImageRemoved = async (postId: number, imageId: string, removed: boolean) =>
+  (await send<{ post: PostDetail }>(removed ? "DELETE" : "PUT", `/api/posts/${postId}/images/${imageId}`)).post;
 export const vote = (id: number, voted: boolean) =>
   send<{ voted: boolean; voteCount: number }>(voted ? "PUT" : "DELETE", `/api/posts/${id}/vote`);
 /** An admin's change to a post (status, visibility, title, details). Answers the admin view. */

@@ -1,7 +1,7 @@
 import { createClient, type Client } from "@libsql/client";
 import { Client as PgClient, Pool } from "pg";
 import { afterAll, describe, expect, it } from "vitest";
-import example from "../../../../examples/demo-host/cherami.config";
+import demo from "../../../../examples/demo-host/cherami.config";
 import { libsqlTarget, migrate, postgresTarget } from "../../src/cli/migrate";
 import type { AuthAdapter } from "../../src/worker/auth";
 import type { Database } from "../../src/worker/database";
@@ -10,6 +10,9 @@ import { libsqlDatabase } from "../../src/worker/libsql";
 import { postgresDatabase } from "../../src/worker/postgres";
 import { parseModerationInput, parsePostInput, queryWords, type PostDetail } from "../../src/worker/posts";
 import { createDatabase, POSTGRES_URL } from "./postgres";
+
+// The demo board keeps images in R2, which a Node server or Vercel Function can't bind yet.
+const example = { ...demo, images: false };
 
 // Postgres text can't hold NUL (U+0000), so the board drops it from everything people type, the
 // same on every adapter: a NUL in a post, an edit, a search or a display name is never a 500.

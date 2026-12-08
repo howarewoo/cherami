@@ -9,7 +9,7 @@ import { useConfig } from "../config-context";
 import { durationMs, fill, formatDate } from "../format";
 import { boardHref, type Filter } from "../router";
 import { useFlip } from "../use-flip";
-import { Check, ChevronDown, Plus } from "./icons";
+import { Check, ChevronDown, ImageIcon, Plus } from "./icons";
 import { Link } from "./Link";
 import { HiddenBadge, PostMenu, useModerate } from "./Moderation";
 import { StatusBadge } from "./parts";
@@ -444,6 +444,7 @@ export function Board({ sort, status: requested, navigate, announce }: BoardProp
                     {post.hidden ? <HiddenBadge /> : null}
                     <span>{post.author.displayName}</span>
                     <time dateTime={post.createdAt}>{formatDate(post.createdAt)}</time>
+                    {post.imageCount ? <ImageCount n={post.imageCount} /> : null}
                     {admin ? (
                       <span data-ca="row-admin">
                         <PostMenu
@@ -592,4 +593,17 @@ async function fadeOut(item: HTMLElement) {
       },
     )
     .finished.catch(() => undefined);
+}
+
+/** A list row's image icon and count, read as "3 images". */
+function ImageCount({ n }: { n: number }) {
+  const { labels } = useConfig();
+  const text = fill(n === 1 ? labels.imagesCount.one : labels.imagesCount.other, { n });
+  return (
+    <span data-ca="image-count" title={text}>
+      <ImageIcon />
+      <span aria-hidden="true">{n}</span>
+      <span className="ca-visually-hidden">{text}</span>
+    </span>
+  );
 }

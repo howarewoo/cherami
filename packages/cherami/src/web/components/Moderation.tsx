@@ -1,7 +1,7 @@
 import { Menu } from "@base-ui/react/menu";
 import { useCallback, type MouseEvent } from "react";
 import { STATUSES, type Labels, type Status } from "../../config/types";
-import { ApiError, moderate, type ModerationChange, type PostDetail, type PostSummary } from "../api";
+import { ApiError, moderate, setImageRemoved, type ModerationChange, type PostDetail, type PostSummary } from "../api";
 import { useAuth } from "../auth";
 import { useConfig } from "../config-context";
 import { fill, formatDate } from "../format";
@@ -18,12 +18,26 @@ export type ModeratedPost = Pick<PostSummary, "id" | "title" | "status" | "hidde
  * away with a notice), anything else says the change couldn't be saved.
  */
 export function useModerate() {
+  const send = useAdminRequest();
+  return useCallback((id: number, change: ModerationChange) => send(() => moderate(id, change)), [send]);
+}
+
+/** Removes one of a post's images (or, with `removed: false`, undoes that), as `useModerate` sends a change. */
+export function useImageRemoval() {
+  const send = useAdminRequest();
+  return useCallback(
+    (postId: number, imageId: string, removed: boolean) => send(() => setImageRemoved(postId, imageId, removed)),
+    [send],
+  );
+}
+
+function useAdminRequest() {
   const { labels } = useConfig();
   const auth = useAuth();
   return useCallback(
-    async (id: number, change: ModerationChange): Promise<PostDetail | null> => {
+    async (request: () => Promise<PostDetail>): Promise<PostDetail | null> => {
       try {
-        return await moderate(id, change);
+        return await request();
       } catch (error) {
         if (error instanceof ApiError && error.status === 401) auth.sessionEnded();
         else if (error instanceof ApiError && error.status === 403) auth.adminRefused();
@@ -52,6 +66,10 @@ export function recordText(labels: Labels, post: ModeratedPost, { edited = false
   }
   const edit = edited ? post.history?.find((event) => event.kind === "edited") : undefined;
   if (edit) parts.push(fill(labels.recordEdited, { name: edit.by.displayName, date: formatDate(edit.at) }));
+  const removal = edited ? post.history?.find((event) => event.kind === "image_removed") : undefined;
+  if (removal) {
+    parts.push(fill(labels.recordImageRemoved, { name: removal.by.displayName, date: formatDate(removal.at) }));
+  }
   return parts.join(" ");
 }
 

@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent } from "react";
 import { ApiError, createPost, moderate, type PostDetail } from "../api";
 import { useAuth } from "../auth";
 import { useConfig } from "../config-context";
 import { charCount, fill, waitText } from "../format";
+import { ImageField, imageFiles, useImageUploads } from "./ImageField";
 import { Sheet } from "./Sheet";
 
 // Matches the server's limits (src/worker/posts.ts) and the D1 checks.
@@ -14,8 +15,9 @@ type Field = keyof typeof LIMITS;
 type Errors = Partial<Record<Field, string>>;
 
 /**
- * The New post sheet: title and optional details. A new post goes live at once. With `editing`
- * it is the admin's Edit post sheet for that post, saved with `PATCH /api/posts/:id`.
+ * The New post sheet: title, optional details and, when the board has image uploads on, up to 4
+ * images. A new post goes live at once. With `editing` it is the admin's Edit post sheet for that
+ * post, saved with `PATCH /api/posts/:id`; images can't be changed there.
  */
 export function PostSheet(props: {
   open: boolean;
@@ -24,12 +26,22 @@ export function PostSheet(props: {
   returnFocus: () => HTMLElement | null | false;
   editing?: Pick<PostDetail, "id" | "title" | "details" | "author"> | null;
 }) {
-  const { labels } = useConfig();
+  const { labels, images } = useConfig();
   const auth = useAuth();
   const editing = props.editing ?? null;
+  const uploads = useImageUploads();
+  const withImages = images && !editing;
+  // Post was pressed while images were still uploading: it posts once they finish.
+  const [waiting, setWaiting] = useState(false);
   const [values, setValues] = useState({ title: "", details: "" });
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState("");
+  // Counts each message shown, so the same message again still takes focus.
+  const [shown, setShown] = useState(0);
+  const say = (text: string) => {
+    setMessage(text);
+    setShown((n) => n + 1);
+  };
   const [busy, setBusy] = useState(false);
   // Opening the Edit sheet starts from the post as it is now.
   const [openedFor, setOpenedFor] = useState<number | null>(null);
@@ -47,8 +59,8 @@ export function PostSheet(props: {
   const messageRef = useRef<HTMLParagraphElement>(null);
   // A message that the post or the edit wasn't saved takes focus, so it is read out.
   useEffect(() => {
-    if (message) messageRef.current?.focus();
-  }, [message]);
+    if (shown) messageRef.current?.focus();
+  }, [shown]);
 
   const validate = (): Errors => {
     const found: Errors = {};
@@ -74,7 +86,7 @@ export function PostSheet(props: {
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy) return;
+    if (busy || waiting) return;
     const found = validate();
     setErrors(found);
     setMessage("");
@@ -82,10 +94,22 @@ export function PostSheet(props: {
       focusFirstError(found);
       return;
     }
+    // Post waits for images still uploading, and is refused while one has failed.
+    let imageIds: string[] = [];
+    if (withImages) {
+      if (uploads.uploading) setWaiting(true);
+      const ids = await uploads.settled();
+      setWaiting(false);
+      if (!ids) return say(labels.imagesNotUploaded);
+      imageIds = ids;
+    }
     setBusy(true);
     try {
-      const post = editing ? await moderate(editing.id, values) : await createPost(values);
+      const post = editing
+        ? await moderate(editing.id, values)
+        : await createPost({ ...values, ...(imageIds.length ? { images: imageIds } : {}) });
       setValues({ title: "", details: "" });
+      uploads.reset();
       props.onPosted(post);
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
@@ -95,10 +119,14 @@ export function PostSheet(props: {
         props.onClose();
         auth.adminRefused();
       } else if (error instanceof ApiError && error.status === 429) {
-        setMessage(fill(labels.postRateLimited, { wait: waitText(error.body.retryAfter ?? 60) }));
+        say(fill(labels.postRateLimited, { wait: waitText(error.body.retryAfter ?? 60) }));
+      } else if (error instanceof ApiError && error.body.fields?.some((f) => f.field === "images")) {
+        // The uploads expired or were refused: each must upload again.
+        uploads.expire();
+        say(labels.imagesNotUploaded);
       } else {
         // A failed save keeps every edit.
-        setMessage(editing ? labels.saveFailed : labels.postFailed);
+        say(editing ? labels.saveFailed : labels.postFailed);
       }
     } finally {
       setBusy(false);
@@ -166,7 +194,19 @@ export function PostSheet(props: {
       initialFocus={titleRef}
       finalFocus={props.returnFocus}
     >
-      <form data-ca="post-form" noValidate onSubmit={(event) => void submit(event)}>
+      <form
+        data-ca="post-form"
+        noValidate
+        onSubmit={(event) => void submit(event)}
+        onPaste={(event: ClipboardEvent) => {
+          // Pasted images join the Images field; pasted text stays text.
+          const files = imageFiles(event.clipboardData.files);
+          if (!withImages || !files.length) return;
+          event.preventDefault();
+          uploads.add(files);
+          setMessage("");
+        }}
+      >
         {message ? (
           <p className="ca-form-message" role="alert" tabIndex={-1} ref={messageRef}>
             {message}
@@ -174,6 +214,7 @@ export function PostSheet(props: {
         ) : null}
         {field("title")}
         {field("details")}
+        {withImages ? <ImageField uploads={uploads} onChange={() => setMessage("")} /> : null}
         <div className="ca-form-actions">
           {editing ? (
             <span className="ca-posting-as">{fill(labels.editNote, { author: editing.author.displayName })}</span>
@@ -183,8 +224,22 @@ export function PostSheet(props: {
           <button type="button" className="ca-button" data-kind="quiet" onClick={props.onClose}>
             {labels.cancel}
           </button>
-          <button type="submit" className="ca-button" data-kind="primary" disabled={busy}>
-            {editing ? (busy ? labels.saving : labels.save) : busy ? labels.posting : labels.post}
+          <button
+            type="submit"
+            className="ca-button"
+            data-kind="primary"
+            disabled={busy}
+            aria-disabled={waiting || undefined}
+          >
+            {editing
+              ? busy
+                ? labels.saving
+                : labels.save
+              : waiting
+                ? labels.imagesStillUploading
+                : busy
+                  ? labels.posting
+                  : labels.post}
           </button>
         </div>
       </form>
