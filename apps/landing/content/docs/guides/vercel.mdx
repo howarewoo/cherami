@@ -1,9 +1,9 @@
 ---
 title: Deploy on Vercel
-description: Run the board as a Vercel Function with its files on Vercel's CDN and its data in Turso, at feedback.<your domain>.
+description: Run the board as a Vercel Function with its files on Vercel's CDN and its data in Turso or Postgres (Neon or Supabase), at feedback.<your domain>.
 ---
 
-The [Quick start](/docs/quick-start/) puts the board on a Cloudflare Worker with D1, and that's still the simplest way to run it. When your project lives on Vercel, the board can live there too: a Vercel Function answers its pages, API and `/mcp`, Vercel's CDN serves its UI and brand files, and its data is in a [Turso](https://turso.tech) database. The board looks and works the same on both.
+The [Quick start](/docs/quick-start/) puts the board on a Cloudflare Worker with D1, and that's still the simplest way to run it. When your project lives on Vercel, the board can live there too: a Vercel Function answers its pages, API and `/mcp`, Vercel's CDN serves its UI and brand files, and its data is in a [Turso](https://turso.tech) or Postgres database, such as Neon or Supabase. The board looks and works the same on both.
 
 This guide sets up a board for Lantern in `apps/feedback`, deploys it as its own Vercel project, and puts it on `feedback.lantern.example`. Use your own names wherever you see Lantern. The repository's [`examples/vercel-host`](https://github.com/howarewoo/cherami/tree/main/examples/vercel-host) is the same project, built with `vercel build` on every change.
 
@@ -13,7 +13,7 @@ You need:
 
 - Node 22.18 or later, and pnpm 10.
 - A Vercel account, and the Vercel CLI (`pnpm add -g vercel`) or a Git repository connected to Vercel.
-- A database. This guide uses Turso; see [Choose the database](#5-choose-the-database).
+- A database: Turso, or Postgres through Neon or Supabase. See [Choose the database](#5-choose-the-database).
 
 ## 1. Install Cher Ami
 
@@ -21,10 +21,10 @@ You need:
 mkdir -p apps/feedback && cd apps/feedback
 pnpm init
 pnpm pkg set type=module
-pnpm add github:howarewoo/cherami#v0.2.0 @libsql/client @vercel/functions
+pnpm add github:howarewoo/cherami#v0.2.0 @vercel/functions @libsql/client
 ```
 
-`@libsql/client` is Turso's driver, and `@vercel/functions` gives the board Vercel's `waitUntil` and the client's address. A Worker needs neither, so the package leaves them to you.
+`@vercel/functions` gives the board Vercel's `waitUntil` and the client's address, and `@libsql/client` is Turso's driver. For Postgres, add `pg` instead of `@libsql/client`. A Worker needs none of them, so the package leaves them to you.
 
 ## 2. Write the config
 
@@ -72,6 +72,24 @@ export default createFunction({
 
 `@libsql/client/web` reaches Turso over HTTP and has no native module, which a function can't always load. It doesn't open local files: a function's disk doesn't last, so the board's data always lives in the database.
 
+With Postgres, make one small `pg` pool for the function instance, outside the request handler, and pass it to `postgresDatabase`:
+
+```ts title="apps/feedback/api/board.ts"
+import { attachDatabasePool } from "@vercel/functions";
+import { postgresDatabase } from "cherami";
+import { createFunction } from "cherami/vercel";
+import { Pool } from "pg";
+import config from "../cherami.config.ts";
+
+const pool = new Pool({ connectionString: process.env.DATABASE_URL, max: 5 });
+pool.on("error", (error) => console.error("cherami: idle Postgres connection failed", error));
+attachDatabasePool(pool);
+
+export default createFunction({ config, database: postgresDatabase(pool) });
+```
+
+Each instance reuses its pool across the requests it serves. The `error` listener reports an idle connection that dropped, which the pool replaces; without it, Node would exit. `attachDatabasePool` keeps the instance alive until its idle connections have closed, so they don't linger when Vercel suspends it.
+
 So that Vercel can compile the `.ts` import, add a `tsconfig.json`:
 
 ```json title="apps/feedback/tsconfig.json"
@@ -100,24 +118,44 @@ So that Vercel can compile the `.ts` import, add a `tsconfig.json`:
     { "handle": "filesystem" },
     { "src": "/.*", "dest": "/api/board" },
     { "handle": "hit" },
-    { "src": "/.*", "headers": { "cache-control": "public, max-age=0, must-revalidate" }, "continue": true },
-    { "src": "/.*\\.(css)", "headers": { "content-type": "text/css; charset=utf-8" }, "continue": true },
-    { "src": "/.*\\.(m?js)", "headers": { "content-type": "text/javascript; charset=utf-8" }, "continue": true },
-    { "src": "/.*\\.(json|map)", "headers": { "content-type": "application/json" }, "continue": true },
-    { "src": "/.*\\.(webmanifest)", "headers": { "content-type": "application/manifest+json" }, "continue": true },
-    { "src": "/.*\\.(txt)", "headers": { "content-type": "text/plain; charset=utf-8" }, "continue": true },
-    { "src": "/.*\\.(xml)", "headers": { "content-type": "application/xml" }, "continue": true },
-    { "src": "/.*\\.(svg)", "headers": { "content-type": "image/svg+xml" }, "continue": true },
-    { "src": "/.*\\.(png)", "headers": { "content-type": "image/png" }, "continue": true },
-    { "src": "/.*\\.(jpe?g)", "headers": { "content-type": "image/jpeg" }, "continue": true },
-    { "src": "/.*\\.(gif)", "headers": { "content-type": "image/gif" }, "continue": true },
-    { "src": "/.*\\.(webp)", "headers": { "content-type": "image/webp" }, "continue": true },
-    { "src": "/.*\\.(avif)", "headers": { "content-type": "image/avif" }, "continue": true },
-    { "src": "/.*\\.(ico)", "headers": { "content-type": "image/vnd.microsoft.icon" }, "continue": true },
-    { "src": "/.*\\.(woff)", "headers": { "content-type": "font/woff" }, "continue": true },
-    { "src": "/.*\\.(woff2)", "headers": { "content-type": "font/woff2" }, "continue": true },
-    { "src": "/.*\\.(ttf)", "headers": { "content-type": "font/ttf" }, "continue": true },
-    { "src": "/.*\\.(otf)", "headers": { "content-type": "font/otf" }, "continue": true }
+    {
+      "src": "/(assets|brand)/.*",
+      "headers": { "cache-control": "public, max-age=0, must-revalidate" },
+      "continue": true
+    },
+    { "src": "/(assets|brand)/.*\\.(css)", "headers": { "content-type": "text/css; charset=utf-8" }, "continue": true },
+    {
+      "src": "/(assets|brand)/.*\\.(m?js)",
+      "headers": { "content-type": "text/javascript; charset=utf-8" },
+      "continue": true
+    },
+    { "src": "/(assets|brand)/.*\\.(json|map)", "headers": { "content-type": "application/json" }, "continue": true },
+    {
+      "src": "/(assets|brand)/.*\\.(webmanifest)",
+      "headers": { "content-type": "application/manifest+json" },
+      "continue": true
+    },
+    {
+      "src": "/(assets|brand)/.*\\.(txt)",
+      "headers": { "content-type": "text/plain; charset=utf-8" },
+      "continue": true
+    },
+    { "src": "/(assets|brand)/.*\\.(xml)", "headers": { "content-type": "application/xml" }, "continue": true },
+    { "src": "/(assets|brand)/.*\\.(svg)", "headers": { "content-type": "image/svg+xml" }, "continue": true },
+    { "src": "/(assets|brand)/.*\\.(png)", "headers": { "content-type": "image/png" }, "continue": true },
+    { "src": "/(assets|brand)/.*\\.(jpe?g)", "headers": { "content-type": "image/jpeg" }, "continue": true },
+    { "src": "/(assets|brand)/.*\\.(gif)", "headers": { "content-type": "image/gif" }, "continue": true },
+    { "src": "/(assets|brand)/.*\\.(webp)", "headers": { "content-type": "image/webp" }, "continue": true },
+    { "src": "/(assets|brand)/.*\\.(avif)", "headers": { "content-type": "image/avif" }, "continue": true },
+    {
+      "src": "/(assets|brand)/.*\\.(ico)",
+      "headers": { "content-type": "image/vnd.microsoft.icon" },
+      "continue": true
+    },
+    { "src": "/(assets|brand)/.*\\.(woff)", "headers": { "content-type": "font/woff" }, "continue": true },
+    { "src": "/(assets|brand)/.*\\.(woff2)", "headers": { "content-type": "font/woff2" }, "continue": true },
+    { "src": "/(assets|brand)/.*\\.(ttf)", "headers": { "content-type": "font/ttf" }, "continue": true },
+    { "src": "/(assets|brand)/.*\\.(otf)", "headers": { "content-type": "font/otf" }, "continue": true }
   ]
 }
 ```
@@ -126,7 +164,7 @@ The build command writes the board's files to `public`, which Vercel serves from
 
 - The board's pages, API and `/mcp` go to the function first, so `/` is always the board's branded page, never the plain `index.html` in `public`.
 - Files under `/assets/` (the prebuilt UI, with hashed names) and `/brand/` (your logo, theme and other brand files) come from the CDN. A path there with no file goes to the function, which answers with the board's page, as a Worker does.
-- The `hit` routes give those files the content types and cache header Workers static assets send: `public, max-age=0, must-revalidate`, so browsers keep a copy and check it with its ETag before each use.
+- The `hit` routes give those files the content types and cache header Workers static assets send: `public, max-age=0, must-revalidate`, so browsers keep a copy and check it with its ETag before each use. Vercel runs the `hit` routes after a function matches too, so they only match paths under `/assets/` and `/brand/`: the board's pages, API and `/mcp` keep their own `no-cache` and `no-store`.
 
 Add the scripts to `package.json`:
 
@@ -139,14 +177,15 @@ Add `public` and `.vercel` to `.gitignore`.
 
 ## 5. Choose the database
 
-| Database | `DATABASE_URL`                                      | Notes                                                                                                                                                                    |
-| -------- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Turso    | `libsql://<database>-<organization>.turso.io`       | Create the database with `turso db create lantern-feedback`, and a token with `turso db tokens create lantern-feedback`. Set the token as `DATABASE_AUTH_TOKEN`.         |
-| Postgres | Neon's pooled URL, or Supabase's pooler (port 6543) | Not yet: Postgres support arrives with [cherami#28](https://github.com/howarewoo/cherami/issues/28). Use a pooled URL, since every function instance opens a connection. |
+| Database | `DATABASE_URL`                                                                                           | Notes                                                                                                                                                                  |
+| -------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Turso    | `libsql://<database>-<organization>.turso.io`                                                            | Create the database with `turso db create lantern-feedback`, and a token with `turso db tokens create lantern-feedback`. Set the token as `DATABASE_AUTH_TOKEN`.       |
+| Neon     | `postgresql://<user>:<password>@<endpoint>-pooler.<region>.aws.neon.tech/<database>?sslmode=verify-full` | The pooled URL (its host ends in `-pooler`), from the project's Connect dialog or the Vercel Marketplace integration, with `sslmode=verify-full`.                      |
+| Supabase | `postgresql://postgres.<project>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres`            | The transaction pooler (port 6543), from the project's Connect dialog. Add `?sslmode=verify-full&sslrootcert=<path to Supabase's CA certificate>` to connect over TLS. |
+
+Every function instance opens its own connections, and Vercel runs as many instances as traffic needs, so connect to Postgres through the provider's pooler: Neon's pooled URL or Supabase's transaction pooler. The board never names a prepared statement or keeps session state between transactions, so it works through them, and so does `cherami migrate`. [Postgres connections](/docs/guides/node/#postgres-connections) in the Node guide covers TLS for both.
 
 Pick the database's region close to the function's, which is `iad1` (Washington, D.C.) unless you change it in the project's settings: every request makes a few database calls.
-
-> **To do:** Postgres on Vercel (Neon from the Vercel Marketplace, or Supabase) lands with [cherami#28](https://github.com/howarewoo/cherami/issues/28). This section gains its function and environment variables then.
 
 ## 6. Create the project and deploy
 
@@ -155,7 +194,7 @@ From `apps/feedback`, create the Vercel project and add the environment variable
 ```sh
 vercel link
 vercel env add DATABASE_URL production
-vercel env add DATABASE_AUTH_TOKEN production
+vercel env add DATABASE_AUTH_TOKEN production   # Turso only
 ```
 
 In a monorepo, set the project's **Root Directory** to `apps/feedback` in its settings. `vercel.json` sets the framework to none and the build and output settings, so leave those as they are. The Node.js version can be 22.x or later.
@@ -168,7 +207,7 @@ vercel deploy --prod
 
 or push to the branch Vercel deploys from. The build runs `cherami build`, then [`cherami migrate`](/docs/reference/cli/#cherami-migrate), which applies any new migrations to `DATABASE_URL`, and only then is the deployment published. The function never applies migrations itself, not even on its first request. A migration that's already applied is skipped, so every build can run it.
 
-Preview deployments build with the Preview environment's variables, and their build migrates that database too. Give Preview its own Turso database, or don't give it a `DATABASE_URL`, which fails preview builds rather than migrating your production board's database from a branch.
+Preview deployments build with the Preview environment's variables, and their build migrates that database too. Give Preview its own database (another Turso database, or a Neon branch), or don't give it a `DATABASE_URL`, which fails preview builds rather than migrating your production board's database from a branch.
 
 **Check:** the build log lists `cherami: applied 0001_initial.sql` to `0004_trending.sql` on the first deploy, and `cherami: no migrations to apply` after that.
 

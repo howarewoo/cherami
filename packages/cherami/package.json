@@ -2,7 +2,7 @@
   "name": "cherami",
   "version": "0.2.0",
   "private": true,
-  "description": "Cher Ami: a self-hosted feedback board on a Cloudflare Worker with D1, a Node server with libSQL, or Vercel with Turso.",
+  "description": "Cher Ami: a self-hosted feedback board on a Cloudflare Worker with D1, a Node server with libSQL or Postgres, or Vercel.",
   "license": "MIT",
   "type": "module",
   "exports": {

@@ -1,11 +1,14 @@
 // The Vercel host's smoke test (pnpm build:package first; needs Docker for the Turso stand-in):
 //   pnpm --filter cherami-vercel-host smoke
+//   DATABASE_URL=postgres://… pnpm --filter cherami-vercel-host smoke   (an empty Postgres database)
 // It stages the package, runs `vercel build` with no Vercel account (the build command builds the
 // board's files and migrates the database), checks the built function applies no migrations when
 // it starts, serves the build output locally (serve-output.ts) and then: compares the static files
 // with Workers static assets (Miniflare), loads the themed board, signs people in through a
 // handoff token, posts, votes, moderates, asks /mcp for the post, and checks pruning went through
-// waitUntil. Turso is stood in for by libSQL's own server (sqld) in Docker, over HTTP.
+// waitUntil, and that the API and /mcp keep their own cache headers. Turso is stood in for by
+// libSQL's own server (sqld) in Docker, over HTTP; with a Postgres DATABASE_URL, the board runs on
+// that database and the start-up check on a new database beside it.
 //
 // Against a real deployment of this example, built here after `pnpm stage` (so public/ and
 // .keys/handoff.json match what was deployed):
@@ -18,6 +21,7 @@ import { tmpdir } from "node:os";
 import { join, relative, sep } from "node:path";
 import { parseArgs } from "node:util";
 import { createClient } from "@libsql/client";
+import pg from "pg";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 
 // libSQL's server, sqld 0.24.33, pinned by digest.
@@ -28,6 +32,7 @@ const LOCAL = "http://localhost:8792";
 const { values } = parseArgs({ options: { url: { type: "string" } } });
 const remote = values.url?.replace(/\/+$/, "");
 const ORIGIN = remote ?? LOCAL;
+const postgres = /^postgres(ql)?:\/\//.test(process.env.DATABASE_URL ?? "") ? process.env.DATABASE_URL! : null;
 const here = new URL(".", import.meta.url).pathname;
 const containers: string[] = [];
 const servers: ChildProcess[] = [];
@@ -91,9 +96,37 @@ const board = (path: string, init: RequestInit = {}) => fetch(`${ORIGIN}${path}`
 try {
   let output: Awaited<ReturnType<typeof serveOutput>> | undefined;
   if (!remote) {
-    const database = sqld();
-    const empty = sqld();
-    await until(async () => (await fetch(`${database}/health`)).ok && (await fetch(`${empty}/health`)).ok, "sqld");
+    console.log(`smoke: on ${postgres ? "Postgres" : "a Turso stand-in"}`);
+    let database: string;
+    let empty: string;
+    let tablesIn: (url: string) => Promise<number>;
+    if (postgres) {
+      // The board on the given database, and the start-up check on a new one beside it.
+      database = postgres;
+      const admin = new pg.Client({ connectionString: postgres });
+      await admin.connect();
+      await admin.query("DROP DATABASE IF EXISTS cherami_smoke_empty");
+      await admin.query("CREATE DATABASE cherami_smoke_empty");
+      await admin.end();
+      const emptyUrl = new URL(postgres);
+      emptyUrl.pathname = "/cherami_smoke_empty";
+      empty = emptyUrl.href;
+      tablesIn = async (url) => {
+        const client = new pg.Client({ connectionString: url });
+        await client.connect();
+        const { rows } = await client.query(
+          "SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'",
+        );
+        await client.end();
+        return rows.length;
+      };
+    } else {
+      database = sqld();
+      empty = sqld();
+      await until(async () => (await fetch(`${database}/health`)).ok && (await fetch(`${empty}/health`)).ok, "sqld");
+      tablesIn = async (url) =>
+        (await createClient({ url }).execute("SELECT name FROM sqlite_master WHERE type = 'table'")).rows.length;
+    }
 
     run(process.execPath, ["stage.ts"]);
     // No Vercel account: a local project stub, an empty CLI config, and no token.
@@ -128,8 +161,7 @@ try {
     const page = await board("/", { headers: { accept: "text/html" } });
     check(page.status === 200, "the built function starts on an unmigrated database");
     await board("/api/session");
-    const tables = await createClient({ url: empty }).execute("SELECT name FROM sqlite_master WHERE type = 'table'");
-    check(tables.rows.length === 0, "and applies no migrations when it starts");
+    check((await tablesIn(empty)) === 0, "and applies no migrations when it starts");
     await output.stop();
 
     // Brand files of every type the routes name, in the build output and in public/ for Miniflare.
@@ -231,6 +263,10 @@ try {
       html.includes('<link rel="stylesheet" href="/brand/theme.css">'),
     "with the Lantern theme, never cached stale",
   );
+  // The function's own cache headers survive the routes: the static files' cache rule is only for
+  // the CDN's files, also where a missing one falls back to the function.
+  const fallback = await board("/assets/missing.js");
+  check(fallback.headers.get("cache-control") === "no-cache", "a missing UI file's fallback page isn't cached either");
 
   // Sign-in through a handoff token from the stand-in Lantern (its key from stage.ts).
   const { mintHandoffToken } = await import("cherami/host");
@@ -257,6 +293,11 @@ try {
     return cookie;
   }
   const maya = await signIn("lantern-maya", "Maya R.");
+  const session = await api(maya, "GET", "/api/session");
+  check(
+    session.ok && session.headers.get("cache-control") === "no-store",
+    "the API keeps its no-store on a signed-in response",
+  );
   const jonas = await signIn("lantern-jonas", "Jonas P.");
   const admin = await signIn("lantern-admin", "Ada Admin");
 
@@ -292,7 +333,10 @@ try {
     capabilities: {},
     clientInfo: { name: "smoke", version: "1" },
   });
-  check(init.ok && (await init.text()).includes("Lantern"), "/mcp answers initialize");
+  check(
+    init.ok && init.headers.get("cache-control") === "no-store" && (await init.text()).includes("Lantern"),
+    "/mcp answers initialize, with no-store",
+  );
   const listed = await mcp(2, "tools/call", { name: "list_posts", arguments: { sort: "new" } });
   const text = await listed.text();
   check(listed.ok && text.includes(title) && text.includes(`${ORIGIN}/posts/${post.id}`), "/mcp lists the post");
@@ -301,7 +345,9 @@ try {
     const handed = output.log().match(/^serve-output: waitUntil$/gm)?.length ?? 0;
     check(handed >= 5, `each write handed its pruning to Vercel's waitUntil (${handed} times)`);
   }
-  console.log(`smoke: the Vercel host works${remote ? ` at ${remote}` : ""}`);
+  console.log(
+    `smoke: the Vercel host works${remote ? ` at ${remote}` : postgres ? " on Postgres" : " on a Turso stand-in"}`,
+  );
 } finally {
   await miniflare?.dispose();
   for (const server of servers) server.kill("SIGTERM");

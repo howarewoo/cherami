@@ -1,7 +1,7 @@
 {
   "name": "cherami-vercel-host",
   "private": true,
-  "description": "Example host running the board as a Vercel Function with Turso (libSQL), against the built package in dist/ (pnpm build:package, then pnpm stage). Used by the CI smoke test.",
+  "description": "Example host running the board as a Vercel Function with Turso (libSQL) or Postgres, against the built package in dist/ (pnpm build:package, then pnpm stage). Used by the CI smoke test.",
   "type": "module",
   "scripts": {
     "stage": "node stage.ts",
@@ -11,10 +11,12 @@
   "dependencies": {
     "@libsql/client": "^0.18.0",
     "@vercel/functions": "^3.12.2",
-    "cherami": "link:.cherami"
+    "cherami": "link:.cherami",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
+    "@types/pg": "^8.23.1",
     "miniflare": "5.20261201.0-beta",
     "typescript": "^5.9.3",
     "vercel": "68.7.0"

@@ -2,8 +2,9 @@
 // Vercel routes it, for the smoke test, with no Vercel account:
 //   node serve-output.ts [port]        (8792 by default; DATABASE_URL as for the function)
 // It follows the routes in .vercel/output/config.json (the subset this example's vercel.json
-// produces, and refuses anything else), serves static files with only the headers those routes
-// set, and runs the built function's `fetch` with Vercel's forwarded headers and a `waitUntil`.
+// produces, and refuses anything else), with the `hit` phase after a static file or a function
+// (see respond), serves static files with only the headers those routes set, and runs the built
+// function's `fetch` with Vercel's forwarded headers and a `waitUntil`.
 import { readFileSync, statSync } from "node:fs";
 import { createServer } from "node:http";
 import { join } from "node:path";
@@ -90,28 +91,38 @@ function fn(dest: string) {
   return functions.get(dest)!;
 }
 
+/**
+ * Routes a request as Vercel's router does (vercel dev's, which documents production): the routes
+ * before `filesystem`, then the filesystem, then the `filesystem` phase's routes. Whatever matches
+ * a static file or a function, by the request's path or a route's destination, enters the `hit`
+ * phase, matched against that path or destination: so a `hit` route can land on a function's
+ * response too. Route headers then replace the response's own, the strictest reading, so a `hit`
+ * rule too broad for the function's no-store or no-cache fails the smoke test.
+ */
 async function respond(request: Request, clientIp: string): Promise<Response> {
   const { pathname } = new URL(request.url);
   const headers = new Headers();
   let target = run("", pathname, headers);
-  if (!target) {
-    const file = staticFile(pathname);
-    if (file) {
-      run("hit", pathname, headers);
-      const body = readFileSync(file);
-      headers.set("content-length", String(body.byteLength));
-      return new Response(request.method === "HEAD" ? null : body, { headers });
-    }
-    target = run("filesystem", pathname, headers);
-  }
+  const file = target ? null : staticFile(pathname);
+  if (!target && !file) target = run("filesystem", pathname, headers);
   if (target?.status) return new Response(null, { status: target.status, headers });
   const handler = target?.dest ? fn(target.dest) : null;
-  if (!handler) return new Response("Not found", { status: 404 });
-  // The function sees the request as sent, with the headers Vercel adds.
-  const forwarded = new Headers(request.headers);
-  forwarded.set("x-real-ip", clientIp);
-  forwarded.set("x-forwarded-for", clientIp);
-  const response = await (await handler).fetch(new Request(request, { headers: forwarded }));
+  if (!file && !handler) return new Response("Not found", { status: 404 });
+  run("hit", target?.dest ?? pathname, headers);
+
+  let response: Response;
+  if (file) {
+    const body = readFileSync(file);
+    response = new Response(request.method === "HEAD" ? null : body, {
+      headers: { "content-length": String(body.byteLength) },
+    });
+  } else {
+    // The function sees the request as sent, with the headers Vercel adds.
+    const forwarded = new Headers(request.headers);
+    forwarded.set("x-real-ip", clientIp);
+    forwarded.set("x-forwarded-for", clientIp);
+    response = await (await handler!).fetch(new Request(request, { headers: forwarded }));
+  }
   for (const [key, value] of headers) response.headers.set(key, value);
   return response;
 }

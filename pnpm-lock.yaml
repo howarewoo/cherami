@@ -167,10 +167,16 @@ importers:
       cherami:
         specifier: link:.cherami
         version: link:.cherami
+      pg:
+        specifier: ^8.23.1
+        version: 8.23.1
     devDependencies:
       '@types/node':
         specifier: ^26.6.11
         version: 26.6.11
+      '@types/pg':
+        specifier: ^8.23.1
+        version: 8.23.1
       miniflare:
         specifier: 5.20261201.0-beta
         version: 5.20261201.0-beta(@types/node@26.6.11)

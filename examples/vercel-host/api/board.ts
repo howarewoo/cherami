@@ -1,20 +1,34 @@
 // The board as a Vercel Function (Node.js runtime). vercel.json sends every request here except
 // the files `cherami build` wrote under /assets/ and /brand/, which Vercel's CDN serves.
-//   DATABASE_URL         libsql://<your-db>.turso.io: Turso
+//   DATABASE_URL         libsql://<your-db>.turso.io (Turso), or a Postgres URL: Neon's pooled
+//                        URL or Supabase's transaction pooler (port 6543)
 //   DATABASE_AUTH_TOKEN  Turso's token
 //   BOARD_ORIGIN         the board's public URL, https://feedback.<your-domain> (cherami.config.ts)
 // Migrations run in the build command (`cherami migrate`), never here.
 import { createClient } from "@libsql/client/web";
-import { libsqlDatabase } from "cherami";
+import { attachDatabasePool } from "@vercel/functions";
+import { libsqlDatabase, postgresDatabase } from "cherami";
 import { createFunction } from "cherami/vercel";
+import { Pool } from "pg";
 import config from "../cherami.config.ts";
 
 const url = process.env.DATABASE_URL;
-if (!url) throw new Error("cherami: set DATABASE_URL to your Turso database's libsql:// URL");
+if (!url) throw new Error("cherami: set DATABASE_URL to your Turso or Postgres database's URL");
 const authToken = process.env.DATABASE_AUTH_TOKEN;
 
-// @libsql/client/web: Turso over HTTP, with no native module and no local file databases.
-export default createFunction({
-  config,
-  database: libsqlDatabase(createClient(authToken ? { url, authToken } : { url })),
-});
+function database() {
+  if (/^postgres(ql)?:\/\//.test(url!)) {
+    // One small pool per function instance, made once and reused by its requests, through the
+    // provider's pooler. attachDatabasePool keeps the instance alive until idle connections close.
+    const pool = new Pool({ connectionString: url, max: 5 });
+    // A dropped idle connection (a pooler recycling it, a failover) is reported here; the pool
+    // replaces it. Without a listener, Node would exit.
+    pool.on("error", (error) => console.error("cherami: idle Postgres connection failed", error));
+    attachDatabasePool(pool);
+    return postgresDatabase(pool);
+  }
+  // @libsql/client/web: Turso over HTTP, with no native module and no local file databases.
+  return libsqlDatabase(createClient(authToken ? { url: url!, authToken } : { url: url! }));
+}
+
+export default createFunction({ config, database: database() });

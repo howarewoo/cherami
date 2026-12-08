@@ -100,8 +100,21 @@ jobs:
           DATABASE_URL: ${{ matrix.database == 'postgres' && 'postgres://postgres:postgres@localhost:5432/postgres' || '' }}
 
   vercel-host:
-    name: Vercel host smoke test
+    name: Vercel host smoke test (${{ matrix.database }})
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        database: [turso, postgres]
+    services:
+      postgres:
+        # Only the Postgres run starts it: an empty image skips the service.
+        image: ${{ matrix.database == 'postgres' && 'postgres:17' || '' }}
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
@@ -115,8 +128,10 @@ jobs:
       - run: pnpm build:package
       # examples/vercel-host on the built package: stage it, check its types, then `vercel build`
       # (no account: a local project stub and no token), the built function served locally over a
-      # Turso stand-in (libSQL's sqld in Docker), compared with Workers static assets, signed in
-      # through a test handoff, posting, voting, moderating and answering /mcp.
+      # Turso stand-in (libSQL's sqld in Docker) or Postgres, compared with Workers static assets,
+      # signed in through a test handoff, posting, voting, moderating and answering /mcp.
       - run: pnpm --filter cherami-vercel-host stage
       - run: pnpm --filter cherami-vercel-host typecheck:dist
       - run: pnpm --filter cherami-vercel-host smoke
+        env:
+          DATABASE_URL: ${{ matrix.database == 'postgres' && 'postgres://postgres:postgres@localhost:5432/postgres' || '' }}

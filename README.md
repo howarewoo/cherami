@@ -41,7 +41,7 @@ Run `cherami build`, then `cherami migrate` (it reads `DATABASE_URL`, and `DATAB
 
 ### On Vercel
 
-The board also runs as a Vercel Function, with its files on Vercel's CDN and its data in Turso. Install `@libsql/client` and `@vercel/functions` beside the release, and export the function from `api/board.ts`:
+The board also runs as a Vercel Function, with its files on Vercel's CDN and its data in Turso or Postgres. Install `@vercel/functions` and `@libsql/client` (or `pg`) beside the release, and export the function from `api/board.ts`:
 
 ```ts
 import { createClient } from "@libsql/client/web";
@@ -52,7 +52,7 @@ import config from "../cherami.config.ts";
 export default createFunction({ config, database: libsqlDatabase(createClient({ url: process.env.DATABASE_URL! })) });
 ```
 
-A `vercel.json` routes the board's pages to the function and serves `cherami build`'s output with Workers' content types and cache headers, and its build command runs `cherami build --out public && cherami migrate`; the function never applies migrations. The docs' [Deploy on Vercel](apps/landing/content/docs/guides/vercel.mdx) has the whole setup and the custom domain. `examples/vercel-host` is a working one.
+A `vercel.json` routes the board's pages to the function and serves `cherami build`'s output with Workers' content types and cache headers, and its build command runs `cherami build --out public && cherami migrate`; the function never applies migrations. With Postgres, pass `postgresDatabase(pool)` from one small `pg` pool per instance, through Neon's pooled URL or Supabase's transaction pooler. The docs' [Deploy on Vercel](apps/landing/content/docs/guides/vercel.mdx) has the whole setup and the custom domain. `examples/vercel-host` is a working one.
 
 ## Develop
 
@@ -121,7 +121,7 @@ apps/app/          the board as a runnable app with the example config: dev serv
 apps/landing/      the project's landing page and docs (Astro, Fumadocs); see apps/landing/README.md
 examples/demo-host/  example host: config, theme.css, custom.css, logo, favicon, dev-host.mjs, tokens/
 examples/node-host/  example host on a Node server with libSQL, run on the built package; smoke.ts is CI's test
-examples/vercel-host/  example host on Vercel with Turso, built with `vercel build`; smoke.ts is CI's test
+examples/vercel-host/  example host on Vercel with Turso or Postgres, built with `vercel build`; smoke.ts is CI's test
 scripts/release.ts   pnpm release
 docs/theming.md      theme contract, brand config and data attributes
 ```

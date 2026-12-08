@@ -19,126 +19,126 @@
       "handle": "hit"
     },
     {
-      "src": "/.*",
+      "src": "/(assets|brand)/.*",
       "headers": {
         "cache-control": "public, max-age=0, must-revalidate"
       },
       "continue": true
     },
     {
-      "src": "/.*\\.(css)",
+      "src": "/(assets|brand)/.*\\.(css)",
       "headers": {
         "content-type": "text/css; charset=utf-8"
       },
       "continue": true
     },
     {
-      "src": "/.*\\.(m?js)",
+      "src": "/(assets|brand)/.*\\.(m?js)",
       "headers": {
         "content-type": "text/javascript; charset=utf-8"
       },
       "continue": true
     },
     {
-      "src": "/.*\\.(json|map)",
+      "src": "/(assets|brand)/.*\\.(json|map)",
       "headers": {
         "content-type": "application/json"
       },
       "continue": true
     },
     {
-      "src": "/.*\\.(webmanifest)",
+      "src": "/(assets|brand)/.*\\.(webmanifest)",
       "headers": {
         "content-type": "application/manifest+json"
       },
       "continue": true
     },
     {
-      "src": "/.*\\.(txt)",
+      "src": "/(assets|brand)/.*\\.(txt)",
       "headers": {
         "content-type": "text/plain; charset=utf-8"
       },
       "continue": true
     },
     {
-      "src": "/.*\\.(xml)",
+      "src": "/(assets|brand)/.*\\.(xml)",
       "headers": {
         "content-type": "application/xml"
       },
       "continue": true
     },
     {
-      "src": "/.*\\.(svg)",
+      "src": "/(assets|brand)/.*\\.(svg)",
       "headers": {
         "content-type": "image/svg+xml"
       },
       "continue": true
     },
     {
-      "src": "/.*\\.(png)",
+      "src": "/(assets|brand)/.*\\.(png)",
       "headers": {
         "content-type": "image/png"
       },
       "continue": true
     },
     {
-      "src": "/.*\\.(jpe?g)",
+      "src": "/(assets|brand)/.*\\.(jpe?g)",
       "headers": {
         "content-type": "image/jpeg"
       },
       "continue": true
     },
     {
-      "src": "/.*\\.(gif)",
+      "src": "/(assets|brand)/.*\\.(gif)",
       "headers": {
         "content-type": "image/gif"
       },
       "continue": true
     },
     {
-      "src": "/.*\\.(webp)",
+      "src": "/(assets|brand)/.*\\.(webp)",
       "headers": {
         "content-type": "image/webp"
       },
       "continue": true
     },
     {
-      "src": "/.*\\.(avif)",
+      "src": "/(assets|brand)/.*\\.(avif)",
       "headers": {
         "content-type": "image/avif"
       },
       "continue": true
     },
     {
-      "src": "/.*\\.(ico)",
+      "src": "/(assets|brand)/.*\\.(ico)",
       "headers": {
         "content-type": "image/vnd.microsoft.icon"
       },
       "continue": true
     },
     {
-      "src": "/.*\\.(woff)",
+      "src": "/(assets|brand)/.*\\.(woff)",
       "headers": {
         "content-type": "font/woff"
       },
       "continue": true
     },
     {
-      "src": "/.*\\.(woff2)",
+      "src": "/(assets|brand)/.*\\.(woff2)",
       "headers": {
         "content-type": "font/woff2"
       },
       "continue": true
     },
     {
-      "src": "/.*\\.(ttf)",
+      "src": "/(assets|brand)/.*\\.(ttf)",
       "headers": {
         "content-type": "font/ttf"
       },
       "continue": true
     },
     {
-      "src": "/.*\\.(otf)",
+      "src": "/(assets|brand)/.*\\.(otf)",
       "headers": {
         "content-type": "font/otf"
       },

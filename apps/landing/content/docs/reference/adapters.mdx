@@ -64,12 +64,12 @@ With each request the platform can pass `waitUntil`, which keeps the clean-up af
 
 `createFunction(options)` from `cherami/vercel` returns the board as a Vercel Function on the Node.js runtime, `{ fetch(request) }`: export it as the default from a file in `api/`. Each request is answered as the config's `origin`, the client's address comes from Vercel's forwarded header (`ipAddress` from `@vercel/functions`), and the clean-up after a write goes to Vercel's `waitUntil`. It never applies migrations. See [Deploy on Vercel](/docs/guides/vercel/).
 
-| Option     | Default                        | Meaning                                                                                                                                                          |
-| ---------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config`   | required                       | The board's config. Its `origin` is the board's custom domain; requests on any deployment URL are answered as it.                                                |
-| `database` | required                       | A `Database`, such as `libsqlDatabase(createClient({ url, authToken }))` with `createClient` from `@libsql/client/web`.                                          |
-| `auth`     | the signed-token handoff       | An `AuthAdapter`, or `null` for a read-only board.                                                                                                               |
-| `client`   | the installed package's own UI | The prebuilt UI's folder, for the page the board brands. Vercel's CDN serves the files `cherami build` wrote; the function only needs the prebuilt `index.html`. |
+| Option     | Default                        | Meaning                                                                                                                                                                              |
+| ---------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `config`   | required                       | The board's config. Its `origin` is the board's custom domain; requests on any deployment URL are answered as it.                                                                    |
+| `database` | required                       | A `Database`, such as `libsqlDatabase(createClient({ url, authToken }))` with `createClient` from `@libsql/client/web`, or `postgresDatabase(pool)` with one `pg` pool per instance. |
+| `auth`     | the signed-token handoff       | An `AuthAdapter`, or `null` for a read-only board.                                                                                                                                   |
+| `client`   | the installed package's own UI | The prebuilt UI's folder, for the page the board brands. Vercel's CDN serves the files `cherami build` wrote; the function only needs the prebuilt `index.html`.                     |
 
 ## Database
 
