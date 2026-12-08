@@ -44,7 +44,7 @@ export async function openDatabase(url: string, authToken?: string): Promise<Mig
     } catch (error) {
       throw new Error("cherami migrate: a Postgres database needs pg; install it beside cherami", { cause: error });
     }
-    const client = new Client({ connectionString: url });
+    const client = new Client(postgresConfig(url));
     await client.connect();
     return postgresTarget(client);
   }
@@ -63,6 +63,17 @@ export async function openDatabase(url: string, authToken?: string): Promise<Mig
   throw new Error(
     `cherami migrate: can't migrate a ${scheme} database; use a libSQL URL (file:, libsql://, https://) or a Postgres URL (postgres://)`,
   );
+}
+
+/**
+ * `pg`'s settings for a Postgres URL. DATABASE_CA_CERT, when set, holds the PEM certificate of the
+ * CA the server's certificate must chain to (Supabase's, say), for hosts where a file path in the
+ * URL's `sslrootcert` doesn't reach the running code, such as a Vercel Function. pg then checks
+ * the certificate and the server's name, as `sslmode=verify-full` does. TLS settings in the URL
+ * (`sslmode`, `sslrootcert`) take precedence in pg, so leave them out when you use it.
+ */
+export function postgresConfig(url: string, ca = process.env.DATABASE_CA_CERT) {
+  return ca ? { connectionString: url, ssl: { ca } } : { connectionString: url };
 }
 
 type LibsqlClient = import("@libsql/client").Client;

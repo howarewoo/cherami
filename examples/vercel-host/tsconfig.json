@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.base.json",
+  // Checked against the built package's types, as a host's project is (pnpm build:package and
+  // pnpm stage first). Vercel compiles api/ with it too: the .ts imports become .js.
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["node"],
+    "allowImportingTsExtensions": true,
+    "rewriteRelativeImportExtensions": true
+  },
+  "include": ["*.ts", "api/*.ts"]
+}

@@ -1,9 +1,9 @@
 ---
 title: Adapter interfaces
-description: The database and auth adapter interfaces, the platform entries that take them, the built-in D1, libSQL, Postgres and signed-token adapters, and the errors they throw.
+description: The database and auth adapter interfaces, the platform entries that take them (Workers, Node and Vercel), the built-in D1, libSQL, Postgres and signed-token adapters, and the errors they throw.
 ---
 
-The board keeps its storage and its sign-in behind two interfaces, so a project can replace either. It ships three database adapters, D1 for a Worker and libSQL or Postgres for a Node server, and one for sign-in, the signed-token handoff. Everything here is exported from `cherami`; the contract suite is in `cherami/testing`, and the Node server in `cherami/node`.
+The board keeps its storage and its sign-in behind two interfaces, so a project can replace either. It ships three database adapters, D1 for a Worker and libSQL or Postgres for a Node server or Vercel, and one for sign-in, the signed-token handoff. Everything here is exported from `cherami`; the contract suite is in `cherami/testing`, the Node server in `cherami/node`, and the Vercel Function in `cherami/vercel`.
 
 ## createWorker adapters
 
@@ -27,7 +27,7 @@ Each is a factory, called with the Worker's bindings and the resolved config. Le
 
 ## createHandler inputs
 
-`createHandler(config, inputs)` is the board on any platform: it returns a function that takes a standard `Request` and returns a `Response`. `createWorker` and `serve` from `cherami/node` are built on it; use it directly to put the board on another server or runtime.
+`createHandler(config, inputs)` is the board on any platform: it returns a function that takes a standard `Request` and returns a `Response`. `createWorker`, `serve` from `cherami/node` and `createFunction` from `cherami/vercel` are built on it; use it directly to put the board on another server or runtime.
 
 ```ts
 interface BoardInputs {
@@ -59,6 +59,17 @@ With each request the platform can pass `waitUntil`, which keeps the clean-up af
 | `port`           | `3000`                   | The port to listen on.                                                                                                                                                                                                                 |
 | `hostname`       | every address            | The address to listen on.                                                                                                                                                                                                              |
 | `clientIpHeader` | none                     | A header your proxy sets to the client's address, such as `fly-client-ip`, `x-real-ip` or `x-forwarded-for` (its last address). Set it only when every request comes through that proxy. Without it, the connection's address is used. |
+
+## createFunction options
+
+`createFunction(options)` from `cherami/vercel` returns the board as a Vercel Function on the Node.js runtime, `{ fetch(request) }`: export it as the default from a file in `api/`. Each request is answered as the config's `origin`, the client's address comes from Vercel's forwarded header (`ipAddress` from `@vercel/functions`), and the clean-up after a write goes to Vercel's `waitUntil`. It never applies migrations. See [Deploy on Vercel](/docs/guides/vercel/).
+
+| Option     | Default                        | Meaning                                                                                                                                                                              |
+| ---------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `config`   | required                       | The board's config. Its `origin` is the board's custom domain; requests on any deployment URL are answered as it.                                                                    |
+| `database` | required                       | A `Database`, such as `libsqlDatabase(createClient({ url, authToken }))` with `createClient` from `@libsql/client/web`, or `postgresDatabase(pool)` with one `pg` pool per instance. |
+| `auth`     | the signed-token handoff       | An `AuthAdapter`, or `null` for a read-only board.                                                                                                                                   |
+| `client`   | the installed package's own UI | The prebuilt UI's folder, for the page the board brands. Vercel's CDN serves the files `cherami build` wrote; the function only needs the prebuilt `index.html`.                     |
 
 ## Database
 

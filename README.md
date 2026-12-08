@@ -1,6 +1,6 @@
 # Cher Ami
 
-A self-hosted feedback board. Each project deploys its own board, usually at `feedback.<domain>`, as one Cloudflare Worker with one D1 database, or on a Node server (Docker, Fly, Railway, Render or any VPS) with a libSQL database (a SQLite file or Turso) or Postgres (Neon, Supabase or any Postgres). Anyone can read the board. People already signed in to the host app arrive signed in, with no second login, and can post suggestions and vote; the board has no accounts of its own. Admins named in the config moderate it from the board itself.
+A self-hosted feedback board. Each project deploys its own board, usually at `feedback.<domain>`, as one Cloudflare Worker with one D1 database, on a Node server (Docker, Fly, Railway, Render or any VPS) with a libSQL database (a SQLite file or Turso) or Postgres (Neon, Supabase or any Postgres), or on Vercel with Turso or Postgres. Anyone can read the board. People already signed in to the host app arrive signed in, with no second login, and can post suggestions and vote; the board has no accounts of its own. Admins named in the config moderate it from the board itself.
 
 It has the public board (Top, Trending or New, filtered by status, which doubles as the roadmap), the post page, posting and voting through a sign-in handoff from the host app, and a theme contract that lets a host restyle everything from its own design system. The docs for host projects are in `apps/landing/content/docs/`, served at `/docs/` on the project site.
 
@@ -39,6 +39,21 @@ await serve({ config, database: libsqlDatabase(createClient({ url: process.env.D
 
 Run `cherami build`, then `cherami migrate` (it reads `DATABASE_URL`, and `DATABASE_AUTH_TOKEN` for Turso) from your deploy script before each new version starts; the server never applies migrations itself. The docs' [Deploy on a Node server](apps/landing/content/docs/guides/node.mdx) has the whole setup, a Dockerfile and running behind a proxy. `examples/node-host` is a working one.
 
+### On Vercel
+
+The board also runs as a Vercel Function, with its files on Vercel's CDN and its data in Turso or Postgres. Install `@vercel/functions` and `@libsql/client` (or `pg`) beside the release, and export the function from `api/board.ts`:
+
+```ts
+import { createClient } from "@libsql/client/web";
+import { libsqlDatabase } from "cherami";
+import { createFunction } from "cherami/vercel";
+import config from "../cherami.config.ts";
+
+export default createFunction({ config, database: libsqlDatabase(createClient({ url: process.env.DATABASE_URL! })) });
+```
+
+A `vercel.json` routes the board's pages to the function and serves `cherami build`'s output with Workers' content types and cache headers, and its build command runs `cherami build --out public && cherami migrate`; the function never applies migrations. With Postgres, pass `postgresDatabase(pool)` from one small `pg` pool per instance, through Neon's pooled URL or Supabase's transaction pooler. The docs' [Deploy on Vercel](apps/landing/content/docs/guides/vercel.mdx) has the whole setup and the custom domain. `examples/vercel-host` is a working one.
+
 ## Develop
 
 Requirements: Node 22.18 or later and pnpm 10.
@@ -75,7 +90,7 @@ pnpm test          # Vitest: Worker and D1 (in workerd), web app, theme contract
 pnpm check         # all of the above
 ```
 
-CI (`.github/workflows/ci.yml`) runs on GitHub-hosted runners for every pull request and every push to main, and can be started by hand. It runs `pnpm check` (with the Postgres tests, on a Postgres service container), the landing page build, `pnpm build:package` and the `dist/` manifest check, the same as `pnpm release`. The manifest check also refuses a build whose Workers entry (`dist/lib/index.js` and what it imports) pulls in Node-only code. A second job builds the package and runs `examples/node-host`'s smoke test on it: the board on a libSQL file, and again on Postgres, signed in through a stand-in host, posting, voting, moderating and answering `/mcp`. Run it locally with `pnpm build:package && pnpm --filter cherami-node-host smoke`, with `DATABASE_URL` set to an empty Postgres database for the Postgres run. A pull request's CI run is the merge gate.
+CI (`.github/workflows/ci.yml`) runs on GitHub-hosted runners for every pull request and every push to main, and can be started by hand. It runs `pnpm check` (with the Postgres tests, on a Postgres service container), the landing page build, `pnpm build:package` and the `dist/` manifest check, the same as `pnpm release`. The manifest check also refuses a build whose Workers entry (`dist/lib/index.js` and what it imports) pulls in Node-only code. A second job builds the package and runs `examples/node-host`'s smoke test on it: the board on a libSQL file, and again on Postgres, signed in through a stand-in host, posting, voting, moderating and answering `/mcp`. Run it locally with `pnpm build:package && pnpm --filter cherami-node-host smoke`, with `DATABASE_URL` set to an empty Postgres database for the Postgres run. A third job runs `vercel build` on `examples/vercel-host` with no Vercel account or token, then serves the build output locally (`serve-output.ts`), once over libSQL's server in Docker standing in for Turso and once on Postgres: it compares the static files with Workers static assets and signs in, posts, votes, moderates and reads `/mcp`. Run it with `pnpm build:package && pnpm --filter cherami-vercel-host smoke` (it needs Docker), with `DATABASE_URL` set to an empty Postgres database for the Postgres run. A pull request's CI run is the merge gate.
 
 ## Layout
 
@@ -97,6 +112,7 @@ packages/cherami/  the library that releases ship; it has no dev server of its o
   src/config/      brand config types, defaults and resolution
   src/host/        cherami/host: the host's token, return URL check and JWKS helpers
   src/node/        cherami/node: serve (the board on a Node HTTP server) and nodeAssets (its static files)
+  src/vercel/      cherami/vercel: createFunction (the board as a Vercel Function)
   src/cli/         the cherami command: init (a new board's files), upgrade (a newer release), build (UI
                    plus brand files), theme (design tokens) and migrate (a Node host's migrations)
   src/index.ts     the package entry: createWorker, createHandler, the adapters and their defaults
@@ -105,6 +121,7 @@ apps/app/          the board as a runnable app with the example config: dev serv
 apps/landing/      the project's landing page and docs (Astro, Fumadocs); see apps/landing/README.md
 examples/demo-host/  example host: config, theme.css, custom.css, logo, favicon, dev-host.mjs, tokens/
 examples/node-host/  example host on a Node server with libSQL, run on the built package; smoke.ts is CI's test
+examples/vercel-host/  example host on Vercel with Turso or Postgres, built with `vercel build`; smoke.ts is CI's test
 scripts/release.ts   pnpm release
 docs/theming.md      theme contract, brand config and data attributes
 ```
@@ -209,7 +226,7 @@ export default createWorker(config, {
 });
 ```
 
-On a Node server, `serve` from `cherami/node` takes them as `database` and `auth`; any other platform can pass them to `createHandler(config, { database, auth, assets })`, which takes a standard `Request` and returns a `Response`.
+On a Node server, `serve` from `cherami/node` takes them as `database` and `auth`, and on Vercel, so does `createFunction` from `cherami/vercel`; any other platform can pass them to `createHandler(config, { database, auth, assets })`, which takes a standard `Request` and returns a `Response`.
 
 The package exports both interfaces (`Database`, `AuthAdapter`), the built-in adapters (`d1Database`, `libsqlDatabase`, `postgresDatabase`, `jwtAuth`) and the errors they throw. A host tests its own database adapter with the shared contract suite in Vitest:
 

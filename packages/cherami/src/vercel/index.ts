@@ -1,0 +1,53 @@
+// `cherami/vercel`: the board as a Vercel Function on the Node.js runtime. Vercel's CDN serves the
+// files `cherami build` wrote (see the "Deploy on Vercel" guide for the vercel.json); the function
+// answers everything else. It never applies migrations: the host's build command runs
+// `cherami migrate`.
+import { ipAddress, waitUntil } from "@vercel/functions";
+import { fileURLToPath } from "node:url";
+import { nodeAssets } from "../node/assets";
+import type { CheramiConfig } from "../config/types";
+import type { AuthAdapter } from "../worker/auth";
+import type { Database } from "../worker/database";
+import { createHandler } from "../worker/handler";
+
+export interface FunctionOptions {
+  /** The host's cherami.config.ts. Its `origin` is the board's public URL, its custom domain. */
+  config: CheramiConfig;
+  /** The board's database, say `libsqlDatabase(createClient({ url: process.env.DATABASE_URL }))`. */
+  database: Database;
+  /** Sign-in. Left out: the built-in signed-token sign-in from `host` in the config. Null: read-only. */
+  auth?: AuthAdapter | null;
+  /**
+   * The prebuilt UI's folder, for the page the board brands. Default: the installed package's own
+   * (`cherami build` copies the same index.html), so the function needs no build output.
+   */
+  client?: string;
+}
+
+/** A Vercel Function: `export default createFunction({ … })` from a file in `api/`. */
+export interface BoardFunction {
+  fetch(request: Request): Promise<Response>;
+}
+
+/**
+ * The board as a Vercel Function. Requests are answered as the configured `origin`, so cookies,
+ * sign-in and links are right on every deployment URL. The client's address comes from Vercel's
+ * forwarded header, for the per-address rate limits. Pruning after writes runs through Vercel's
+ * `waitUntil`; a failure is logged and never fails a request.
+ */
+export function createFunction(options: FunctionOptions): BoardFunction {
+  const { config } = options;
+  const handler = createHandler(config, {
+    database: options.database,
+    ...(options.auth !== undefined ? { auth: options.auth } : {}),
+    assets: nodeAssets(options.client ?? fileURLToPath(new URL("../client", import.meta.url))),
+  });
+  const origin = config.origin?.replace(/\/+$/, "");
+  return {
+    fetch(request) {
+      const url = new URL(request.url);
+      const publicUrl = origin ? `${origin}${url.pathname}${url.search}` : url.href;
+      return handler(new Request(publicUrl, request), { waitUntil, clientIp: ipAddress(request) ?? null });
+    },
+  };
+}

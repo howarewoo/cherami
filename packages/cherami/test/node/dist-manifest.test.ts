@@ -53,7 +53,7 @@ describe("build:package outputs", () => {
       rmSync(join(dist, "lib/node.js"));
       write(
         "lib/chunk.js",
-        'import { readFile } from "node:fs/promises";\nconst client = import("@libsql/client");\nimport pg from "pg";',
+        'import { readFile } from "node:fs/promises";\nconst client = import("@libsql/client");\nimport pg from "pg";\nimport { waitUntil } from "@vercel/functions";',
       );
     });
     expect(distProblems(dist)).toEqual([
@@ -61,6 +61,7 @@ describe("build:package outputs", () => {
       "lib/chunk.js, which Workers hosts bundle, imports node:fs/promises",
       "lib/chunk.js, which Workers hosts bundle, imports @libsql/client",
       "lib/chunk.js, which Workers hosts bundle, imports pg",
+      "lib/chunk.js, which Workers hosts bundle, imports @vercel/functions",
     ]);
   });
 

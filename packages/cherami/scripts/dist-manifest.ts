@@ -7,7 +7,7 @@ import { dirname, join, relative, sep } from "node:path";
 export const MANIFEST = "files.json";
 
 /** The package's entry points in dist/lib, one per export in the release package.json. */
-export const ENTRIES = ["index", "host", "config", "testing", "node", "cli"];
+export const ENTRIES = ["index", "host", "config", "testing", "node", "vercel", "cli"];
 
 /** Every file under `dir`, as sorted paths relative to it with forward slashes. */
 export function listFiles(dir: string): string[] {
@@ -51,11 +51,50 @@ export function distProblems(distDir: string): string[] {
   ];
 }
 
-const NODE_ONLY = /^(node:|@libsql\/|@hono\/node-server|pg(\/|$)|pg-)/;
+/**
+ * The package.json on a release tag: what a host installs, with dist/ beside it. The example hosts
+ * stage the same package from a local build (examples/vercel-host/stage.ts).
+ */
+export function releaseManifest(version: string, description: string) {
+  const entry = (name: string) => ({ types: `./dist/lib/${name}.d.ts`, default: `./dist/lib/${name}.js` });
+  return {
+    name: "cherami",
+    version,
+    description,
+    license: "MIT",
+    repository: "github:howarewoo/cherami",
+    type: "module",
+    engines: { node: ">=22.18" },
+    exports: {
+      ".": entry("index"),
+      "./host": entry("host"),
+      "./config": entry("config"),
+      "./testing": entry("testing"),
+      "./node": entry("node"),
+      "./vercel": entry("vercel"),
+      "./theme.css": "./dist/theme/contract.css",
+      "./package.json": "./package.json",
+    },
+    bin: { cherami: "./dist/lib/cli.js" },
+    files: ["dist", "LICENSE", "README.md", "CHANGELOG.md"],
+    // Workers hosts install none of them: Vitest is for adapter tests, @libsql/client for a libSQL
+    // database, pg for a Postgres one, and @vercel/functions for cherami/vercel.
+    peerDependencies: { vitest: ">=3", "@libsql/client": ">=0.15", pg: ">=8.11", "@vercel/functions": ">=3" },
+    peerDependenciesMeta: {
+      vitest: { optional: true },
+      "@libsql/client": { optional: true },
+      pg: { optional: true },
+      "@vercel/functions": { optional: true },
+    },
+  };
+}
+
+const NODE_ONLY = /^(node:|@libsql\/|@hono\/node-server|pg(\/|$)|pg-|@vercel\/)/;
 
 /**
  * What a Workers host bundles is lib/index.js and every file it imports. Node-only code (node:
- * modules, @libsql/client, pg, Hono's Node server) belongs in lib/node.js and lib/cli.js, never there.
+ * modules, @libsql/client, pg, Hono's Node server, @vercel/functions) belongs in lib/node.js,
+ * lib/vercel.js and lib/cli.js, never there.
  */
 export function workersProblems(distDir: string): string[] {
   const problems: string[] = [];

@@ -11,7 +11,7 @@ The package installs a `cherami` command. Run it with `pnpm exec cherami` in the
 | `cherami upgrade` | Moves the board to a newer release and prints what changed.                                  |
 | `cherami build`   | Copies the prebuilt board UI and your brand files into `dist/client`, for Wrangler's assets. |
 | `cherami theme`   | Writes `theme.css` from W3C Design Tokens. See [Write a theme](/docs/guides/theme/).         |
-| `cherami migrate` | Applies the board's migrations to a Node server's database.                                  |
+| `cherami migrate` | Applies the board's migrations to a Node server's or Vercel project's database.              |
 
 ## cherami init
 
@@ -197,13 +197,13 @@ Writes `theme.css` from W3C Design Tokens and a mapping of `--ca-*` variables to
 pnpm exec cherami migrate [--database <url>]
 ```
 
-Applies the board's pending migrations to the database of a board on a [Node server](/docs/guides/node/), in order, each one in a transaction. A Worker's D1 database doesn't use it: Wrangler applies those with `wrangler d1 migrations apply`.
+Applies the board's pending migrations to the database of a board on a [Node server](/docs/guides/node/) or [Vercel](/docs/guides/vercel/), in order, each one in a transaction. A Worker's D1 database doesn't use it: Wrangler applies those with `wrangler d1 migrations apply`.
 
 | Option             | Does                                                                                                                                                                                                         |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `--database <url>` | The database to migrate: a libSQL URL, such as `file:board.db` for a local file or `libsql://<database>.turso.io` for Turso, or a Postgres URL, `postgres://…` or `postgresql://…`. Default: `DATABASE_URL`. |
 
-A Turso database's token comes from the `DATABASE_AUTH_TOKEN` environment variable, so it never shows up in your shell history or process list. A libSQL database needs `@libsql/client` installed beside `cherami`, and a Postgres database needs `pg`. On Postgres, a migration holds a lock while it runs, so two deploys migrating at once take turns, and it works through a transaction-mode pooler such as Neon's pooled URL.
+A Turso database's token comes from the `DATABASE_AUTH_TOKEN` environment variable, so it never shows up in your shell history or process list. For Postgres, `DATABASE_CA_CERT` can hold the PEM text of the CA certificate the server's certificate must chain to, such as Supabase's. `pg` then checks the certificate and the server's name; leave `sslmode` and `sslrootcert` out of the URL, which would override it. A libSQL database needs `@libsql/client` installed beside `cherami`, and a Postgres database needs `pg`. On Postgres, a migration holds a lock while it runs, so two deploys migrating at once take turns, and it works through a transaction-mode pooler such as Neon's pooled URL.
 
 It records each migration it applies in a `cherami_migrations` table, so running it again applies only what a new release added, and a second run changes nothing. A migration that fails is rolled back whole and isn't recorded, so you can fix the cause and run it again.
 

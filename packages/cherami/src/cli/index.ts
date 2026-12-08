@@ -48,7 +48,8 @@ const USAGE = `Usage:
       Applies the board's pending migrations to a Node host's database, and records them so a
       second run changes nothing. The URL defaults to DATABASE_URL: a libSQL URL (file:board.db,
       libsql://…) or a Postgres URL (postgres://…). A Turso token comes from
-      DATABASE_AUTH_TOKEN. Workers hosts use wrangler d1 migrations apply instead.`;
+      DATABASE_AUTH_TOKEN, and a Postgres server's CA certificate (PEM) from DATABASE_CA_CERT. Workers
+      hosts use wrangler d1 migrations apply instead.`;
 
 // The installed package's package.json: dist/lib/cli.js in a release, src/cli/index.ts in the workspace.
 const version = () => (JSON.parse(readFileSync(packageFile("../package.json"), "utf8")) as { version: string }).version;

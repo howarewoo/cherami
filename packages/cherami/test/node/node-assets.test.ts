@@ -21,6 +21,7 @@ const FILES: Record<string, string> = {
   "brand/font.woff2": "x",
   "brand/font.woff": "x",
   "brand/data.json": "{}",
+  "brand/sitemap.xml": "<x/>",
   "brand/README": "x",
 };
 const PATHS = [

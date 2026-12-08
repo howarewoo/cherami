@@ -13,15 +13,15 @@ While the version starts with 0, semantic versioning allows a breaking change in
 
 A tag points at a release commit: the released `main` commit plus the built package in `dist/` and a `package.json` for installing it. `main` itself never holds build output. An install gets only:
 
-| Path                                   | Holds                                                                                                                                 |
-| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `dist/client/`                         | The prebuilt board UI, which `cherami build` copies for Wrangler or a Node server                                                     |
-| `dist/lib/`                            | The JavaScript and types for `cherami`, `cherami/host`, `cherami/config`, `cherami/testing`, `cherami/node` and the `cherami` command |
-| `dist/theme/`                          | The theme contract, `cherami/theme.css`                                                                                               |
-| `dist/migrations/`                     | The SQLite migrations, for D1 and libSQL                                                                                              |
-| `dist/migrations-postgres/`            | The Postgres migrations, the same schema                                                                                              |
-| `package.json`                         | The package's exports and its `cherami` command, with no install scripts                                                              |
-| `README.md`, `CHANGELOG.md`, `LICENSE` | The repository's README, changelog and MIT licence                                                                                    |
+| Path                                   | Holds                                                                                                                                                   |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `dist/client/`                         | The prebuilt board UI, which `cherami build` copies for Wrangler, a Node server or Vercel                                                               |
+| `dist/lib/`                            | The JavaScript and types for `cherami`, `cherami/host`, `cherami/config`, `cherami/testing`, `cherami/node`, `cherami/vercel` and the `cherami` command |
+| `dist/theme/`                          | The theme contract, `cherami/theme.css`                                                                                                                 |
+| `dist/migrations/`                     | The SQLite migrations, for D1 and libSQL                                                                                                                |
+| `dist/migrations-postgres/`            | The Postgres migrations, the same schema                                                                                                                |
+| `package.json`                         | The package's exports and its `cherami` command, with no install scripts                                                                                |
+| `README.md`, `CHANGELOG.md`, `LICENSE` | The repository's README, changelog and MIT licence                                                                                                      |
 
 ## Public interface
 
@@ -32,7 +32,7 @@ These are the parts a project relies on. Changing one in an incompatible way is 
 | Theme variables       | Renaming or removing a `--ca-*` variable, or changing what it styles. See [Theme variables](/docs/reference/theme-variables/).                                        |
 | Page parts            | Renaming or removing a `data-ca` attribute or one of its values. See [Page parts](/docs/reference/page-parts/).                                                       |
 | Config fields         | Renaming or removing a `cherami.config.ts` field, or changing its type or default. See [Configuration](/docs/reference/configuration/).                               |
-| Package exports       | Renaming or removing an export of `cherami`, `cherami/host`, `cherami/config`, `cherami/testing` or `cherami/node`, or changing its signature.                        |
+| Package exports       | Renaming or removing an export of `cherami`, `cherami/host`, `cherami/config`, `cherami/testing`, `cherami/node` or `cherami/vercel`, or changing its signature.      |
 | The `cherami` command | Removing a command or option, or changing what it writes.                                                                                                             |
 | Sign-in token         | Requiring a claim your app doesn't send, or tightening a rule such as the 2-minute lifetime.                                                                          |
 | Adapter interfaces    | Adding a required method to `Database` or `AuthAdapter`, or changing one, so an existing adapter no longer fits. See [Adapter interfaces](/docs/reference/adapters/). |

@@ -14,7 +14,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { distProblems } from "../packages/cherami/scripts/dist-manifest.ts";
+import { distProblems, releaseManifest } from "../packages/cherami/scripts/dist-manifest.ts";
 
 const root = new URL("..", import.meta.url).pathname;
 const read = (path: string) => readFileSync(join(root, path), "utf8");
@@ -46,46 +46,15 @@ export function changelogNotes(changelog: string, version: string): string | nul
   return notes || null;
 }
 
-/** The package.json on a release tag: what a host installs. */
-function releaseManifest(version: string) {
-  const pkg = JSON.parse(read("packages/cherami/package.json")) as { description: string };
-  const entry = (name: string) => ({ types: `./dist/lib/${name}.d.ts`, default: `./dist/lib/${name}.js` });
-  return {
-    name: "cherami",
-    version,
-    description: pkg.description,
-    license: "MIT",
-    repository: "github:howarewoo/cherami",
-    type: "module",
-    engines: { node: ">=22.18" },
-    exports: {
-      ".": entry("index"),
-      "./host": entry("host"),
-      "./config": entry("config"),
-      "./testing": entry("testing"),
-      "./node": entry("node"),
-      "./theme.css": "./dist/theme/contract.css",
-      "./package.json": "./package.json",
-    },
-    bin: { cherami: "./dist/lib/cli.js" },
-    files: ["dist", "LICENSE", "README.md", "CHANGELOG.md"],
-    // Workers hosts install none: Vitest is for adapter tests, @libsql/client for a libSQL database
-    // and pg for a Postgres one.
-    peerDependencies: { vitest: ">=3", "@libsql/client": ">=0.15", pg: ">=8.11" },
-    peerDependenciesMeta: {
-      vitest: { optional: true },
-      "@libsql/client": { optional: true },
-      pg: { optional: true },
-    },
-  };
-}
-
 function remoteTagExists(tag: string) {
   return git("ls-remote", "--tags", "origin", `refs/tags/${tag}`) !== "";
 }
 
 function release(publish: boolean) {
-  const { version } = JSON.parse(read("packages/cherami/package.json")) as { version: string };
+  const { version, description } = JSON.parse(read("packages/cherami/package.json")) as {
+    version: string;
+    description: string;
+  };
   if (!/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(version)) fail(`${version} isn't a semver version`);
   const tag = `v${version}`;
 
@@ -118,7 +87,7 @@ function release(publish: boolean) {
   const source = git("rev-parse", "HEAD");
   git("switch", "--quiet", "--detach");
   try {
-    writeFileSync(join(root, "package.json"), `${JSON.stringify(releaseManifest(version), null, 2)}\n`);
+    writeFileSync(join(root, "package.json"), `${JSON.stringify(releaseManifest(version, description), null, 2)}\n`);
     git("rm", "--quiet", "pnpm-workspace.yaml"); // a release snapshot is a package, not a workspace
     git("add", "--force", "dist", "package.json");
     git("commit", "--quiet", "--no-verify", "-m", `chore(release): ${tag}`, "-m", `Built from ${source}.`);
