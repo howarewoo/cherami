@@ -18,7 +18,14 @@ interface Entry {
   forcedAt: number;
 }
 
-// Two layers: this isolate's memory, then the data centre's Cache API, then the host.
+/**
+ * Where the keys come from: the host's JWKS URL, or a function the host passes in-process
+ * (`jwtAuth({ keys })`), cached under the board's origin.
+ */
+export type KeySource = string | { id: string; keys: () => Promise<JSONWebKeySet> };
+
+// Two layers: this isolate's memory, then the data centre's Cache API, then the host. Keys from
+// an in-process source skip the Cache API.
 const memory = new Map<string, Entry>();
 const cacheKey = (url: string) => `https://cherami.internal/jwks?url=${encodeURIComponent(url)}`;
 // The Workers cache (`caches.default`); the DOM typings in this project don't declare it.
@@ -75,26 +82,36 @@ async function fromHost(url: string, now: number): Promise<Entry> {
   return entry;
 }
 
+async function fromSource(keys: () => Promise<JSONWebKeySet>, now: number): Promise<Entry> {
+  const jwks: unknown = await keys();
+  if (!isKeySet(jwks)) throw new Error("the key source didn't return a key set");
+  return { jwks, fetchedAt: now, freshUntil: now + DEFAULT_FRESH, forcedAt: 0 };
+}
+
+const sourceId = (source: KeySource) => (typeof source === "string" ? source : `keys:${source.id}`);
+
 /**
  * The host's key set. Cached for the response's max-age (clamped to 5–60 minutes, 10 by default).
  * `force` refetches, for a token signed with a key ID the cache doesn't know (at most every 30s).
- * If the host can't be reached, keys fetched in the last 24 hours keep working.
+ * If the host can't be reached, keys fetched in the last 24 hours keep working. An in-process
+ * source is read the same way, fresh for 10 minutes.
  */
-export async function getJwks(url: string, { force = false, now = Date.now() } = {}): Promise<JSONWebKeySet> {
-  let entry = memory.get(url) ?? null;
+export async function getJwks(source: KeySource, { force = false, now = Date.now() } = {}): Promise<JSONWebKeySet> {
+  const id = sourceId(source);
+  let entry = memory.get(id) ?? null;
   if (entry && !force && now < entry.freshUntil) return entry.jwks;
   if (entry && force && now - entry.forcedAt < FORCE_INTERVAL) return entry.jwks;
-  if (!force && !entry) {
-    entry = await fromCacheApi(url, now);
+  if (!force && !entry && typeof source === "string") {
+    entry = await fromCacheApi(source, now);
     if (entry) {
-      memory.set(url, entry);
+      memory.set(id, entry);
       return entry.jwks;
     }
   }
   try {
-    const fetched = await fromHost(url, now);
+    const fetched = typeof source === "string" ? await fromHost(source, now) : await fromSource(source.keys, now);
     if (force) fetched.forcedAt = now;
-    memory.set(url, fetched);
+    memory.set(id, fetched);
     return fetched.jwks;
   } catch (error) {
     if (entry && now - entry.fetchedAt < STALE_LIMIT) {
@@ -106,7 +123,7 @@ export async function getJwks(url: string, { force = false, now = Date.now() } =
 }
 
 /** Forgets cached keys (tests, and a host config change). */
-export async function clearJwksCache(url: string) {
-  memory.delete(url);
-  await cache()?.delete(cacheKey(url));
+export async function clearJwksCache(source: KeySource) {
+  memory.delete(sourceId(source));
+  if (typeof source === "string") await cache()?.delete(cacheKey(source));
 }

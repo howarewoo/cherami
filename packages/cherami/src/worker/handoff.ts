@@ -1,7 +1,7 @@
-import { createLocalJWKSet, errors, jwtVerify, type JWTPayload } from "jose";
+import { createLocalJWKSet, errors, jwtVerify, type JSONWebKeySet, type JWTPayload } from "jose";
 import type { ResolvedHost } from "../config/types";
 import { InvalidHandoff, SignInUnavailable, type AuthAdapter, type Handoff } from "./auth";
-import { getJwks } from "./jwks";
+import { getJwks, type KeySource } from "./jwks";
 
 /** Longest lifetime (exp - iat) a handoff token may have. */
 export const MAX_TOKEN_LIFETIME = 120;
@@ -28,14 +28,12 @@ const isId = (value: unknown): value is string =>
  * host user ID and display name are read; any other claim is ignored and never stored.
  * Single use of the jti is enforced by the board when it records the token.
  */
-export async function verifyHandoff(
-  token: string,
-  options: { origin: string; host: ResolvedHost; now?: number },
-): Promise<Handoff> {
+export async function verifyHandoff(token: string, options: JwtAuthOptions & { now?: number }): Promise<Handoff> {
   const { origin, host } = options;
   const now = options.now ?? Date.now();
+  const source: KeySource = options.keys ? { id: origin, keys: options.keys } : options.host.jwksUrl;
   const verify = async (force: boolean) =>
-    jwtVerify(token, createLocalJWKSet(await getJwks(host.jwksUrl, { force, now })), {
+    jwtVerify(token, createLocalJWKSet(await getJwks(source, { force, now })), {
       audience: origin,
       algorithms: host.algorithms,
       clockTolerance: CLOCK_SKEW,
@@ -50,7 +48,7 @@ export async function verifyHandoff(
     try {
       ({ payload } = await verify(false));
     } catch (error) {
-      // A key ID the cached set doesn't have: the host may have rotated keys. Refetch once.
+      // A key ID the cached set doesn't have: the host may have rotated keys. Reload once.
       if (!(error instanceof errors.JWKSNoMatchingKey)) throw error;
       ({ payload } = await verify(true));
     }
@@ -70,10 +68,22 @@ export async function verifyHandoff(
 }
 
 /**
+ * Options for `jwtAuth`: the board's origin (the token audience), its resolved `host` config, and
+ * optionally `keys`, the host's public key set given in-process instead of fetched from
+ * `host.jwksUrl`. Without `keys`, `host.jwksUrl` is required.
+ */
+export type JwtAuthOptions = { origin: string } & (
+  | { host: ResolvedHost & { jwksUrl: string }; keys?: undefined }
+  | { host: ResolvedHost; keys: () => Promise<JSONWebKeySet> }
+);
+
+/**
  * The built-in auth adapter: the host's server signs a short-lived JWT for a signed-in user, and
  * the board verifies it against the host's published keys. Admins are listed by host user ID.
+ * A host that runs the board in its own Worker passes `keys` so the board never fetches its own
+ * domain; they're cached and reloaded for an unknown key ID like fetched keys.
  */
-export function jwtAuth(options: { origin: string; host: ResolvedHost }): AuthAdapter {
+export function jwtAuth(options: JwtAuthOptions): AuthAdapter {
   return {
     verifyHandoff: (token, now) => verifyHandoff(token, { ...options, now }),
     isAdmin: (user) => options.host.adminUserIds.includes(user.hostUserId),

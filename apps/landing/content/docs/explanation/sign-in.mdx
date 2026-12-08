@@ -40,7 +40,7 @@ The board ignores any other claim, such as an email, and never stores it. It all
 
 ## Keys and caching
 
-The board caches your key set for its `max-age`, clamped to 5 to 60 minutes (10 by default). When a token names a `kid` the cache doesn't have, the board fetches the set again, at most every 30 seconds, so you can rotate keys without telling the board. If your app can't be reached, reading the board still works, and sign-in says to try again in a moment.
+The board caches your key set for its `max-age`, clamped to 5 to 60 minutes (10 by default). When a token names a `kid` the cache doesn't have, the board fetches the set again, at most every 30 seconds, so you can rotate keys without telling the board. If your app can't be reached, reading the board still works, and sign-in says to try again in a moment. When the board runs in your app's own Worker, your app can give it the key set in-process instead (`jwtAuth({ keys })`), cached and refreshed the same way.
 
 ## The session
 

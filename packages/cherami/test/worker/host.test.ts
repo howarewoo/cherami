@@ -11,7 +11,7 @@ import { resolveConfig } from "../../src/config/resolve";
 // cherami/host against the real board: tokens it mints must pass the board's own verifier.
 const board = resolveConfig(example);
 const ORIGIN = board.origin!;
-const HOST = board.host!;
+const HOST = { ...board.host!, jwksUrl: board.host!.jwksUrl! };
 const STATE = "tab-state-123";
 const RETURN_TO = `${ORIGIN}/posts/1?cherami_state=${STATE}`;
 

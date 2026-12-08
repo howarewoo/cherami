@@ -45,8 +45,15 @@ export interface Adapters {
   auth?: (env: Env, config: BoardConfig) => AuthAdapter | null;
 }
 
-function defaultAuth(config: BoardConfig): AuthAdapter | null {
-  return config.host && config.origin ? jwtAuth({ origin: config.origin, host: config.host }) : null;
+function defaultAuth({ host, origin }: BoardConfig): AuthAdapter | null {
+  if (!host || !origin) return null;
+  const { jwksUrl } = host;
+  if (!jwksUrl) {
+    throw new Error(
+      "cherami: `host.jwksUrl` is missing. Set it, or pass an auth adapter that gives the keys in-process: `jwtAuth({ origin, host, keys })`",
+    );
+  }
+  return jwtAuth({ origin, host: { ...host, jwksUrl } });
 }
 
 /** The Cloudflare entry's inputs: the host's adapters with `env`, or D1 and the assets binding. */

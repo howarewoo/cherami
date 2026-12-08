@@ -9,6 +9,7 @@ export type { Adapters, Assets, BoardInputs, Env } from "./worker/board";
 export { InvalidHandoff, SignInUnavailable } from "./worker/auth";
 export type { AuthAdapter, Handoff, VerifiedUser } from "./worker/auth";
 export { jwtAuth } from "./worker/handoff";
+export type { JwtAuthOptions } from "./worker/handoff";
 export { InvalidCursor, TRENDING_WINDOW } from "./worker/database";
 export type { Database, PostQuery, SessionRecord } from "./worker/database";
 export { d1Database } from "./worker/d1";

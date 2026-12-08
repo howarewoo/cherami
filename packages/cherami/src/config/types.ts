@@ -143,8 +143,12 @@ export interface BrandAsset {
 export interface HostConfig {
   /** The app's name in "Sign in with <app>". Defaults to the board's `name`. */
   name?: string;
-  /** URL of the host's JSON Web Key Set, for example "https://app.example.com/.well-known/jwks.json". */
-  jwksUrl: string;
+  /**
+   * URL of the host's JSON Web Key Set, for example "https://app.example.com/.well-known/jwks.json".
+   * Required unless the board runs in the host's own Worker and an auth adapter passes the keys
+   * in-process (`jwtAuth({ origin, host, keys })`).
+   */
+  jwksUrl?: string;
   /** Expected `iss` claim. Recommended; when unset, any issuer is accepted. */
   issuer?: string;
   /** Accepted signing algorithms. Defaults to ["RS256", "ES256"]. Shared-secret (HS*) and "none" are never accepted. */
@@ -213,7 +217,8 @@ export interface PublicConfig {
 
 /** The verification side of `HostConfig`, never sent to the browser. */
 export interface ResolvedHost {
-  jwksUrl: string;
+  /** Null when the host passes its keys in-process through `jwtAuth({ keys })`. */
+  jwksUrl: string | null;
   issuer: string | null;
   algorithms: string[];
   adminUserIds: string[];
