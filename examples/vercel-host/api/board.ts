@@ -3,6 +3,7 @@
 //   DATABASE_URL         libsql://<your-db>.turso.io (Turso), or a Postgres URL: Neon's pooled
 //                        URL or Supabase's transaction pooler (port 6543)
 //   DATABASE_AUTH_TOKEN  Turso's token
+//   DATABASE_CA_CERT     a Postgres server's CA certificate (PEM), such as Supabase's
 //   BOARD_ORIGIN         the board's public URL, https://feedback.<your-domain> (cherami.config.ts)
 // Migrations run in the build command (`cherami migrate`), never here.
 import { createClient } from "@libsql/client/web";
@@ -20,7 +21,10 @@ function database() {
   if (/^postgres(ql)?:\/\//.test(url!)) {
     // One small pool per function instance, made once and reused by its requests, through the
     // provider's pooler. attachDatabasePool keeps the instance alive until idle connections close.
-    const pool = new Pool({ connectionString: url, max: 5 });
+    // A CA certificate comes from DATABASE_CA_CERT, not a file path in the URL: the function's
+    // bundle only holds files its code imports. cherami migrate reads the same variable.
+    const ca = process.env.DATABASE_CA_CERT;
+    const pool = new Pool({ connectionString: url, max: 5, ...(ca ? { ssl: { ca } } : {}) });
     // A dropped idle connection (a pooler recycling it, a failover) is reported here; the pool
     // replaces it. Without a listener, Node would exit.
     pool.on("error", (error) => console.error("cherami: idle Postgres connection failed", error));

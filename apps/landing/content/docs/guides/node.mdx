@@ -142,7 +142,7 @@ On serverless platforms, where many short-lived instances each open their own po
 
 `cherami migrate` works through the pooled URL too, since each migration is one transaction. Neon's and Supabase's direct URLs work as well.
 
-`pg` reads TLS settings from the URL. Use `sslmode=verify-full`, which checks the server's certificate and name: Neon's URL comes with `sslmode=require`, which `pg` treats the same way for now but warns about. Supabase signs its certificate with its own CA, so download the certificate from the project's database settings and point `sslrootcert` at it in the URL, for both `cherami migrate` and the server.
+`pg` reads TLS settings from the URL. Use `sslmode=verify-full`, which checks the server's certificate and name: Neon's URL comes with `sslmode=require`, which `pg` treats the same way for now but warns about. Supabase signs its certificate with its own CA, so download the certificate from the project's database settings and point `sslrootcert` at it in the URL, for both `cherami migrate` and the server: the file must be on the server's disk, in the image for Docker. Where a path can't reach the running code, as in a [Vercel Function](/docs/guides/vercel/#5-choose-the-database), `cherami migrate` also takes the certificate's text from `DATABASE_CA_CERT`.
 
 ## 6. Deploy in Docker
 

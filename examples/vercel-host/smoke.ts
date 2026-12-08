@@ -68,16 +68,20 @@ async function until(ready: () => Promise<boolean>, what: string) {
 }
 
 /** serve-output.ts over the build, with the function's database; its output is kept. */
-async function serveOutput(databaseUrl: string) {
+async function serveOutput(databaseUrl: string, extraEnv: NodeJS.ProcessEnv = {}) {
   let log = "";
   const server = spawn(process.execPath, ["serve-output.ts", "8792"], {
     cwd: here,
-    env: { ...process.env, DATABASE_URL: databaseUrl },
-    stdio: ["ignore", "pipe", "inherit"],
+    env: { ...process.env, DATABASE_URL: databaseUrl, ...extraEnv },
+    stdio: ["ignore", "pipe", "pipe"],
   });
   servers.push(server);
   server.stdout!.setEncoding("utf8").on("data", (chunk: string) => {
     process.stdout.write(chunk);
+    log += chunk;
+  });
+  server.stderr!.setEncoding("utf8").on("data", (chunk: string) => {
+    process.stderr.write(chunk);
     log += chunk;
   });
   await until(async () => (await fetch(`${LOCAL}/brand/theme.css`)).ok, "serve-output");
@@ -163,6 +167,20 @@ try {
     await board("/api/session");
     check((await tablesIn(empty)) === 0, "and applies no migrations when it starts");
     await output.stop();
+
+    if (postgres) {
+      // DATABASE_CA_CERT reaches the function's pg pool: with a CA set it asks this (TLS-less)
+      // server for TLS, and the server refuses.
+      output = await serveOutput(empty, {
+        DATABASE_CA_CERT: "-----BEGIN CERTIFICATE-----\n-----END CERTIFICATE-----\n",
+      });
+      const refused = await board("/api/posts");
+      check(
+        refused.status === 500 && /does not support SSL/.test(output.log()),
+        "the function's Postgres pool takes its CA certificate from DATABASE_CA_CERT",
+      );
+      await output.stop();
+    }
 
     // Brand files of every type the routes name, in the build output and in public/ for Miniflare.
     for (const type of [

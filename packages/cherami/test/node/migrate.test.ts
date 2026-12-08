@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Client as PgClient } from "pg";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { libsqlTarget, migrate, openDatabase, postgresTarget } from "../../src/cli/migrate";
+import { libsqlTarget, migrate, openDatabase, postgresConfig, postgresTarget } from "../../src/cli/migrate";
 import { createDatabase, POSTGRES_URL } from "./postgres";
 
 const MIGRATIONS = "src/worker/d1/migrations";
@@ -159,5 +159,25 @@ describe.skipIf(!POSTGRES_URL)("cherami migrate on Postgres", () => {
       expect(target.dialect).toBe("postgres");
       await target.close();
     }
+  });
+});
+
+describe("cherami migrate's Postgres TLS", () => {
+  const PEM = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n";
+  const url = "postgresql://postgres.project:secret@aws-0-us-east-1.pooler.supabase.com:6543/postgres";
+
+  it("takes the CA certificate from DATABASE_CA_CERT, verifying the server as verify-full does", () => {
+    const pg = new PgClient(postgresConfig(url, PEM)) as unknown as { ssl: unknown };
+    // Node's TLS defaults then check the chain and the server's name.
+    expect(pg.ssl).toEqual({ ca: PEM });
+    expect((new PgClient(postgresConfig(url, undefined)) as unknown as { ssl: unknown }).ssl).toBe(false);
+  });
+
+  it("lets TLS settings in the URL win, as the docs say", () => {
+    const pg = new PgClient(postgresConfig(`${url}?sslmode=no-verify`, PEM)) as unknown as {
+      ssl: { ca?: string; rejectUnauthorized?: boolean };
+    };
+    expect(pg.ssl.ca).toBeUndefined();
+    expect(pg.ssl.rejectUnauthorized).toBe(false);
   });
 });
