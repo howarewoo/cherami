@@ -11,7 +11,7 @@ The package installs a `cherami` command. Run it with `pnpm exec cherami` in the
 | `cherami upgrade` | Moves the board to a newer release and prints what changed.                                  |
 | `cherami build`   | Copies the prebuilt board UI and your brand files into `dist/client`, for Wrangler's assets. |
 | `cherami theme`   | Writes `theme.css` from W3C Design Tokens. See [Write a theme](/docs/guides/theme/).         |
-| `cherami migrate` | Applies the board's migrations to a Node server's database.                                  |
+| `cherami migrate` | Applies the board's migrations to a Node server's or Vercel project's database.              |
 
 ## cherami init
 
@@ -197,7 +197,7 @@ Writes `theme.css` from W3C Design Tokens and a mapping of `--ca-*` variables to
 pnpm exec cherami migrate [--database <url>]
 ```
 
-Applies the board's pending migrations to the database of a board on a [Node server](/docs/guides/node/), in order, each one in a transaction. A Worker's D1 database doesn't use it: Wrangler applies those with `wrangler d1 migrations apply`.
+Applies the board's pending migrations to the database of a board on a [Node server](/docs/guides/node/) or [Vercel](/docs/guides/vercel/), in order, each one in a transaction. A Worker's D1 database doesn't use it: Wrangler applies those with `wrangler d1 migrations apply`.
 
 | Option             | Does                                                                                                                                                                                                         |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |

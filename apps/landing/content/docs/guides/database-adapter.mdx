@@ -82,7 +82,7 @@ The `env` type declares only `DB` and `ASSETS`, the built-in adapter's bindings,
 
 **Check:** run `pnpm exec wrangler dev`, sign in, post and vote. The post and the vote are stored in your database.
 
-On a Node server, pass your adapter to `serve` from `cherami/node` instead: `serve({ config, database: myDatabase(client) })`. See [Deploy on a Node server](/docs/guides/node/).
+On a Node server, pass your adapter to `serve` from `cherami/node` instead: `serve({ config, database: myDatabase(client) })`. See [Deploy on a Node server](/docs/guides/node/). On Vercel, pass it to `createFunction` from `cherami/vercel` the same way; see [Deploy on Vercel](/docs/guides/vercel/).
 
 ## Ship its migrations
 

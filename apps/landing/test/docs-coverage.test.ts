@@ -115,6 +115,13 @@ describe("docs coverage", () => {
     assert.match(prose, /throw InvalidHandoff unless the audience is exactly this board's origin/);
   });
 
+  it("shows the Vercel guide's vercel.json exactly as examples/vercel-host builds with it", () => {
+    const shown = /```json title="apps\/feedback\/vercel.json"\n([\s\S]*?)\n```/.exec(doc("guides/vercel.mdx"))?.[1];
+    assert.ok(shown, "no vercel.json in guides/vercel.mdx");
+    const example = readFileSync(new URL("../../../examples/vercel-host/vercel.json", import.meta.url), "utf8");
+    assert.deepEqual(JSON.parse(shown), JSON.parse(example));
+  });
+
   it("writes install lines that the build sets to the package version", () => {
     const { version } = JSON.parse(
       readFileSync(new URL("../../../packages/cherami/package.json", import.meta.url), "utf8"),
