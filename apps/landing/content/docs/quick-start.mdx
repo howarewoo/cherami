@@ -155,7 +155,7 @@ Back on [http://localhost:8787](http://localhost:8787), select **Sign in**. The 
 
 **Check:** the header shows Maya R.'s initials and name, and a message says "Signed in as Maya R.".
 
-With `autoSignIn`, you won't need **Sign in** next time: open the board in a new browser window while the stand-in runs, and it opens with Maya R. already signed in. It didn't when you first opened it in step 4, because Lantern's side wasn't running yet, and it tries once per browser session.
+With `autoSignIn`, you won't need **Sign in** next time. It tries once per browser session, and it didn't sign you in when you first opened the board in step 4, because Lantern's side wasn't running yet. To see it, close every private (incognito) window, then open [http://localhost:8787](http://localhost:8787) in a new private window while the stand-in runs. A new ordinary window shares this session, so it wouldn't try again. **Check:** after one quick redirect, the header shows Maya R. signed in, with no **Sign in**, no login screen and no "Signed in as" message.
 
 Select **New post**, type a title such as "Dark mode for the reading view", and select **Post**.
 

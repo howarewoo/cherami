@@ -116,7 +116,10 @@ On the first visit in a browser session, when the person has no board session, t
 
 The board tries once per browser session, across its tabs, and not again after someone signs out on the board. It never redirects from the server, so `/mcp`, the API, crawlers and visitors without JavaScript see the public board as before. If your app can't be reached, the board loads for reading without the round trip. [How sign-in works](/docs/explanation/sign-in/#automatic-sign-in) has the details.
 
-**Check:** sign in to your app, open the board in a new browser window, and the header shows your name. Then sign out of your app, open the board in a new window, and it shows **Sign in**, with no login screen.
+**Check:** each check needs a fresh browser session with no board session. A new ordinary window doesn't give you one, because it shares the browser's session cookies. Use a private (incognito) window, and close every other private window first, since they share one session too. Or clear the board's cookies for its address in your browser's settings, which removes both its session and its note that it already tried. Signing out on the board isn't enough, because that notes a try too.
+
+- In a fresh private window, sign in to your app, then open the board in a tab of that window. After one quick redirect, the header shows your name, with no **Sign in**, no login screen and no "Signed in as" message.
+- Close that window and open another fresh private window. Without signing in to your app, open the board. It shows **Sign in** after one quick redirect, never your app's login screen, and reloading doesn't redirect again.
 
 ## Build the route yourself
 
@@ -370,7 +373,7 @@ Start the sign-in from the board, in the same tab, and pass `return_to` through 
 
 ### Signed in to your app, but the board opens signed out
 
-Automatic sign-in tries once per browser session, so the board doesn't try again after an earlier visit while you were signed out of your app, or after you signed out on the board. Select **Sign in**, or open the board in a new browser session. It also doesn't try when the browser blocks cookies or session storage for the board, or when your app's sign-in route didn't answer within 3 seconds.
+Automatic sign-in tries once per browser session, so the board doesn't try again after an earlier visit while you were signed out of your app, or after you signed out on the board. Select **Sign in**, or start a fresh browser session: a private window (with every other private window closed), or after clearing the board's cookies. A new ordinary window shares the session, so it doesn't try again. It also doesn't try when the browser blocks cookies or session storage for the board, or when your app's sign-in route didn't answer within 3 seconds.
 
 ### Signed in, then signed out after a reload on localhost
 
