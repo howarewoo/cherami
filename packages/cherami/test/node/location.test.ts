@@ -42,6 +42,31 @@ describe("parseLocation", () => {
       expect(() => parseLocation(bad)).toThrow(/^cherami: `url` /);
     }
   });
+
+  it("allows only letters, digits, -, _ and . in the path, and names the character it refuses", () => {
+    expect(parseLocation("https://example.test/Feed-back_2.0/v1").basePath).toBe("/Feed-back_2.0/v1");
+    const refused: [string, string][] = [
+      ["https://example.test/a;b", '";"'],
+      ["https://example.test/feedback*", '"*"'],
+      ["https://example.test/a,b", '","'],
+      ["https://example.test/a b", "a space"],
+      ["https://example.test/feed%62ack", '"%"'],
+      ["https://example.test/a%3Bb", '"%"'],
+      ["https://example.test/a=b", '"="'],
+      ["https://example.test/a:b", '":"'],
+      ["https://example.test/a@b", '"@"'],
+      ["https://example.test/a~b", '"~"'],
+      ["https://example.test/fé", '"é"'],
+    ];
+    for (const [url, character] of refused) {
+      expect(() => parseLocation(url)).toThrow(
+        `cherami: \`url\` has ${character} in its path; a path may only have letters, digits, "-", "_" and "."`,
+      );
+    }
+    expect(() => parseLocation("https://example.test/./feedback")).toThrow('has a "." path segment');
+    expect(() => parseLocation("https://example.test/feedback/..")).toThrow('has a ".." path segment');
+    expect(() => parseLocation("https://example.test/a//b")).toThrow("has an empty path segment");
+  });
 });
 
 describe("isOnBoard", () => {
@@ -91,6 +116,10 @@ describe("the location setting", () => {
     expect(configLocation({ url: AT_PATH })?.basePath).toBe("/feedback");
     expect(configLocation({ origin: AT_HOST })?.url).toBe(AT_HOST);
     expect(configLocation({})).toBeNull();
+    expect(() => resolveConfig({ url: "https://example.test/a;b", name: "Lantern" })).toThrow(
+      'cherami: `url` has ";" in its path',
+    );
+    expect(() => configLocation({ origin: "https://example.test/*" })).toThrow('cherami: `origin` has "*" in its path');
     expect(() => configLocation({ url: AT_HOST, origin: AT_HOST })).toThrow(/`url` or `origin`, not both/);
     expect(() => configLocation({ origin: AT_PATH })).toThrow(
       /`origin` can't have a path; .*url: "https:\/\/example\.test\/feedback"/,

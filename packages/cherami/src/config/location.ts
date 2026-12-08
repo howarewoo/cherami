@@ -15,15 +15,20 @@ export interface BoardLocation {
   url: string;
 }
 
-// A path segment of plain characters: RFC 3986's pchar, without percent-escapes.
-const SEGMENT = /^[A-Za-z0-9\-._~!$&'()*+,;=:@]+$/;
+// The characters a path segment may have. Anything else could change meaning somewhere the path is
+// used: `;` and `,` end a cookie's `Path`, `*` is a wildcard in a Cloudflare route pattern, and a
+// percent-escape or a space reads differently once decoded.
+const SEGMENT_CHARACTER = /[A-Za-z0-9._-]/;
+const describe = (character: string) =>
+  character === " " ? "a space" : /\s/.test(character) ? "a whitespace character" : `"${character}"`;
 // Escaped slashes and backslashes: another server could decode them into a path separator.
 const ESCAPED_SEPARATOR = /%2f|%5c/i;
 
 /**
  * Turns the location setting into the board's origin and base path. It must be an http(s) URL
- * with no query, fragment or user info; a path is optional, made of plain segments (no `.`, `..`,
- * escapes or empty segments), and a trailing slash is dropped. Throws a message naming `label`.
+ * with no query, fragment or user info; a path is optional, made of segments of letters, digits,
+ * `-`, `_` and `.` (no `.` or `..` segments, no empty ones), and a trailing slash is dropped. Throws
+ * a message naming `label` and, for a character it refuses, that character.
  */
 export function parseLocation(value: string, label = "url"): BoardLocation {
   const fail = (why: string): never => {
@@ -42,8 +47,11 @@ export function parseLocation(value: string, label = "url"): BoardLocation {
   const segments = written ? written.slice(1).split("/") : [];
   if (written && !written.startsWith("/")) fail("must be the board's address");
   for (const segment of segments) {
-    if (!SEGMENT.test(segment) || segment === "." || segment === "..") {
-      fail(`has a path segment that isn't plain text ("${segment}")`);
+    if (segment === "") fail("has an empty path segment (two slashes in a row)");
+    if (segment === "." || segment === "..") fail(`has a "${segment}" path segment`);
+    const bad = [...segment].find((character) => !SEGMENT_CHARACTER.test(character));
+    if (bad !== undefined) {
+      fail(`has ${describe(bad)} in its path; a path may only have letters, digits, "-", "_" and "."`);
     }
   }
   const basePath = url.pathname.replace(/\/+$/, "");

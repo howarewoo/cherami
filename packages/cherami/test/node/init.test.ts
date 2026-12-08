@@ -209,7 +209,21 @@ describe("cherami init", () => {
       "--url must be an http(s) URL",
     );
     await expect(run({ given: { ...lantern, url: "https://lantern.example/a/../feedback" } })).rejects.toThrow(
-      "cherami init: `--url` has a path segment that isn't plain text",
+      'cherami init: `--url` has a ".." path segment',
+    );
+    for (const [url, character] of [
+      ["https://lantern.example/a;b", '";"'],
+      ["https://lantern.example/feedback*", '"*"'],
+      ["https://lantern.example/a,b", '","'],
+      ["https://lantern.example/a b", "a space"],
+      ["https://lantern.example/a%20b", '"%"'],
+    ]) {
+      await expect(run({ given: { ...lantern, url } })).rejects.toThrow(
+        `cherami init: \`--url\` has ${character} in its path`,
+      );
+    }
+    await expect(run({ given: { ...lantern, url: "https://lantern.example/./feedback" } })).rejects.toThrow(
+      'cherami init: `--url` has a "." path segment',
     );
     await expect(run({ given: { ...lantern, url: "https://a.example", origin: "https://b.example" } })).rejects.toThrow(
       "pass --url or --origin, not both",
