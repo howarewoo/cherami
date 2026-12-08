@@ -344,15 +344,16 @@ The session cookie is `Secure`. Chrome and Firefox keep Secure cookies on `http:
 
 `signInHandler`, `mintHandoffToken`, `handoffRedirect` and `publicJwks` throw for a mistake in your app's code:
 
-| Message                                                                        | Fix                                                                                    |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------- |
-| cherami/host: boardOrigin is not a URL                                         | Pass the board's full origin, such as `https://feedback.lantern.example`.              |
-| cherami/host: pass either secret (the board's CHERAMI_SECRET) or key, not both | Pass `secret`, or `key` for a key pair. Check `env.CHERAMI_SECRET` is set in your app. |
-| cherami/host: the secret is \{n\} bytes; it needs at least 32                  | Use the board's secret: at least 32 bytes, such as the one `cherami init` made.        |
-| cherami/host: \{alg\} isn't accepted; use a public-key algorithm such as ES256 | Use a public-key algorithm such as `ES256` or `RS256`.                                 |
-| cherami/host: the signing key needs a kid                                      | Give the key a `kid`, the same one you publish.                                        |
-| cherami/host: expiresIn must be 1 to 120 seconds                               | Leave `expiresIn` out, or set 1 to 120.                                                |
-| cherami/host: user.id must be 1 to 255 characters                              | Pass your app's user ID.                                                               |
-| cherami/host: user.name is empty                                               | Pass the name to show on posts.                                                        |
-| cherami/host: state must be 1 to 255 characters                                | Pass `state` from `checkReturnTo`.                                                     |
-| cherami/host: \{kty\} keys can't be published; use an RSA, EC or OKP key       | Publish an RSA, EC or OKP (Ed25519) key pair, not a shared secret or ML-DSA key.       |
+| Message                                                                                                                      | Fix                                                                                                    |
+| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| cherami/host: boardOrigin is not a URL                                                                                       | Pass the board's full origin, such as `https://feedback.lantern.example`.                              |
+| cherami/host: the secret is missing: pass secret, the board's CHERAMI_SECRET (is it set in your app?), or key for a key pair | `secret` was undefined: set `CHERAMI_SECRET` in your app's environment, the same value as the board's. |
+| cherami/host: pass either secret or key, not both                                                                            | Pass `secret`, or `key` for a key pair.                                                                |
+| cherami/host: the secret is \{n\} bytes; it needs at least 32                                                                | Use the board's secret: at least 32 bytes, such as the one `cherami init` made.                        |
+| cherami/host: \{alg\} isn't accepted; use a public-key algorithm such as ES256                                               | Use a public-key algorithm such as `ES256` or `RS256`.                                                 |
+| cherami/host: the signing key needs a kid                                                                                    | Give the key a `kid`, the same one you publish.                                                        |
+| cherami/host: expiresIn must be 1 to 120 seconds                                                                             | Leave `expiresIn` out, or set 1 to 120.                                                                |
+| cherami/host: user.id must be 1 to 255 characters                                                                            | Pass your app's user ID.                                                                               |
+| cherami/host: user.name is empty                                                                                             | Pass the name to show on posts.                                                                        |
+| cherami/host: state must be 1 to 255 characters                                                                              | Pass `state` from `checkReturnTo`.                                                                     |
+| cherami/host: \{kty\} keys can't be published; use an RSA, EC or OKP key                                                     | Publish an RSA, EC or OKP (Ed25519) key pair, not a shared secret or ML-DSA key.                       |

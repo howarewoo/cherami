@@ -127,8 +127,23 @@ describe("cherami/host with the shared secret", () => {
     );
     const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
     const both = { ...base, secret: SECRET, key: { privateKey, kid: "k", alg: "ES256" } } as never;
-    await expect(mintHandoffToken(both)).rejects.toThrow("cherami/host: pass either secret");
-    await expect(mintHandoffToken(base as never)).rejects.toThrow("cherami/host: pass either secret");
+    await expect(mintHandoffToken(both)).rejects.toThrow("cherami/host: pass either secret or key, not both");
+    // The likeliest mistake: `secret: env.CHERAMI_SECRET` with the app's variable unset.
+    const unset = { ...base, secret: undefined } as never;
+    await expect(mintHandoffToken(unset)).rejects.toThrow(
+      "cherami/host: the secret is missing: pass secret, the board's CHERAMI_SECRET (is it set in your app?), or key for a key pair",
+    );
+    expect(() =>
+      signInHandler({
+        boardOrigin: BOARD,
+        secret: undefined as never,
+        getUser: () => maya,
+        signIn: () => new Response(),
+      }),
+    ).toThrow("cherami/host: the secret is missing");
+    await expect(
+      handoffRedirect({ ...base, returnTo: `${BOARD}/?cherami_state=s1`, key: undefined } as never),
+    ).rejects.toThrow("cherami/host: the secret is missing");
     expect(() =>
       signInHandler({ boardOrigin: BOARD, secret: "short", getUser: () => maya, signIn: () => new Response() }),
     ).toThrow("at least 32");

@@ -28,10 +28,12 @@ const boardEnv = (secret: string | null = SECRET) =>
   secret === null ? { ...env } : { ...env, CHERAMI_SECRET: secret };
 
 let warnings: string[];
+let logged: string[];
 beforeEach(async () => {
   warnings = [];
   vi.spyOn(console, "warn").mockImplementation((...args: unknown[]) => void warnings.push(args.join(" ")));
-  vi.spyOn(console, "error").mockImplementation(() => {});
+  logged = [];
+  vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => void logged.push(args.map(String).join(" ")));
   await env.DB.batch(
     ["moderation_events", "votes", "posts", "sessions", "handoff_tokens", "rate_limits", "users"].map((t) =>
       env.DB.prepare(`DELETE FROM ${t}`),
@@ -182,8 +184,9 @@ describe("a board with CHERAMI_SECRET", () => {
     expect((await onSecretBoard(new Request(`${ORIGIN}/api/posts`), "")).status).toBe(500);
   });
 
-  it("needs the secret or keys to start", async () => {
+  it("needs the secret or keys to start, and logs which is missing", async () => {
     expect((await onSecretBoard(new Request(`${ORIGIN}/api/posts`), null)).status).toBe(500);
+    expect(logged.join(" ")).toContain("`host.jwksUrl` is missing and CHERAMI_SECRET isn't set");
     expect(() => jwtAuth({ origin: ORIGIN, host: resolveConfig(example).host! })).toThrow(
       /`host.jwksUrl` is missing and CHERAMI_SECRET isn't set/,
     );

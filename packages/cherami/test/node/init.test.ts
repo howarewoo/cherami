@@ -61,6 +61,8 @@ describe("cherami init", () => {
     expect(output).toContain("pnpm exec wrangler d1 create lantern-feedback");
     expect(output).toContain("signInHandler");
     expect(output).toContain("pnpm exec wrangler secret put CHERAMI_SECRET");
+    // The board's secret is set before the first deploy: a secret-only board can't start without it.
+    expect(output.indexOf("wrangler secret put CHERAMI_SECRET")).toBeLessThan(output.indexOf("pnpm run deploy"));
     expect(output).toContain("pnpm add github:howarewoo/cherami#v9.9.9");
   });
 
@@ -96,6 +98,7 @@ describe("cherami init", () => {
     expect(config).toContain(`issuer: "lantern",`);
     expect(existsSync(join(dir, DEV_VARS))).toBe(false);
     expect(logs.join("\n")).toContain("publicJwks");
+    expect(logs.join("\n")).not.toContain("CHERAMI_SECRET");
     await expect(run({ given: { ...lantern, jwksUrl: "nope" }, force: true })).rejects.toThrow("--jwks-url must be");
   });
 

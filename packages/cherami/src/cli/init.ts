@@ -46,6 +46,9 @@ export const defaultSignInUrl = (appUrl: string) => `${trimSlash(appUrl)}/feedba
 export const DEV_VARS = ".dev.vars";
 const SECRET_LINE = /^CHERAMI_SECRET=/m;
 
+/** Copies the secret from .dev.vars to the deployed board without printing it. */
+const SECRET_COPY = `grep '^CHERAMI_SECRET=' ${DEV_VARS} | cut -d= -f2- | pnpm exec wrangler secret put CHERAMI_SECRET`;
+
 /** A new shared secret: 32 random bytes, base64url (43 characters), used as it is. */
 export const newSecret = () => randomBytes(32).toString("base64url");
 
@@ -332,6 +335,14 @@ function nextSteps(answers: InitAnswers, version: string) {
     `     - Add the board's hostname to wrangler.jsonc as a Custom Domain route:`,
     `         "routes": [{ "pattern": "${local ? "feedback.example.com" : hostname}", "custom_domain": true }],`,
     ...(local ? ["     - Set origin in cherami.config.ts to that hostname's https:// address."] : []),
+    // A secret-only board can't start without its secret, so it's set before the first deploy.
+    ...(answers.signIn && !answers.signIn.jwksUrl
+      ? [
+          `     - Give the board its sign-in secret. This reads it from ${DEV_VARS} without printing it:`,
+          `         ${SECRET_COPY}`,
+          `       Without it, the deployed board answers 500 to every request and logs that CHERAMI_SECRET isn't set.`,
+        ]
+      : []),
     "     - Then deploy. This applies the migrations to the real database first:",
     "         pnpm run deploy",
   ];
@@ -343,14 +354,12 @@ function nextSteps(answers: InitAnswers, version: string) {
 /** The app's side of sign-in with the shared secret: the secret in both places, and one route. */
 function secretSteps(answers: InitAnswers, version: string) {
   const { signInUrl, issuer } = answers.signIn!;
-  const copy = `grep '^CHERAMI_SECRET=' ${DEV_VARS} | cut -d= -f2- | pnpm exec wrangler secret put CHERAMI_SECRET`;
   return [
     "",
-    `Sign-in: the board and ${answers.name}'s server share the secret in ${DEV_VARS}. Give it to both, and never commit it:`,
-    `  - The board, before you deploy (run here; it reads the secret from ${DEV_VARS} without printing it):`,
-    `      ${copy}`,
-    `  - ${answers.name}'s server: set the same value as its CHERAMI_SECRET environment variable or secret.`,
-    `    For a Worker, run that command in its folder with this folder's ${DEV_VARS}; locally, copy the line into its own ${DEV_VARS} or .env.`,
+    `Sign-in: the board and ${answers.name}'s server share the secret in ${DEV_VARS}. Never commit it. The board gets it`,
+    `in step 2 above; give ${answers.name}'s server the same value as its CHERAMI_SECRET environment variable or secret,`,
+    `before it deploys the route below. For a Worker, run the step 2 command in its folder with this folder's ${DEV_VARS};`,
+    `locally, copy the line into its own ${DEV_VARS} or .env.`,
     "",
     `Then add one route to ${answers.name}'s server with cherami/host, installed there at the same tag`,
     `(pnpm add github:howarewoo/cherami#v${version}). cherami init doesn't change your app:`,

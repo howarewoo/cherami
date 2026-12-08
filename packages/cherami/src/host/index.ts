@@ -102,8 +102,13 @@ function checkAlg(alg: string) {
 
 function checkSigner(signer: { secret?: string | undefined; key?: SigningKey | undefined }) {
   const { secret, key } = signer;
-  if ((secret === undefined) === (key === undefined)) {
-    throw new TypeError("cherami/host: pass either secret (the board's CHERAMI_SECRET) or key, not both");
+  if (secret === undefined && key === undefined) {
+    throw new TypeError(
+      "cherami/host: the secret is missing: pass secret, the board's CHERAMI_SECRET (is it set in your app?), or key for a key pair",
+    );
+  }
+  if (secret !== undefined && key !== undefined) {
+    throw new TypeError("cherami/host: pass either secret or key, not both");
   }
   if (secret !== undefined) {
     const bytes = typeof secret === "string" ? new TextEncoder().encode(secret).length : 0;
