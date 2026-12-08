@@ -50,6 +50,8 @@ Install the same tag in your app's server too if it uses `cherami/host`.
 
 `cherami upgrade` never applies migrations or deploys: those stay with you and your project's own deploy process. Always apply the migrations before you deploy. The new Worker expects the new tables, and a migration that's already applied is skipped, so running the command is safe even when a release adds none.
 
+On a Node server, apply them with `pnpm exec cherami migrate` instead of Wrangler, and rebuild with `pnpm exec cherami build`, before the new version starts. See [Deploy on a Node server](/docs/guides/node/#upgrade).
+
 Keep your app's `cherami/host` on the same tag as the board: run `cherami upgrade` there too, or install the tag `upgrade` printed.
 
 **Check:** `pnpm exec wrangler d1 migrations list DB --remote` reports no migrations left to apply, and the deployed board loads.

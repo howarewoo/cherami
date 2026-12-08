@@ -9,6 +9,7 @@ export default defineConfig({
     config: "src/config/index.ts",
     testing: "src/testing.ts",
     cli: "src/cli/index.ts",
+    node: "src/node/index.ts",
   },
   outDir: "../../dist/lib",
   format: "esm",
@@ -17,10 +18,18 @@ export default defineConfig({
   fixedExtension: false,
   dts: true,
   clean: true,
-  // Hosts install no dependencies: Hono, jose and the MCP SDK (with zod) are bundled. Vitest stays the host's own.
+  // Workers hosts install no dependencies: Hono, jose and the MCP SDK (with zod) are bundled, and
+  // so is Hono's Node server for cherami/node (node.js only). Vitest stays the host's own, and so
+  // does @libsql/client, which a libSQL host installs (it has native parts, so can't be bundled).
   deps: {
-    alwaysBundle: [/^hono(\/|$)/, /^jose(\/|$)/, /^@modelcontextprotocol\/sdk(\/|$)/, /^zod(\/|$)/],
-    neverBundle: [/^node:/, "vitest"],
+    alwaysBundle: [
+      /^hono(\/|$)/,
+      /^@hono\/node-server(\/|$)/,
+      /^jose(\/|$)/,
+      /^@modelcontextprotocol\/sdk(\/|$)/,
+      /^zod(\/|$)/,
+    ],
+    neverBundle: [/^node:/, "vitest", /^@libsql\//],
     onlyBundle: false,
     dts: { alwaysBundle: [/^jose(\/|$)/] },
   },

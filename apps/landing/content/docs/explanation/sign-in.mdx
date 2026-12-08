@@ -36,7 +36,7 @@ The token is a JWT signed with a key published at `host.jwksUrl`. Its header has
 | `jti`   | A unique ID; the board accepts each token once            |
 | `nonce` | The `cherami_state` from `returnTo`                       |
 
-The board ignores any other claim, such as an email, and never stores it. It allows 30 seconds of clock difference between your server and Cloudflare's.
+The board ignores any other claim, such as an email, and never stores it. It allows 30 seconds of clock difference between your server and the board's.
 
 ## Keys and caching
 

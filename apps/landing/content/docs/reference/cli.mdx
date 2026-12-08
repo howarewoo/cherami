@@ -11,6 +11,7 @@ The package installs a `cherami` command. Run it with `pnpm exec cherami` in the
 | `cherami upgrade` | Moves the board to a newer release and prints what changed.                                  |
 | `cherami build`   | Copies the prebuilt board UI and your brand files into `dist/client`, for Wrangler's assets. |
 | `cherami theme`   | Writes `theme.css` from W3C Design Tokens. See [Write a theme](/docs/guides/theme/).         |
+| `cherami migrate` | Applies the board's migrations to a Node server's database.                                  |
 
 ## cherami init
 
@@ -189,3 +190,29 @@ pnpm exec cherami theme <tokens.json…> --map <mapping.json> [--out theme.css]
 ```
 
 Writes `theme.css` from W3C Design Tokens and a mapping of `--ca-*` variables to tokens, or prints it without `--out`. See [Write a theme](/docs/guides/theme/).
+
+## cherami migrate
+
+```sh
+pnpm exec cherami migrate [--database <url>]
+```
+
+Applies the board's pending migrations to the database of a board on a [Node server](/docs/guides/node/), in order, each one in a transaction. A Worker's D1 database doesn't use it: Wrangler applies those with `wrangler d1 migrations apply`.
+
+| Option             | Does                                                                                                                                                  |
+| ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--database <url>` | The database to migrate: a libSQL URL, such as `file:board.db` for a local file or `libsql://<database>.turso.io` for Turso. Default: `DATABASE_URL`. |
+
+A Turso database's token comes from the `DATABASE_AUTH_TOKEN` environment variable, so it never shows up in your shell history or process list. A libSQL database needs `@libsql/client` installed beside `cherami`.
+
+It records each migration it applies in a `cherami_migrations` table, so running it again applies only what a new release added, and a second run changes nothing. A migration that fails is rolled back whole and isn't recorded, so you can fix the cause and run it again.
+
+It runs only when you run it. A board's server never applies migrations when it starts, and neither `cherami init` nor `cherami upgrade` runs it. Run it from your deploy script, before the new server starts, the same way a Worker's `deploy` script runs `wrangler d1 migrations apply` before `wrangler deploy`.
+
+| Message                                                                                             | Means                                                                |
+| --------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| `cherami migrate needs --database or DATABASE_URL`                                                  | Pass the database's URL, or set `DATABASE_URL`.                      |
+| `cherami migrate: can't migrate a <scheme> database; use a libSQL URL (file:, libsql://, https://)` | The URL isn't a database it knows. Use a `file:` or `libsql://` URL. |
+| `cherami migrate: a libSQL database needs @libsql/client; install it beside cherami`                | Install `@libsql/client` in the board's folder.                      |
+
+It exits with 0 when the database is up to date, and with 1 when something failed.

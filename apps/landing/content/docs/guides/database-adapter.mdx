@@ -1,9 +1,9 @@
 ---
 title: Write a database adapter
-description: Store a board somewhere other than D1 by implementing the Database interface, testing it with the shared contract suite and passing it to createWorker.
+description: Store a board somewhere other than D1 or libSQL by implementing the Database interface, testing it with the shared contract suite and passing it to createWorker or serve.
 ---
 
-The board stores everything through one interface, `Database`. The built-in adapter, `d1Database`, uses Cloudflare D1, and it's the only one that ships. Write your own when your board's data has to live elsewhere.
+The board stores everything through one interface, `Database`. Two adapters ship: `d1Database` for Cloudflare D1 on a Worker, and `libsqlDatabase` for libSQL (a local SQLite file or Turso) on a [Node server](/docs/guides/node/). Write your own when your board's data has to live elsewhere.
 
 Before you start, read the [`Database` interface](/docs/reference/adapters/#database). Your adapter has to behave exactly as it describes; the contract suite checks that it does.
 
@@ -40,7 +40,7 @@ Keep these rules from the interface in mind:
 
 ## 2. Run the contract suite
 
-`cherami/testing` exports `databaseContract`, the same suite the D1 adapter passes. Install Vitest, then call it with a setup function that returns a fresh, empty database for each test:
+`cherami/testing` exports `databaseContract`, the same suite the D1 and libSQL adapters pass. Install Vitest, then call it with a setup function that returns a fresh, empty database for each test:
 
 ```sh
 pnpm add -D vitest
@@ -82,12 +82,14 @@ The `env` type declares only `DB` and `ASSETS`, the built-in adapter's bindings,
 
 **Check:** run `pnpm exec wrangler dev`, sign in, post and vote. The post and the vote are stored in your database.
 
+On a Node server, pass your adapter to `serve` from `cherami/node` instead: `serve({ config, database: myDatabase(client) })`. See [Deploy on a Node server](/docs/guides/node/).
+
 ## Ship its migrations
 
-Your adapter owns its schema. The board's D1 migrations in `node_modules/cherami/dist/migrations` are for `d1Database` only, so:
+Your adapter owns its schema. The board's migrations in `node_modules/cherami/dist/migrations` are for its SQLite adapters, `d1Database` and `libsqlDatabase`, only, so:
 
 1. Keep your schema changes as migration files beside your adapter, in the order they apply.
-2. Apply them with your database's own tool before you deploy a Worker that needs them, the same way the board's D1 migrations are applied before a deploy.
+2. Apply them with your database's own tool before you deploy a board that needs them, the same way the board's own migrations are applied before a deploy.
 3. When you upgrade Cher Ami, check the changelog for changes to the `Database` interface, update your adapter and its migrations to match, and run the contract suite again.
 
 If your adapter is another D1 schema, point `migrations_dir` in `wrangler.jsonc` at your own folder and keep using `wrangler d1 migrations apply`.

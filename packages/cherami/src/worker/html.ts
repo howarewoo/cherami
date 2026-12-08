@@ -9,11 +9,30 @@ const scriptJson = (value: unknown) =>
     .replace(/\u2028/g, "\\u2028")
     .replace(/\u2029/g, "\\u2029");
 
+const escapeText = (text: string) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
 /**
  * Writes the board's brand into the app shell: title, favicon, colour scheme, the host theme and
- * custom CSS (custom CSS last), and the public config the web app reads on start.
+ * custom CSS (custom CSS last), and the public config the web app reads on start. Plain string
+ * edits of the prebuilt index.html, so every platform renders the same page.
  */
 export function renderShell(response: Response, config: BoardConfig): Response {
+  const headers = new Headers(response.headers);
+  headers.set("cache-control", "no-cache");
+  headers.delete("etag");
+  headers.delete("last-modified");
+  headers.delete("content-length");
+  const page = response.text().then((html) => brandShell(html, config));
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      controller.enqueue(new TextEncoder().encode(await page));
+      controller.close();
+    },
+  });
+  return new Response(body, { status: response.status, headers });
+}
+
+function brandShell(html: string, config: BoardConfig): string {
   const title = [config.label, config.name].filter(Boolean).join(", ");
   const head = [
     config.favicon ? `<link rel="icon" href="${escapeAttr(config.favicon)}">` : "",
@@ -21,14 +40,9 @@ export function renderShell(response: Response, config: BoardConfig): Response {
     config.customCss ? `<link rel="stylesheet" href="${escapeAttr(config.customCss)}">` : "",
     `<script id="cherami-config" type="application/json">${scriptJson(publicConfig(config))}</script>`,
   ].join("");
-  const rewritten = new HTMLRewriter()
-    .on("html", { element: (el) => void el.setAttribute("data-ca-scheme", config.colorScheme) })
-    .on("title", { element: (el) => void el.setInnerContent(title) })
-    .on("head", { element: (el) => void el.append(head, { html: true }) })
-    .transform(response);
-  const headers = new Headers(rewritten.headers);
-  headers.set("cache-control", "no-cache");
-  headers.delete("etag");
-  headers.delete("last-modified");
-  return new Response(rewritten.body, { status: rewritten.status, headers });
+  const scheme = ` data-ca-scheme="${escapeAttr(config.colorScheme)}"`;
+  return html
+    .replace(/<html\b([^>]*)>/i, (_, attributes: string) => `<html${attributes}${scheme}>`)
+    .replace(/<title>[\s\S]*?<\/title>/i, () => `<title>${escapeText(title)}</title>`)
+    .replace(/<\/head>/i, () => `${head}</head>`);
 }
