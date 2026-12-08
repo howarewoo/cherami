@@ -86,7 +86,8 @@ export function checkReturnTo(
 ): { returnTo: string; state: string } | null {
   if (typeof returnTo !== "string" || !URL.canParse(returnTo)) return null;
   const url = new URL(returnTo);
-  if (url.origin !== originOf(boardOrigin)) return null;
+  // User info (`https://u:p@board/`) is the board's origin too, but no board link has it.
+  if (url.origin !== originOf(boardOrigin) || url.username || url.password) return null;
   const state = url.searchParams.get(STATE_PARAM);
   if (!isId(state)) return null;
   url.hash = "";

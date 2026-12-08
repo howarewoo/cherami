@@ -75,7 +75,8 @@ export function workerInputs(env: Env, adapters: Adapters): InputsFor {
     ...(adapters.auth ? { auth: adapters.auth(env, config) } : {}),
     assets: env.ASSETS,
     storage: adapters.storage ? adapters.storage(env, config) : env.IMAGES ? r2Storage(env.IMAGES) : null,
-    secret: env.CHERAMI_SECRET,
+    // An empty value counts as unset, so a stray `CHERAMI_SECRET=` never stops a key-pair board.
+    secret: env.CHERAMI_SECRET || undefined,
   });
 }
 

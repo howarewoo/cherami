@@ -180,6 +180,7 @@ describe("cherami/host with the shared secret", () => {
       ["the board's host as user info", "https://feedback.lantern.example@evil.example/?cherami_state=s1"],
       ["another scheme", "http://feedback.lantern.example/?cherami_state=s1"],
       ["another port", "https://feedback.lantern.example:8443/?cherami_state=s1"],
+      ["user info on the board's own origin", "https://u:p@feedback.lantern.example/?cherami_state=s1"],
       ["a scheme-relative URL", "//evil.example/?cherami_state=s1"],
       ["a scheme-relative URL with backslashes", "\\\\evil.example/?cherami_state=s1"],
       ["backslashes after the scheme", "https:\\\\evil.example/?cherami_state=s1"],

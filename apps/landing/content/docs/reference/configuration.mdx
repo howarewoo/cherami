@@ -103,7 +103,7 @@ The secret the board shares with your app, for sign-in. It's an environment vari
 | Vercel                | `vercel env add CHERAMI_SECRET production`. `createFunction` reads it. Or pass `secret` to `createFunction`.   |
 | Your app's own Worker | The same `CHERAMI_SECRET` binding: `createWorker(config)` reads it from the env, as your sign-in route does.   |
 
-It must be at least 32 bytes, and it's used as it is: its characters are the key, never decoded from base64 or hex. `cherami init` makes 32 random bytes, written as 43 base64url characters. With it set and `host` in the config, the board accepts HS256 tokens signed with it. With `host.jwksUrl` (or `keys`) as well, it accepts both, each checked only its own way. The board never logs it or returns it from any route.
+It must be at least 32 bytes, and it's used as it is: its characters are the key, never decoded from base64 or hex. `cherami init` makes 32 random bytes, written as 43 base64url characters. With it set and `host` in the config, the board accepts HS256 tokens signed with it. With `host.jwksUrl` (or `keys`) as well, it accepts both, each checked only its own way. The board never logs it or returns it from any route. An empty `CHERAMI_SECRET` counts as unset.
 
 ## Labels
 

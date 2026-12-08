@@ -157,6 +157,8 @@ describe("cherami/node", () => {
       await expect(start()).rejects.toThrow("CHERAMI_SECRET is 31 bytes");
       delete process.env.CHERAMI_SECRET;
       await expect(start()).rejects.toThrow("`host.jwksUrl` is missing and CHERAMI_SECRET isn't set");
+      process.env.CHERAMI_SECRET = "";
+      await expect(start()).rejects.toThrow("`host.jwksUrl` is missing and CHERAMI_SECRET isn't set");
     } finally {
       process.env.CHERAMI_SECRET = SECRET;
     }

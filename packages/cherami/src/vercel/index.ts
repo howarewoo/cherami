@@ -45,7 +45,7 @@ export function createFunction(options: FunctionOptions): BoardFunction {
   const handler = createHandler(config, {
     database: options.database,
     ...(options.auth !== undefined ? { auth: options.auth } : {}),
-    secret: options.secret ?? process.env.CHERAMI_SECRET,
+    secret: options.secret ?? (process.env.CHERAMI_SECRET || undefined),
     assets: nodeAssets(options.client ?? fileURLToPath(new URL("../client", import.meta.url))),
   });
   const origin = config.origin?.replace(/\/+$/, "");

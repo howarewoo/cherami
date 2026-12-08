@@ -55,7 +55,7 @@ export async function serve(options: ServeOptions): Promise<BoardServer> {
   const handler = createHandler(config, {
     database: options.database,
     ...(options.auth !== undefined ? { auth: options.auth } : {}),
-    secret: options.secret ?? process.env.CHERAMI_SECRET,
+    secret: options.secret ?? (process.env.CHERAMI_SECRET || undefined),
     assets: nodeAssets(options.assets ?? "dist/client"),
   });
   const origin = config.origin?.replace(/\/+$/, "");

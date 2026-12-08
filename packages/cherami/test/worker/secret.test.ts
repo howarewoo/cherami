@@ -175,6 +175,13 @@ describe("a board with CHERAMI_SECRET", () => {
     expect(() => loadBoard(inputs, new Request(ORIGIN), resolveConfig(example))).toThrow(/at least 32/);
   });
 
+  it("treats an empty CHERAMI_SECRET as unset, so a key-pair board still starts", async () => {
+    const keyPairBoard = createWorker(keyPair);
+    const response = await keyPairBoard.fetch!(new Request(`${ORIGIN}/api/posts`) as never, boardEnv("") as never, ctx);
+    expect(response.status).toBe(200);
+    expect((await onSecretBoard(new Request(`${ORIGIN}/api/posts`), "")).status).toBe(500);
+  });
+
   it("needs the secret or keys to start", async () => {
     expect((await onSecretBoard(new Request(`${ORIGIN}/api/posts`), null)).status).toBe(500);
     expect(() => jwtAuth({ origin: ORIGIN, host: resolveConfig(example).host! })).toThrow(
