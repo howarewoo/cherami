@@ -2,6 +2,22 @@
 
 All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://semver.org/); each release is a `vX.Y.Z` tag that hosts install with `pnpm add github:howarewoo/cherami#vX.Y.Z`. To release, rename `Unreleased` to the version and date (`## [0.1.0] - 2027-01-15`), merge that to main, and run `pnpm release` (see the README).
 
+## [Unreleased]
+
+Boards can let people attach up to 4 images to a new post. It's off by default, and boards that leave it off change nothing beyond the migration.
+
+To upgrade, apply the new migration `0005_images.sql` (the `post_images` table for image uploads, in `dist/migrations` and `dist/migrations-postgres`) before you deploy, whether or not you turn images on. A custom database adapter keeps working unchanged on boards that leave images off (its `images` is optional).
+
+### Added
+
+- Image uploads, off by default. `images: true` in `cherami.config.ts` lets a signed-in person attach up to 4 images (JPEG, PNG, WebP or GIF, 5 MB each) to a new post. The files go in an R2 bucket bound as `IMAGES`; a board with `images` on and no bucket refuses to start (on a Worker, every request answers 500 and the log says ``cherami: `images` is on, but the board has no file storage…``). Node and Vercel hosts can't store images yet. New guide: "Turn on image uploads".
+- `POST /api/images` uploads one image as the raw request body, for signed-in people on the board's own pages: the one route whose body isn't JSON. The board tells the type from the file's bytes (never SVG), refuses more than 5 MB, strips EXIF and XMP (with any GPS position) from JPEGs, and PNG and WebP metadata too, and stores the file under a random ID. Uploads are rate limited per person (30 in 10 minutes, 100 a day), and one never attached to a post is deleted after an hour.
+- `GET /api/images/<id>` serves an image from the board's own origin with its type, `X-Content-Type-Options: nosniff` and a long private cache. A hidden post's images answer 404 to everyone but admins.
+- `POST /api/posts` takes `images`, up to 4 IDs of the author's own uploads, attached all or none. `PostSummary.imageCount` and `PostDetail.images` (`{ id, url, width, height }`) appear on posts that have images, and the MCP's `get_post` gives the images' full URLs.
+- Admins remove an image with `DELETE /api/posts/<post>/images/<image>`: it's gone from the post at once, the post's history records `image_removed`, and `PUT` on the same address undoes it for 20 seconds. The file is deleted from the bucket by the clean-up after a write, 30 seconds or more after the removal, so it never races Undo. Turning `images` off later stops new uploads only: existing images keep showing, being served and being removable while the bucket stays bound. Without the bucket, posts show no images until it's back.
+- Migration `0005_images.sql`, in `dist/migrations` and `dist/migrations-postgres`: the `post_images` table. Expand-only.
+- `FileStorage`, the file storage adapter interface, with `r2Storage(bucket)` built in, `storage` in `createWorker`'s adapters and in `createHandler`'s inputs, and `storageContract` in `cherami/testing`. `Database` gains an optional `images` (`ImageRecords`); the D1, libSQL and Postgres adapters have it and pass the contract suite's new image cases. A custom database adapter without it keeps working on boards that leave images off.
+
 ## [0.3.0] - 2026-12-07
 
 A board can now run outside Cloudflare: on a plain Node server with a libSQL database (a SQLite file or Turso) or Postgres (Neon, Supabase or any Postgres server), in Docker, on Fly, Railway, Render or any VPS, or on Vercel with Turso or Postgres. Cloudflare Workers with D1 stays the default. `jwtAuth` can take your app's public keys in-process, so an app can serve the board from its own Worker. The board gains a Trending sort, and the new `cherami init` and `cherami upgrade` commands set a board up and move it to a newer release.

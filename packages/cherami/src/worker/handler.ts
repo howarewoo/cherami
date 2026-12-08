@@ -1,7 +1,7 @@
 import { brandUrl, resolveConfig } from "../config/resolve";
 import type { BoardConfig, CheramiConfig } from "../config/types";
 import { boardRoutes } from "./app";
-import type { BoardInputs } from "./board";
+import { checkInputs, type BoardInputs } from "./board";
 
 /** What a platform can pass with each request. Both are optional. */
 export interface RequestContext {
@@ -17,14 +17,17 @@ export type BoardHandler = (request: Request, context?: RequestContext) => Promi
 /**
  * The board as a platform-neutral handler, for a platform entry to serve: `createWorker` on
  * Cloudflare and `serve` in `cherami/node` are built on it. The config is checked once, here.
- * `inputs` are the board's database, sign-in and static files, or a function making them for the
- * resolved config.
+ * `inputs` are the board's database, sign-in, static files and file storage, or a function making
+ * them for the resolved config.
  */
 export function createHandler(
   config: CheramiConfig,
   inputs: BoardInputs | ((config: BoardConfig) => BoardInputs),
 ): BoardHandler {
-  const routes = boardRoutes(resolveConfig(config, brandUrl));
+  const board = resolveConfig(config, brandUrl);
+  const routes = boardRoutes(board);
+  // Fixed inputs are checked now, so a board with images on and no storage fails as it starts.
+  if (typeof inputs !== "function") checkInputs(board, inputs);
   const inputsFor = typeof inputs === "function" ? inputs : () => inputs;
   return async (request, context = {}) =>
     routes.fetch(request, {

@@ -3,7 +3,7 @@ title: Deploy on Vercel
 description: Run the board as a Vercel Function with its files on Vercel's CDN and its data in Turso or Postgres (Neon or Supabase), at feedback.<your domain>.
 ---
 
-The [Quick start](/docs/quick-start/) puts the board on a Cloudflare Worker with D1, and that's still the simplest way to run it. When your project lives on Vercel, the board can live there too: a Vercel Function answers its pages, API and `/mcp`, Vercel's CDN serves its UI and brand files, and its data is in a [Turso](https://turso.tech) or Postgres database, such as Neon or Supabase. The board looks and works the same on both.
+The [Quick start](/docs/quick-start/) puts the board on a Cloudflare Worker with D1, and that's still the simplest way to run it. When your project lives on Vercel, the board can live there too: a Vercel Function answers its pages, API and `/mcp`, Vercel's CDN serves its UI and brand files, and its data is in a [Turso](https://turso.tech) or Postgres database, such as Neon or Supabase. The board looks and works the same on both, except that a Vercel deploy can't turn on [image uploads](/docs/guides/images/) yet: they need an R2 bucket, which only a Worker can bind.
 
 This guide sets up a board for Lantern in `apps/feedback`, deploys it as its own Vercel project, and puts it on `feedback.lantern.example`. Use your own names wherever you see Lantern. The repository's [`examples/vercel-host`](https://github.com/howarewoo/cherami/tree/main/examples/vercel-host) is the same project, built with `vercel build` on every change.
 

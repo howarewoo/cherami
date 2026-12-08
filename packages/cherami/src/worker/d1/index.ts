@@ -1,6 +1,27 @@
 import { STATUSES, type Sort, type Status } from "../../config/types";
-import { InvalidCursor, TRENDING_WINDOW, type Database, type PostQuery, type SessionRecord } from "../database";
-import { excerpt, queryWords, type ModerationEvent, type PostDetail, type PostPage, type PostSummary } from "../posts";
+import {
+  IMAGE_CLAIM_RETRY,
+  IMAGE_DELETE_AFTER,
+  IMAGE_UNDO_WINDOW,
+  IMAGE_UPLOAD_TTL,
+  InvalidCursor,
+  InvalidImages,
+  TRENDING_WINDOW,
+  type Database,
+  type ImageRecord,
+  type PostQuery,
+  type SessionRecord,
+} from "../database";
+import { IMAGES_PER_POST } from "../images";
+import {
+  excerpt,
+  imageUrl,
+  queryWords,
+  type ModerationEvent,
+  type PostDetail,
+  type PostPage,
+  type PostSummary,
+} from "../posts";
 
 /**
  * The part of D1's API the SQL below uses. D1 has it natively; the libSQL adapter (../libsql)
@@ -19,8 +40,9 @@ export interface SqlDatabase {
 
 /**
  * The built-in database adapter: Cloudflare D1. Its schema lives in ./migrations (applied with
- * `wrangler d1 migrations apply`); `posts.vote_count` is kept in step with `votes` by triggers, and
- * `moderation_events` records who changed a post's status, visibility or text, and when.
+ * `wrangler d1 migrations apply`); `posts.vote_count` is kept in step with `votes` by triggers,
+ * `moderation_events` records who changed a post's status, visibility or text, and when, and
+ * `post_images` holds uploaded images' records (and who removed one, and when).
  */
 export function d1Database(db: D1Database): Database {
   return sqlDatabase(db);
@@ -99,13 +121,45 @@ export function sqlDatabase(db: SqlDatabase): Database {
     },
 
     async createPost(authorId, input, now) {
-      // One batch is one transaction: the post and its author's vote are written together or not at all.
+      const images = input.images ?? [];
+      if (images.length > IMAGES_PER_POST) throw new InvalidImages();
+      if (images.length) {
+        const row = await db
+          .prepare(
+            `SELECT COUNT(*) AS n FROM post_images WHERE id IN (SELECT value FROM json_each(?)) AND ${ATTACHABLE}`,
+          )
+          .bind(JSON.stringify(images), authorId, now - IMAGE_UPLOAD_TTL)
+          .first<{ n: number }>();
+        if (row?.n !== images.length) throw new InvalidImages();
+      }
+      // One batch is one transaction: the post, its images and its author's vote are written
+      // together or not at all. UPDATE leaves last_insert_rowid() alone, so it stays the post's id
+      // until the vote is inserted.
+      const attach = images.map((id, position) =>
+        db
+          .prepare(`UPDATE post_images SET post_id = last_insert_rowid(), position = ? WHERE id = ? AND ${ATTACHABLE}`)
+          .bind(position, id, authorId, now - IMAGE_UPLOAD_TTL),
+      );
+      // If an image was claimed for deletion since the check above, setting the title to null
+      // breaks its NOT NULL constraint, which rolls the whole batch back.
+      const guard = images.length
+        ? [
+            db
+              .prepare(
+                `UPDATE posts SET title = NULL WHERE id = last_insert_rowid()
+                 AND (SELECT COUNT(*) FROM post_images WHERE post_id = last_insert_rowid()) <> ?`,
+              )
+              .bind(images.length),
+          ]
+        : [];
       const [inserted] = await db.batch<{ id: number }>([
         db
           .prepare(
             "INSERT INTO posts (title, details, author_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id",
           )
           .bind(input.title, input.details, authorId, now, now),
+        ...attach,
+        ...guard,
         db
           .prepare("INSERT INTO votes (post_id, user_id, created_at) VALUES (last_insert_rowid(), ?, ?)")
           .bind(authorId, now),
@@ -205,8 +259,113 @@ export function sqlDatabase(db: SqlDatabase): Database {
           .bind(now),
       ]);
     },
+
+    images: {
+      async add(image, now) {
+        await db
+          .prepare(
+            "INSERT INTO post_images (id, uploader_id, type, size, width, height, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          )
+          .bind(image.id, image.uploaderId, image.type, image.size, image.width, image.height, now)
+          .run();
+      },
+
+      async find(id) {
+        const row = await db
+          .prepare(
+            `SELECT i.id, i.type, i.size, i.post_id, p.hidden, (i.removed_at IS NOT NULL OR i.deleted_at IS NOT NULL) AS removed
+             FROM post_images i LEFT JOIN posts p ON p.id = i.post_id WHERE i.id = ?`,
+          )
+          .bind(id)
+          .first<ImageRow>();
+        return row ? imageRecord(row) : null;
+      },
+
+      async remove(postId, imageId, actorId, now) {
+        const result = await db
+          .prepare(
+            `UPDATE post_images SET removed_at = ?, removed_by = ?
+             WHERE id = ? AND post_id = ? AND removed_at IS NULL AND deleted_at IS NULL`,
+          )
+          .bind(now, actorId, imageId, postId)
+          .run();
+        return result.meta.changes === 1 ? getPost(db, postId, actorId, true) : null;
+      },
+
+      async restore(postId, imageId, now) {
+        const result = await db
+          .prepare(
+            `UPDATE post_images SET removed_at = NULL, removed_by = NULL
+             WHERE id = ? AND post_id = ? AND removed_at > ? AND claimed_at IS NULL AND deleted_at IS NULL`,
+          )
+          .bind(imageId, postId, now - IMAGE_UNDO_WINDOW)
+          .run();
+        return result.meta.changes === 1 ? getPost(db, postId, null, true) : null;
+      },
+
+      async claimFiles(now) {
+        const due = claimable(now);
+        const { results } = (
+          await db.batch<{ id: string }>([
+            db
+              .prepare(
+                `UPDATE post_images SET claimed_at = ?
+                 WHERE id IN (SELECT id FROM post_images WHERE ${due.sql} LIMIT 20) AND ${due.sql}
+                 RETURNING id`,
+              )
+              .bind(now, ...due.params, ...due.params),
+          ])
+        )[0] ?? { results: [] };
+        return results.map((row) => row.id);
+      },
+
+      async forgetFiles(ids, now) {
+        if (!ids.length) return;
+        const list = JSON.stringify(ids);
+        await db.batch([
+          db
+            .prepare("DELETE FROM post_images WHERE id IN (SELECT value FROM json_each(?)) AND post_id IS NULL")
+            .bind(list),
+          db
+            .prepare(
+              "UPDATE post_images SET deleted_at = ? WHERE id IN (SELECT value FROM json_each(?)) AND post_id IS NOT NULL",
+            )
+            .bind(now, list),
+        ]);
+      },
+    },
   };
 }
+
+/** An image the author may attach: their own, unattached, not expired (before ?) and not being deleted. */
+const ATTACHABLE = "uploader_id = ? AND post_id IS NULL AND claimed_at IS NULL AND created_at > ?";
+
+/** Images whose files are due for deletion, as a condition with its parameters. Shared with ../postgres. */
+export function claimable(now: number) {
+  return {
+    sql: `deleted_at IS NULL AND (claimed_at IS NULL OR claimed_at < ?)
+      AND ((post_id IS NULL AND created_at <= ?) OR (removed_at IS NOT NULL AND removed_at <= ?))`,
+    params: [now - IMAGE_CLAIM_RETRY, now - IMAGE_UPLOAD_TTL, now - IMAGE_DELETE_AFTER],
+  };
+}
+
+export interface ImageRow {
+  id: string;
+  type: ImageRecord["type"];
+  size: number;
+  post_id: number | null;
+  hidden: number | null;
+  removed: number;
+}
+
+export const imageRecord = (row: ImageRow): ImageRecord => ({
+  id: row.id,
+  type: row.type,
+  size: row.size,
+  postId: row.post_id,
+  hidden: row.hidden === 1,
+  removed: row.removed === 1,
+});
 
 /** A post row, as both SQL dialects return it (booleans as 0 or 1). Shared with ../postgres. */
 export interface PostRow {
@@ -224,6 +383,7 @@ export interface PostRow {
   hidden?: number;
   last_status?: string | null;
   last_visibility?: string | null;
+  image_count?: number;
 }
 
 export interface EventRow {
@@ -284,8 +444,23 @@ function summary(row: PostRow): PostSummary {
           hidden: row.hidden === 1,
           moderation: { status: parseEvent(row.last_status), visibility: parseEvent(row.last_visibility) },
         }),
+    ...(row.image_count ? { imageCount: row.image_count } : {}),
   };
 }
+
+/** How many images a post has, not counting removed ones. Shared with ../postgres. */
+export const imageCountColumn =
+  ", (SELECT COUNT(*) FROM post_images i WHERE i.post_id = p.id AND i.removed_at IS NULL) AS image_count";
+
+/** A post's images, in order. */
+export const IMAGES_SQL =
+  "SELECT id, width, height FROM post_images WHERE post_id = ? AND removed_at IS NULL ORDER BY position";
+/** A post's removed images, as history events, newest first. */
+export const IMAGE_EVENTS_SQL = `SELECT 'image_removed' AS kind, NULL AS status, a.display_name, i.removed_at AS created_at
+  FROM post_images i JOIN users a ON a.id = i.removed_by
+  WHERE i.post_id = ? AND i.removed_at IS NOT NULL ORDER BY i.removed_at DESC LIMIT 50`;
+
+export type ImageListRow = { id: string; width: number; height: number };
 
 // The viewer's vote as a column, or nothing for anonymous visitors.
 const votedColumn = (viewerId: number | null) =>
@@ -338,7 +513,7 @@ async function listPosts(db: SqlDatabase, query: PostQuery): Promise<PostPage> {
   const sourceParams = trending ? [windowEnd - TRENDING_WINDOW, windowEnd] : [];
   const list = db
     .prepare(
-      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${trending ? ", p.recent" : ""}${votedColumn(viewerId)}${moderationColumns(moderation)}
+      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${trending ? ", p.recent" : ""}${imageCountColumn}${votedColumn(viewerId)}${moderationColumns(moderation)}
        FROM ${source} p JOIN users u ON u.id = p.author_id
        WHERE ${where.join(" AND ")}
        ORDER BY ${keys.map((key) => `${key} DESC`).join(", ")}
@@ -379,17 +554,20 @@ async function getPost(
 ): Promise<PostDetail | null> {
   const select = db
     .prepare(
-      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${votedColumn(viewerId)}${moderationColumns(includeHidden)}
+      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${imageCountColumn}${votedColumn(viewerId)}${moderationColumns(includeHidden)}
        FROM posts p JOIN users u ON u.id = p.author_id
        WHERE p.id = ?${includeHidden ? "" : " AND p.hidden = 0"}`,
     )
     .bind(...(viewerId === null ? [] : [viewerId]), id);
+  const images = db.prepare(IMAGES_SQL).bind(id);
   if (!includeHidden) {
-    const row = await select.first<PostRow>();
-    return row ? detail(row) : null;
+    const [rows, imageRows] = await db.batch<unknown>([select, images]);
+    const row = rows?.results[0] as PostRow | undefined;
+    return row ? detail(row, imageRows?.results as ImageListRow[]) : null;
   }
-  const [rows, events] = await db.batch<unknown>([
+  const [rows, imageRows, events, imageEvents] = await db.batch<unknown>([
     select,
+    images,
     db
       .prepare(
         `SELECT e.kind, e.status, a.display_name, e.created_at
@@ -397,13 +575,37 @@ async function getPost(
          WHERE e.post_id = ? ORDER BY e.id DESC LIMIT 50`,
       )
       .bind(id),
+    db.prepare(IMAGE_EVENTS_SQL).bind(id),
   ]);
   const row = rows?.results[0] as PostRow | undefined;
   if (!row) return null;
-  return { ...detail(row), history: ((events?.results ?? []) as EventRow[]).map(toEvent) };
+  return {
+    ...detail(row, imageRows?.results as ImageListRow[]),
+    history: history(events?.results as EventRow[], imageEvents?.results as EventRow[]),
+  };
 }
 
-export function detail(row: PostRow): PostDetail {
+export function detail(row: PostRow, images: ImageListRow[] = []): PostDetail {
   const { excerpt: _excerpt, ...rest } = summary(row);
-  return { ...rest, details: row.details, updatedAt: iso(row.updated_at) };
+  return {
+    ...rest,
+    details: row.details,
+    updatedAt: iso(row.updated_at),
+    ...(images.length
+      ? { images: images.map(({ id, width, height }) => ({ id, url: imageUrl(id), width, height })) }
+      : {}),
+  };
+}
+
+/**
+ * A post's history, newest first, at most 50: its moderation events in their own order, with
+ * image removals placed before the first event older than each.
+ */
+export function history(events: EventRow[] = [], imageEvents: EventRow[] = []): ModerationEvent[] {
+  const merged = [...events];
+  for (const image of imageEvents) {
+    const at = merged.findIndex((event) => event.kind !== "image_removed" && event.created_at < image.created_at);
+    merged.splice(at === -1 ? merged.length : at, 0, image);
+  }
+  return merged.slice(0, 50).map(toEvent);
 }

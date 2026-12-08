@@ -195,6 +195,11 @@ export interface CheramiConfig {
   poweredBy?: boolean;
   /** Serve the read-only MCP server at /mcp, so agents can read the board. Defaults to true. */
   mcp?: boolean;
+  /**
+   * Let signed-in people attach up to 4 images to a new post. Defaults to false. Needs file
+   * storage (an R2 bucket bound as IMAGES on Cloudflare); the board refuses to start without it.
+   */
+  images?: boolean;
   labels?: Partial<Omit<Labels, "statuses" | "votes">> & {
     statuses?: Partial<Record<Status, string>>;
     votes?: Partial<Labels["votes"]>;
@@ -212,6 +217,8 @@ export interface PublicConfig {
   poweredBy: boolean;
   /** How to sign in through the host app, or null when the board is read-only. */
   signIn: { appName: string; url: string; origin: string } | null;
+  /** Whether the new-post sheet offers image uploads. */
+  images: boolean;
   labels: Labels;
 }
 

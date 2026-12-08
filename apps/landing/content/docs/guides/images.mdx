@@ -1,0 +1,80 @@
+---
+title: Turn on image uploads
+description: Let people attach up to 4 images to a new post, with an R2 bucket for the files, and know the limits, the privacy rules and how admins remove an image.
+---
+
+Image uploads are off unless you turn them on. With them on, a signed-in person can attach up to 4 images when they post an idea or bug, and everyone sees them on the post's page. Boards that leave them off work exactly as before.
+
+The files live in a Cloudflare R2 bucket. A Worker board is the only kind that can store images for now: a [Node server](/docs/guides/node/) or a [Vercel deploy](/docs/guides/vercel/) can't turn images on yet.
+
+## 1. Apply the migration
+
+Image uploads need the migration `0005_images.sql`, which adds the `post_images` table. Apply the board's migrations as you do for every upgrade:
+
+```sh
+pnpm exec wrangler d1 migrations apply DB --remote
+```
+
+## 2. Make a bucket and bind it
+
+1. Create a bucket for the board's images. Keep it for this board alone:
+
+   ```sh
+   pnpm exec wrangler r2 bucket create lantern-feedback-images
+   ```
+
+2. Bind it as `IMAGES` in `wrangler.jsonc`, beside `DB`:
+
+   ```jsonc title="wrangler.jsonc"
+   "r2_buckets": [
+     { "binding": "IMAGES", "bucket_name": "lantern-feedback-images" },
+   ],
+   ```
+
+The bucket stays private: the board serves every image itself, from its own address, so don't give the bucket a public URL or a custom domain. In `wrangler dev`, the binding is a local bucket on your computer.
+
+## 3. Turn on images
+
+Set `images: true` in the board's config, then deploy:
+
+```ts title="cherami.config.ts"
+export default defineConfig({
+  // …
+  images: true,
+});
+```
+
+If `images` is on and the board has no bucket, the board refuses to start, so a missing binding never reaches someone's first upload. On a Worker, whose bindings arrive with each request, every request answers 500 and the log says:
+
+> cherami: `images` is on, but the board has no file storage. On Cloudflare, bind an R2 bucket as IMAGES in wrangler.jsonc; Node and Vercel hosts can't store images yet. Or turn `images` off.
+
+A board with its own database adapter needs one that stores images (its `images` field), or it stops with "cherami: `images` is on, but the database adapter doesn't store images (it has no `images`)." The built-in D1, libSQL and Postgres adapters all do. See [Write a database adapter](/docs/guides/database-adapter/#images).
+
+## Limits
+
+| Limit         | Value                                                                                       |
+| ------------- | ------------------------------------------------------------------------------------------- |
+| Per post      | 4 images, attached when the post is made. Authors can't add, change or remove images later. |
+| Types         | JPEG, PNG, WebP and GIF. SVG and every other type are refused.                              |
+| Size          | 5 MB per file.                                                                              |
+| Uploads       | 30 per person in 10 minutes and 100 in a day. A person over the limit is asked to wait.     |
+| Unused images | An image uploaded but never posted is deleted after an hour.                                |
+
+## What the board checks
+
+- **The type, from the file itself.** The board reads the first bytes of each file to tell JPEG, PNG, WebP and GIF apart. The file's name and the type the browser claims are ignored, so a text file renamed to `.png` is refused.
+- **Location and other metadata.** The board removes EXIF and XMP from every JPEG before it stores it, including the place a phone photo was taken, so a photo can't publish where someone lives even if the browser step was skipped. It removes the same data from PNG and WebP files. A JPEG loses its rotation flag with the rest, so a photo uploaded without the board's page that relied on it can show turned.
+- **Random names.** Each image is stored and served under a random ID, never under the uploader's file name.
+- **Serving.** Images are served from the board's own address, at `/api/images/<id>`, with their real type, `X-Content-Type-Options: nosniff` and a long private cache. The images of a hidden post answer 404 to everyone but admins, and so do removed images and uploads that were never posted.
+
+## Remove an image
+
+Admins can remove any image from a post. Removing one takes it off the post at once, for everyone, and records "Image removed by Rae T." in the post's history. Its file is deleted from the bucket about 30 seconds later, once the chance to undo has passed: the board deletes it during the clean-up after the next write. Undo, within those seconds, puts the image back as it was.
+
+The API behind it: `DELETE /api/posts/<post>/images/<image>` removes an image, and `PUT` on the same address undoes the removal for up to 20 seconds. Both are for admins only.
+
+## Turn images off later
+
+Setting `images` back to `false` stops new uploads only. Posts that already have images keep showing them, the board keeps serving them, and admins can still remove them.
+
+Keep the `IMAGES` binding as long as posts have images. Without it, the board starts, but shows no images on any post and answers 404 for their addresses. Their records stay, so putting the binding back brings them back.

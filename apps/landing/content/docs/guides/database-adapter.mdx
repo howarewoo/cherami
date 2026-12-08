@@ -84,6 +84,16 @@ The `env` type declares only `DB` and `ASSETS`, the built-in adapter's bindings,
 
 On a Node server, pass your adapter to `serve` from `cherami/node` instead: `serve({ config, database: myDatabase(client) })`. See [Deploy on a Node server](/docs/guides/node/). On Vercel, pass it to `createFunction` from `cherami/vercel` the same way; see [Deploy on Vercel](/docs/guides/vercel/).
 
+## Images
+
+`images` on `Database` is optional. Leave it out and your adapter works on every board that leaves [image uploads](/docs/guides/images/) off; a board that turns them on refuses to start with it. To support images, give your adapter an `images` object with the [`ImageRecords`](/docs/reference/adapters/#imagerecords) methods, and:
+
+- Give each post with images an `imageCount` in `listPosts` and `getPost`, and its `images` in `getPost`, leaving out removed images. Leave both fields out for a post without images.
+- Attach a new post's `images` in the same transaction as the post, all or none, and throw `InvalidImages` when one isn't the author's own unattached upload from the last hour.
+- Make claiming a file for deletion atomic with attaching and restoring it, so an image is either deleted or kept, never both.
+
+The contract suite runs its image cases only for an adapter with `images`.
+
 ## Ship its migrations
 
 Your adapter owns its schema. The board's migrations are for its own adapters only: `node_modules/cherami/dist/migrations` for `d1Database` and `libsqlDatabase`, and `node_modules/cherami/dist/migrations-postgres` for `postgresDatabase`. Each folder has the same numbered migrations, so a schema change reaches every adapter in the same release. For your own adapter:

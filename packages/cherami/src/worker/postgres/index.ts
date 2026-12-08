@@ -1,5 +1,29 @@
-import { TRENDING_WINDOW, type Database, type PostQuery, type SessionRecord } from "../database";
-import { decodeCursor, detail, postPage, toEvent, type CountRow, type EventRow, type PostRow } from "../d1";
+import {
+  IMAGE_UNDO_WINDOW,
+  IMAGE_UPLOAD_TTL,
+  InvalidImages,
+  TRENDING_WINDOW,
+  type Database,
+  type PostQuery,
+  type SessionRecord,
+} from "../database";
+import {
+  claimable,
+  decodeCursor,
+  detail,
+  history,
+  IMAGE_EVENTS_SQL,
+  imageCountColumn,
+  imageRecord,
+  IMAGES_SQL,
+  postPage,
+  type CountRow,
+  type EventRow,
+  type ImageListRow,
+  type ImageRow,
+  type PostRow,
+} from "../d1";
+import { IMAGES_PER_POST } from "../images";
 import { queryWords, type ModerationEvent, type PostDetail, type PostPage } from "../posts";
 
 type Row = Record<string, unknown>;
@@ -120,7 +144,9 @@ export function postgresDatabase(pool: PostgresPool): Database {
     },
 
     async createPost(authorId, input, now) {
-      // The post and its author's vote are written together or not at all.
+      const images = input.images ?? [];
+      if (images.length > IMAGES_PER_POST) throw new InvalidImages();
+      // The post, its images and its author's vote are written together or not at all.
       const id = await transaction(async (db) => {
         const [inserted] = await query<{ id: number }>(
           db,
@@ -128,6 +154,17 @@ export function postgresDatabase(pool: PostgresPool): Database {
           [input.title, input.details, authorId, now, now],
         );
         if (!inserted) throw new Error("post insert returned no row");
+        if (images.length) {
+          // The row locks make this take turns with a prune claiming the same images.
+          const attached = await query(
+            db,
+            `UPDATE post_images SET post_id = ?, position = array_position(?::text[], id) - 1
+             WHERE id = ANY(?::text[]) AND uploader_id = ? AND post_id IS NULL AND claimed_at IS NULL AND created_at > ?
+             RETURNING id`,
+            [inserted.id, images, images, authorId, now - IMAGE_UPLOAD_TTL],
+          );
+          if (attached.length !== images.length) throw new InvalidImages();
+        }
         await query(db, "INSERT INTO votes (post_id, user_id, created_at) VALUES (?, ?, ?)", [
           inserted.id,
           authorId,
@@ -220,6 +257,70 @@ export function postgresDatabase(pool: PostgresPool): Database {
         ].map((sql) => query(pool, sql, [now])),
       );
     },
+
+    images: {
+      async add(image, now) {
+        await query(
+          pool,
+          "INSERT INTO post_images (id, uploader_id, type, size, width, height, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+          [image.id, image.uploaderId, image.type, image.size, image.width, image.height, now],
+        );
+      },
+
+      async find(id) {
+        const row = await first<ImageRow>(
+          `SELECT i.id, i.type, i.size, i.post_id, p.hidden, (i.removed_at IS NOT NULL OR i.deleted_at IS NOT NULL) AS removed
+           FROM post_images i LEFT JOIN posts p ON p.id = i.post_id WHERE i.id = ?`,
+          [id],
+        );
+        return row ? imageRecord(row) : null;
+      },
+
+      async remove(postId, imageId, actorId, now) {
+        const removed = await query(
+          pool,
+          `UPDATE post_images SET removed_at = ?, removed_by = ?
+           WHERE id = ? AND post_id = ? AND removed_at IS NULL AND deleted_at IS NULL RETURNING id`,
+          [now, actorId, imageId, postId],
+        );
+        return removed.length ? getPost(pool, postId, actorId, true) : null;
+      },
+
+      async restore(postId, imageId, now) {
+        const restored = await query(
+          pool,
+          `UPDATE post_images SET removed_at = NULL, removed_by = NULL
+           WHERE id = ? AND post_id = ? AND removed_at > ? AND claimed_at IS NULL AND deleted_at IS NULL RETURNING id`,
+          [imageId, postId, now - IMAGE_UNDO_WINDOW],
+        );
+        return restored.length ? getPost(pool, postId, null, true) : null;
+      },
+
+      async claimFiles(now) {
+        // The outer condition is checked again on each row as it's locked, so a concurrent
+        // attach or restore wins or loses whole.
+        const due = claimable(now);
+        const claimed = await query<{ id: string }>(
+          pool,
+          `UPDATE post_images SET claimed_at = ?
+           WHERE id IN (SELECT id FROM post_images WHERE ${due.sql} LIMIT 20 FOR UPDATE SKIP LOCKED) AND ${due.sql}
+           RETURNING id`,
+          [now, ...due.params, ...due.params],
+        );
+        return claimed.map((row) => row.id);
+      },
+
+      async forgetFiles(ids, now) {
+        if (!ids.length) return;
+        await transaction(async (db) => {
+          await query(db, "DELETE FROM post_images WHERE id = ANY(?::text[]) AND post_id IS NULL", [ids]);
+          await query(db, "UPDATE post_images SET deleted_at = ? WHERE id = ANY(?::text[]) AND post_id IS NOT NULL", [
+            now,
+            ids,
+          ]);
+        });
+      },
+    },
   };
 }
 
@@ -295,7 +396,7 @@ async function listPosts(pool: PostgresPool, query: PostQuery): Promise<PostPage
   const sourceParams = trending ? [windowEnd - TRENDING_WINDOW, windowEnd] : [];
   const list = pool.query(
     numbered(
-      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${trending ? ", p.recent" : ""}${votedColumn(viewerId)}${moderationColumns(query.moderation ?? false)}
+      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${trending ? ", p.recent" : ""}${imageCountColumn}${votedColumn(viewerId)}${moderationColumns(query.moderation ?? false)}
        FROM ${source} p JOIN users u ON u.id = p.author_id
        WHERE ${where.join(" AND ")}
        ORDER BY ${keys.map((key) => `${key} DESC`).join(", ")}
@@ -317,24 +418,30 @@ async function getPost(
 ): Promise<PostDetail | null> {
   const select = pool.query(
     numbered(
-      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${votedColumn(viewerId)}${moderationColumns(includeHidden)}
+      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${imageCountColumn}${votedColumn(viewerId)}${moderationColumns(includeHidden)}
        FROM posts p JOIN users u ON u.id = p.author_id
        WHERE p.id = ?${includeHidden ? "" : " AND NOT p.hidden"}`,
     ),
     [...(viewerId === null ? [] : [viewerId]), id],
   );
+  const images = pool.query(numbered(IMAGES_SQL), [id]);
   if (!includeHidden) {
-    const [row] = rows(await select) as unknown as PostRow[];
-    return row ? detail(row) : null;
+    const [selected, imageRows] = await Promise.all([select, images]);
+    const [row] = rows(selected) as unknown as PostRow[];
+    return row ? detail(row, imageRows.rows as ImageListRow[]) : null;
   }
-  const history = pool.query(
+  const events = pool.query(
     `SELECT e.kind, e.status, a.display_name, e.created_at
      FROM moderation_events e JOIN users a ON a.id = e.actor_id
      WHERE e.post_id = $1 ORDER BY e.id DESC LIMIT 50`,
     [id],
   );
-  const [selected, events] = await Promise.all([select, history]);
+  const imageEvents = pool.query(numbered(IMAGE_EVENTS_SQL), [id]);
+  const [selected, imageRows, eventRows, imageEventRows] = await Promise.all([select, images, events, imageEvents]);
   const [row] = rows(selected) as unknown as PostRow[];
   if (!row) return null;
-  return { ...detail(row), history: (rows(events) as unknown as EventRow[]).map(toEvent) };
+  return {
+    ...detail(row, imageRows.rows as ImageListRow[]),
+    history: history(rows(eventRows) as unknown as EventRow[], rows(imageEventRows) as unknown as EventRow[]),
+  };
 }

@@ -8,6 +8,7 @@ declare global {
     interface Env {
       DB: D1Database;
       ASSETS: Fetcher;
+      IMAGES: R2Bucket;
       TEST_MIGRATIONS: D1Migration[];
     }
   }

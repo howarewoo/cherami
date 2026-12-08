@@ -17,6 +17,7 @@ export default defineConfig({
             miniflare: {
               compatibilityDate: "2026-12-01",
               d1Databases: ["DB"],
+              r2Buckets: ["IMAGES"],
               bindings: { TEST_MIGRATIONS: await readD1Migrations("./src/worker/d1/migrations") },
             },
           })),

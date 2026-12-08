@@ -1,5 +1,14 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { InvalidCursor, type Database } from "../../src/worker/database";
+import {
+  IMAGE_CLAIM_RETRY,
+  IMAGE_DELETE_AFTER,
+  IMAGE_UNDO_WINDOW,
+  IMAGE_UPLOAD_TTL,
+  InvalidCursor,
+  InvalidImages,
+  type Database,
+  type ImageRecords,
+} from "../../src/worker/database";
 
 /**
  * The database adapter contract: every adapter must pass it. An adapter's test file calls
@@ -448,6 +457,173 @@ export function databaseContract(name: string, setup: () => Promise<ContractSubj
         expect(await db.countRequest("post:u1", T0, T0 + MINUTE)).toBe(2);
         expect(await db.countRequest("post:u2", T0, T0 + MINUTE)).toBe(1);
         expect(await db.countRequest("post:u1", T0 + MINUTE, T0 + 2 * MINUTE)).toBe(1);
+      });
+    });
+
+    describe("images", () => {
+      // Image records are optional: an adapter without `images` skips these.
+      let images: ImageRecords;
+      beforeEach(({ skip }) => {
+        if (!db.images) skip();
+        images = db.images!;
+      });
+      let n = 0;
+      // Image IDs are 22 URL-safe characters.
+      const upload = async (uploaderId: number, at = T0, size = { width: 800, height: 600 }) => {
+        const id = `img${String(++n).padStart(19, "0")}`;
+        await images.add({ id, uploaderId, type: "image/png", size: 1234, ...size }, at);
+        return id;
+      };
+      const withImages = (authorId: number, ids: string[], at = T0) =>
+        db.createPost(authorId, { title: "With images", details: "", images: ids }, at);
+
+      it("attaches the author's uploads in order, and lists and counts them", async () => {
+        const a = await user("a");
+        const first = await upload(a, T0, { width: 1600, height: 900 });
+        const second = await upload(a, T0, { width: 600, height: 1300 });
+        expect(await images.find(first)).toEqual({
+          id: first,
+          type: "image/png",
+          size: 1234,
+          postId: null,
+          hidden: false,
+          removed: false,
+        });
+        const created = await withImages(a, [second, first], T0 + MINUTE);
+        expect(created.imageCount).toBe(2);
+        expect(created.images).toEqual([
+          { id: second, url: `/api/images/${second}`, width: 600, height: 1300 },
+          { id: first, url: `/api/images/${first}`, width: 1600, height: 900 },
+        ]);
+        expect((await db.getPost(created.id, null))?.images?.map((i) => i.id)).toEqual([second, first]);
+        expect((await list()).posts[0]).toMatchObject({ id: created.id, imageCount: 2 });
+        expect(await images.find(first)).toMatchObject({ postId: created.id, hidden: false, removed: false });
+        expect(await images.find("missing0000000000000000")).toBeNull();
+      });
+
+      it("leaves image fields out of posts without images", async () => {
+        const a = await user("a");
+        const plain = await post(a, "Plain", T0);
+        expect(plain).not.toHaveProperty("images");
+        expect(plain).not.toHaveProperty("imageCount");
+        expect((await list()).posts[0]).not.toHaveProperty("imageCount");
+      });
+
+      it("attaches all the images or none, and only the author's own live, unattached uploads", async () => {
+        const [a, b] = [await user("a"), await user("b")];
+        const mine = await upload(a);
+        const theirs = await upload(b);
+        await expect(withImages(a, [mine, theirs])).rejects.toBeInstanceOf(InvalidImages);
+        await expect(withImages(a, [mine, "missing0000000000000000"])).rejects.toBeInstanceOf(InvalidImages);
+        // An upload older than the expiry can't be attached any more.
+        const old = await upload(a, T0 - IMAGE_UPLOAD_TTL);
+        await expect(withImages(a, [mine, old])).rejects.toBeInstanceOf(InvalidImages);
+        const five = [mine, await upload(a), await upload(a), await upload(a), await upload(a)];
+        await expect(withImages(a, five)).rejects.toBeInstanceOf(InvalidImages);
+        // Nothing was written: no post, and the uploads are still free.
+        expect((await list()).counts.all).toBe(0);
+        expect(await images.find(mine)).toMatchObject({ postId: null });
+        const used = await withImages(a, [mine]);
+        await expect(withImages(a, [mine])).rejects.toBeInstanceOf(InvalidImages);
+        expect((await list()).posts.map((p) => p.id)).toEqual([used.id]);
+      });
+
+      it("counts images on hidden posts in the admin view and marks their records hidden", async () => {
+        const a = await user("a");
+        const id = await upload(a);
+        const created = await withImages(a, [id]);
+        await hidePost(created.id);
+        expect(await images.find(id)).toMatchObject({ postId: created.id, hidden: true });
+        expect((await list({ hidden: true, moderation: true })).posts[0]).toMatchObject({ imageCount: 1 });
+        expect((await db.getPost(created.id, null, { includeHidden: true }))?.images).toHaveLength(1);
+      });
+
+      it("removes one image: it's no longer listed or counted, and the history says who and when", async () => {
+        const [a, admin] = [await user("a"), await user("admin", "Rae T.")];
+        const [one, two] = [await upload(a), await upload(a)];
+        const created = await withImages(a, [one, two]);
+        await db.moderatePost(created.id, admin, { status: "planned" }, T0 + 1);
+        const at = T0 + MINUTE;
+        const after = await images.remove(created.id, one, admin, at);
+        expect(after?.images?.map((i) => i.id)).toEqual([two]);
+        expect(after?.imageCount).toBe(1);
+        expect(after?.history).toEqual([
+          { kind: "image_removed", status: null, by: { displayName: "Rae T." }, at: new Date(at).toISOString() },
+          { kind: "status", status: "planned", by: { displayName: "Rae T." }, at: new Date(T0 + 1).toISOString() },
+        ]);
+        expect((await list()).posts[0]?.imageCount).toBe(1);
+        expect(await images.find(one)).toMatchObject({ removed: true });
+        // Again, or on another post: nothing to remove.
+        expect(await images.remove(created.id, one, admin, at)).toBeNull();
+        expect(await images.remove(created.id + 1, two, admin, at)).toBeNull();
+        const last = await images.remove(created.id, two, admin, at + 1);
+        expect(last).not.toHaveProperty("images");
+        expect((await list()).posts[0]).not.toHaveProperty("imageCount");
+      });
+
+      it("puts a removed image back within the Undo window, and drops its history event", async () => {
+        const [a, admin] = [await user("a"), await user("admin")];
+        const id = await upload(a);
+        const created = await withImages(a, [id]);
+        await images.remove(created.id, id, admin, T0);
+        const back = await images.restore(created.id, id, T0 + IMAGE_UNDO_WINDOW - 1);
+        expect(back?.images?.map((i) => i.id)).toEqual([id]);
+        expect(back?.history).toEqual([]);
+        expect(await images.find(id)).toMatchObject({ removed: false });
+        expect(await images.restore(created.id, id, T0)).toBeNull();
+        await images.remove(created.id, id, admin, T0);
+        expect(await images.restore(created.id, id, T0 + IMAGE_UNDO_WINDOW)).toBeNull();
+      });
+
+      it("claims expired uploads and removed images for deletion once, and never a live one", async () => {
+        const [a, admin] = [await user("a"), await user("admin")];
+        const stale = await upload(a, T0);
+        const fresh = await upload(a, T0 + IMAGE_UPLOAD_TTL);
+        const [kept, gone] = [await upload(a, T0 + IMAGE_UPLOAD_TTL), await upload(a, T0 + IMAGE_UPLOAD_TTL)];
+        const created = await withImages(a, [kept, gone], T0 + IMAGE_UPLOAD_TTL);
+        const removedAt = T0 + IMAGE_UPLOAD_TTL;
+        await images.remove(created.id, gone, admin, removedAt);
+        // Before the delete delay only the expired upload is due.
+        expect(await images.claimFiles(removedAt + IMAGE_DELETE_AFTER - 1)).toEqual([stale]);
+        const now = removedAt + IMAGE_DELETE_AFTER;
+        expect(await images.claimFiles(now)).toEqual([gone]);
+        expect(await images.claimFiles(now)).toEqual([]);
+        // Claimed: it can't be restored any more, even inside the window it was claimed in.
+        expect(await images.restore(created.id, gone, removedAt + 1)).toBeNull();
+        // A claim whose delete never finished is claimed again later.
+        const retry = now + IMAGE_CLAIM_RETRY + 1;
+        expect((await images.claimFiles(retry)).sort()).toEqual([gone, stale].sort());
+        await images.forgetFiles([stale, gone], retry);
+        expect(await images.find(stale)).toBeNull();
+        expect(await images.find(gone)).toMatchObject({ postId: created.id, removed: true });
+        expect(await images.find(fresh)).toMatchObject({ postId: null, removed: false });
+        expect(await images.find(kept)).toMatchObject({ postId: created.id, removed: false });
+        expect(await images.claimFiles(T0 + 2 * IMAGE_UPLOAD_TTL)).toEqual([fresh]);
+        // The removal stays in the post's history after its file is gone.
+        const seen = await db.getPost(created.id, null, { includeHidden: true });
+        expect(seen?.history?.map((e) => e.kind)).toEqual(["image_removed"]);
+        expect(seen?.images?.map((i) => i.id)).toEqual([kept]);
+      });
+
+      it("never attaches an upload once it's claimed for deletion", async () => {
+        const a = await user("a");
+        const id = await upload(a, T0);
+        expect(await images.claimFiles(T0 + IMAGE_UPLOAD_TTL)).toEqual([id]);
+        await expect(withImages(a, [id], T0 + 1)).rejects.toBeInstanceOf(InvalidImages);
+        expect((await list()).counts.all).toBe(0);
+      });
+
+      it("lets a concurrent attach and claim of one upload settle on one winner", async () => {
+        const a = await user("a");
+        const id = await upload(a, T0);
+        // The upload is still attachable at T0 + TTL - 1 and claimable at T0 + TTL.
+        const [attached, claimed] = await Promise.allSettled([
+          withImages(a, [id], T0 + IMAGE_UPLOAD_TTL - 1),
+          images.claimFiles(T0 + IMAGE_UPLOAD_TTL),
+        ]);
+        const won = attached.status === "fulfilled";
+        expect(won).toBe(claimed.status === "fulfilled" && claimed.value.length === 0);
+        expect((await list()).counts.all).toBe(won ? 1 : 0);
       });
     });
 

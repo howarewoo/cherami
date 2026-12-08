@@ -2,8 +2,9 @@ import { Hono, type Context } from "hono";
 import { SORTS, STATUSES, type BoardConfig, type Sort, type Status } from "../config/types";
 import { InvalidHandoff, SignInUnavailable } from "./auth";
 import { loadBoard, workerInputs, type Adapters, type Board, type Env, type InputsFor } from "./board";
-import { InvalidCursor } from "./database";
+import { InvalidCursor, InvalidImages } from "./database";
 import { renderShell } from "./html";
+import { checkImage, IMAGE_MAX_BYTES, isImageId, newImageId } from "./images";
 import { handleMcp } from "./mcp";
 import { can, getViewer, publicViewer, type Action, type Viewer } from "./identity";
 import { PAGE_SIZE, parseModerationInput, parsePostInput, withoutNul } from "./posts";
@@ -52,12 +53,14 @@ export function boardRoutes(boardConfig?: BoardConfig) {
 
   app.use("/api/*", async (c, next) => {
     if (!can(c.get("viewer"), "read")) return c.json({ error: "forbidden" }, 403);
-    // Every change must come from the board's own pages (CSRF); bodies are JSON.
+    // Every change must come from the board's own pages (CSRF); bodies are JSON, except an image
+    // upload's, which is the image file itself.
     if (c.req.method !== "GET" && c.req.method !== "HEAD") {
       const origin = c.get("board").config.origin ?? new URL(c.req.url).origin;
       if (c.req.header("origin") !== origin) return c.json({ error: "forbidden" }, 403);
       const type = c.req.header("content-type") ?? "";
-      if ((c.req.method === "POST" || c.req.method === "PATCH") && !type.startsWith("application/json")) {
+      const upload = c.req.method === "POST" && c.req.path === "/api/images";
+      if ((c.req.method === "POST" || c.req.method === "PATCH") && !upload && !type.startsWith("application/json")) {
         return c.json({ error: "send JSON" }, 415);
       }
     }
@@ -81,14 +84,24 @@ export function boardRoutes(boardConfig?: BoardConfig) {
 
   /**
    * Deletes a bounded batch of expired rows after a write, without delaying the response. Every
-   * write adds at most a couple of rows, so pruning on each one keeps the tables bounded. Without
-   * the platform's `waitUntil` (a Node server, say) it still runs, just unawaited; either way a
-   * failure is logged and never reaches the response.
+   * write adds at most a couple of rows, so pruning on each one keeps the tables bounded. With
+   * file storage it also deletes the files of expired unattached uploads and of images removed
+   * long enough ago that Undo can't bring them back. Without the platform's `waitUntil` (a Node
+   * server, say) it still runs, just unawaited; either way a failure is logged and never reaches
+   * the response.
    */
   function pruneAfterWrite(c: Context<AppEnv>) {
-    const db = c.get("board").db;
+    const { db, storage } = c.get("board");
     const pruning = Promise.resolve()
-      .then(() => db.pruneExpired(Date.now()))
+      .then(async () => {
+        const now = Date.now();
+        await db.pruneExpired(now);
+        if (!storage || !db.images) return;
+        const ids = await db.images.claimFiles(now);
+        if (!ids.length) return;
+        await storage.delete(ids);
+        await db.images.forgetFiles(ids, now);
+      })
       .catch((error: unknown) => {
         console.error("cherami: pruning expired rows failed", error);
       });
@@ -220,11 +233,77 @@ export function boardRoutes(boardConfig?: BoardConfig) {
     if (viewer.kind !== "user") return c.json({ error: "sign_in_required" }, 401, noStore);
     const input = parsePostInput(await readJson(c));
     if (!input.ok) return c.json({ error: "invalid", fields: input.errors }, 400, noStore);
+    const { config, db } = c.get("board");
+    const badImages = c.json({ error: "invalid", fields: [{ field: "images", error: "invalid" }] }, 400, noStore);
+    // Images attach only while uploads are on.
+    if (input.value.images && (!config.images || !db.images)) return badImages;
     const tooMany = await limited(c, "post", String(viewer.userId));
     if (tooMany) return tooMany;
-    const post = await c.get("board").db.createPost(viewer.userId, input.value, Date.now());
+    let post;
+    try {
+      post = await db.createPost(viewer.userId, input.value, Date.now());
+    } catch (error) {
+      if (error instanceof InvalidImages) return badImages;
+      throw error;
+    }
     pruneAfterWrite(c);
     return c.json({ post }, 201, noStore);
+  });
+
+  // Images: a signed-in person uploads one image at a time, before posting, as the request body
+  // itself. The board checks its type from its bytes, strips its metadata and stores it under a
+  // random ID, which the new post then names in `images`.
+  app.post("/api/images", async (c) => {
+    const { config, db, storage } = c.get("board");
+    if (!config.images || !storage || !db.images) return c.json({ error: "not found" }, 404, noStore);
+    const refused = denied(c, "post");
+    if (refused) return refused;
+    const viewer = c.get("viewer");
+    if (viewer.kind !== "user") return c.json({ error: "sign_in_required" }, 401, noStore);
+    const tooLarge = () => c.json({ error: "too_large", max: IMAGE_MAX_BYTES }, 413, noStore);
+    if (Number(c.req.header("content-length") ?? 0) > IMAGE_MAX_BYTES) return tooLarge();
+    const tooMany = await limited(c, "upload", String(viewer.userId));
+    if (tooMany) return tooMany;
+    const bytes = await readAtMost(c.req.raw, IMAGE_MAX_BYTES);
+    if (!bytes) return tooLarge();
+    const image = checkImage(bytes);
+    if (!image) return c.json({ error: "unsupported_image" }, 415, noStore);
+    const id = newImageId();
+    await storage.put(id, image.bytes, { contentType: image.type });
+    const record = { id, uploaderId: viewer.userId, type: image.type, size: image.bytes.length };
+    try {
+      await db.images.add({ ...record, width: image.width, height: image.height }, Date.now());
+    } catch (error) {
+      await storage.delete([id]).catch(() => {});
+      throw error;
+    }
+    pruneAfterWrite(c);
+    return c.json({ image: { id, width: image.width, height: image.height } }, 201, noStore);
+  });
+
+  // An image on a post, from the board's own origin. Unattached uploads, removed images and the
+  // images of missing posts are 404 for everyone, and a hidden post's for everyone but admins.
+  app.on(["GET", "HEAD"], "/api/images/:id", async (c) => {
+    const { db, storage } = c.get("board");
+    const id = c.req.param("id");
+    const notFound = () => c.json({ error: "not found" }, 404, noStore);
+    if (!storage || !db.images || !isImageId(id)) return notFound();
+    const record = await db.images.find(id);
+    if (!record || record.postId === null || record.removed) return notFound();
+    if (record.hidden && !can(c.get("viewer"), "admin")) return notFound();
+    const file = await storage.get(id);
+    if (!file) return notFound();
+    return new Response(c.req.method === "HEAD" ? null : file.body, {
+      headers: {
+        "content-type": record.type,
+        "content-length": String(file.size),
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "default-src 'none'; sandbox",
+        // The file under an ID never changes. Private, so no shared cache keeps serving it after
+        // its post is hidden or the image removed.
+        "cache-control": "private, max-age=31536000, immutable",
+      },
+    });
   });
 
   const postId = (value: string) => {
@@ -276,6 +355,29 @@ export function boardRoutes(boardConfig?: BoardConfig) {
     });
   }
 
+  // Moderation: an admin removes one image from a post (DELETE), or undoes that within a few
+  // seconds (PUT). The file is deleted later, by a prune after the Undo window has passed.
+  for (const method of ["put", "delete"] as const) {
+    app[method]("/api/posts/:id/images/:image", async (c) => {
+      const refused = denied(c, "admin");
+      if (refused) return refused;
+      const viewer = c.get("viewer");
+      if (viewer.kind !== "user") return c.json({ error: "sign_in_required" }, 401, noStore);
+      const { db } = c.get("board");
+      const id = postId(c.req.param("id"));
+      const image = c.req.param("image");
+      if (!id || !isImageId(image) || !db.images) return c.json({ error: "not found" }, 404, noStore);
+      const now = Date.now();
+      const post =
+        method === "delete"
+          ? await db.images.remove(id, image, viewer.userId, now)
+          : await db.images.restore(id, image, now);
+      if (!post) return c.json({ error: "not found" }, 404, noStore);
+      pruneAfterWrite(c);
+      return c.json({ post }, 200, noStore);
+    });
+  }
+
   app.all("/api/*", (c) => c.json({ error: "not found" }, 404));
 
   // The read-only MCP server, for agents. It always answers as the anonymous viewer (see ./mcp.ts).
@@ -313,6 +415,31 @@ export function boardRoutes(boardConfig?: BoardConfig) {
   });
 
   return app;
+}
+
+/** The request's body, or null when it's longer than `max` bytes. */
+async function readAtMost(request: Request, max: number): Promise<Uint8Array | null> {
+  if (!request.body) return new Uint8Array();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  const reader = request.body.getReader();
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) {
+      await reader.cancel().catch(() => {});
+      return null;
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.length;
+  }
+  return bytes;
 }
 
 /**

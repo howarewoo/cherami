@@ -109,6 +109,7 @@ describe.skipIf(!POSTGRES_URL)("cherami migrate on Postgres", () => {
       "cherami_migrations",
       "handoff_tokens",
       "moderation_events",
+      "post_images",
       "posts",
       "rate_limits",
       "sessions",

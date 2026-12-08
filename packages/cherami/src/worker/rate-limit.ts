@@ -5,13 +5,18 @@ const DAY = 86_400_000;
 
 /**
  * Per-subject limits. Each name lists fixed windows, shortest first; a request passes only if it is
- * within every window. Posts and votes are limited per user; token exchanges and MCP requests per
+ * within every window. Posts, image uploads and votes are limited per user; token exchanges and MCP requests per
  * (hashed) IP address. An agent's MCP session is a few requests to start, then one per tool call.
  */
 export const LIMITS = {
   post: [
     { window: 10 * MINUTE, max: 5 },
     { window: DAY, max: 20 },
+  ],
+  // Four images for each post allowed, with room to retry a few.
+  upload: [
+    { window: 10 * MINUTE, max: 30 },
+    { window: DAY, max: 100 },
   ],
   vote: [{ window: MINUTE, max: 60 }],
   exchange: [{ window: MINUTE, max: 20 }],
