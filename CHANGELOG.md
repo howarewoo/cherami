@@ -40,7 +40,7 @@ There are no config or Wrangler changes. Two changes reach code beyond the confi
 
 #### Sign-in
 
-- `jwtAuth({ origin, host, keys })` takes an optional in-process key source: a function returning your app's public key set, such as one built with `publicJwks` from `cherami/host`. With it, the board never fetches `host.jwksUrl`, so an app that serves the board from its own Worker by hostname doesn't fetch its own domain. The keys are cached and reloaded for an unknown `kid`, like fetched keys. `host.jwksUrl` can be left out of the config when an auth adapter supplies the keys; without either, sign-in fails with a message saying to set it. The sign-in guide has a new section, "Mount the board in your own Worker".
+- `jwtAuth({ origin, host, keys })` takes an optional in-process key source: a function returning your app's public key set, such as one built with `publicJwks` from `cherami/host`. With it, the board never fetches `host.jwksUrl`, so an app that serves the board from its own Worker by hostname doesn't fetch its own domain. The keys are cached and reloaded for an unknown `kid`, like fetched keys. `host.jwksUrl` can be left out of the config when an auth adapter supplies the keys; without either, the board fails to serve every request with "cherami: `host.jwksUrl` is missing" until `host.jwksUrl` is set or `keys` are passed. The sign-in guide has a new section, "Mount the board in your own Worker".
 
 #### Trending
 
