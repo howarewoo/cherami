@@ -33,6 +33,13 @@ export function PostSheet(props: {
   const withImages = images && !editing;
   // Post was pressed while images were still uploading: it posts once they finish.
   const [waiting, setWaiting] = useState(false);
+  // Each Post press, so closing the sheet while it waits for uploads drops that post.
+  const pending = useRef(0);
+  const close = () => {
+    pending.current += 1;
+    setWaiting(false);
+    props.onClose();
+  };
   const [values, setValues] = useState({ title: "", details: "" });
   const [errors, setErrors] = useState<Errors>({});
   const [message, setMessage] = useState("");
@@ -97,8 +104,11 @@ export function PostSheet(props: {
     // Post waits for images still uploading, and is refused while one has failed.
     let imageIds: string[] = [];
     if (withImages) {
+      const press = ++pending.current;
       if (uploads.uploading) setWaiting(true);
       const ids = await uploads.settled();
+      // The sheet was closed while it waited: nothing is posted, and the draft stays.
+      if (press !== pending.current) return;
       setWaiting(false);
       if (!ids) return say(labels.imagesNotUploaded);
       imageIds = ids;
@@ -190,7 +200,7 @@ export function PostSheet(props: {
     <Sheet
       open={props.open}
       title={editing ? labels.editPost : labels.newPostTitle}
-      onClose={props.onClose}
+      onClose={close}
       initialFocus={titleRef}
       finalFocus={props.returnFocus}
     >
@@ -221,7 +231,7 @@ export function PostSheet(props: {
           ) : auth.viewer ? (
             <span className="ca-posting-as">{fill(labels.postingAs, { name: auth.viewer.displayName })}</span>
           ) : null}
-          <button type="button" className="ca-button" data-kind="quiet" onClick={props.onClose}>
+          <button type="button" className="ca-button" data-kind="quiet" onClick={close}>
             {labels.cancel}
           </button>
           <button

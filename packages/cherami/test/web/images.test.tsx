@@ -250,6 +250,64 @@ describe("the New post sheet's Images field", () => {
   });
 });
 
+describe("review fixes in the sheet", () => {
+  it("drops a Post that was waiting for uploads when the sheet is closed, and keeps the draft", async () => {
+    const sheet = await openSheet();
+    await user().type(within(sheet).getByLabelText("Title"), "Idea");
+    await pick(file("photo.jpg", "image/jpeg"));
+    await vi.waitFor(() => expect(FakeUpload.all).toHaveLength(1));
+    await user().click(within(sheet).getByRole("button", { name: "Post" }));
+    await within(sheet).findByRole("button", { name: "Finishing uploads…" });
+    // The form's own Cancel (the header × is also named Cancel).
+    await user().click(within(sheet).getAllByRole("button", { name: "Cancel" }).at(-1)!);
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    FakeUpload.all[0]!.succeed("late");
+    await new Promise((done) => setTimeout(done, 50));
+    expect(created).toHaveLength(0);
+    // Reopened: the draft is there, and Post is Post again.
+    await user().click(screen.getByRole("button", { name: "New post" }));
+    const again = await screen.findByRole("dialog");
+    expect((within(again).getByLabelText("Title") as HTMLInputElement).value).toBe("Idea");
+    expect(within(again).getByRole("button", { name: "Post" })).toBeTruthy();
+    expect(within(again).getByRole("button", { name: "Remove photo.jpg" })).toBeTruthy();
+  });
+
+  it("refuses a file dropped outside the Images field instead of letting the browser open it", async () => {
+    const sheet = await openSheet();
+    const drop = (target: Element, type: string) => {
+      const event = new Event(type, { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", {
+        value: { types: ["Files"], files: [file("x.png", "image/png")], dropEffect: "" },
+      });
+      target.dispatchEvent(event);
+      return event;
+    };
+    const title = within(sheet).getByLabelText("Title");
+    expect(drop(title, "dragover").defaultPrevented).toBe(true);
+    expect(drop(title, "drop").defaultPrevented).toBe(true);
+    expect(drop(document.body, "drop").defaultPrevented).toBe(true);
+    // Nothing was added from outside the field.
+    expect(within(sheet).queryByRole("button", { name: /^Remove / })).toBeNull();
+    // Closed (with the header ×), the page leaves drops alone again.
+    await user().click(within(sheet).getAllByRole("button", { name: "Cancel" })[0]!);
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(drop(document.body, "drop").defaultPrevented).toBe(false);
+  });
+
+  it("never uploads an image removed while it was still being resized", async () => {
+    let finish: (bitmap: unknown) => void = () => {};
+    vi.stubGlobal("createImageBitmap", () => new Promise((done) => (finish = done)));
+    const sheet = await openSheet();
+    await pick(file("big-photo.jpg", "image/jpeg"));
+    await user().click(within(sheet).getByRole("button", { name: "Remove big-photo.jpg" }));
+    finish({ width: 4000, height: 3000, close() {} });
+    await new Promise((done) => setTimeout(done, 50));
+    expect(FakeUpload.all).toHaveLength(0);
+    // And no refusal for a file that's already gone.
+    expect(within(sheet).getByRole("alert").textContent).toBe("");
+  });
+});
+
 describe("the post page's images", () => {
   it("shows a row of previews at their own shape, each opening the enlarged view", async () => {
     history.replaceState(null, "", "/posts/1");

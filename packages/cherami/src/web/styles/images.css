@@ -273,6 +273,22 @@
       transparent
     );
   }
+  /* Right to left, the row starts on the right, so each fade moves to the other edge. */
+  [data-ca="image-previews"]:dir(rtl)[data-more-end] .ca-previews-track {
+    mask-image: linear-gradient(to left, currentColor calc(100% - var(--ca-space-10)), transparent);
+  }
+  [data-ca="image-previews"]:dir(rtl)[data-more-start] .ca-previews-track {
+    mask-image: linear-gradient(to left, transparent, currentColor var(--ca-space-10));
+  }
+  [data-ca="image-previews"]:dir(rtl)[data-more-start][data-more-end] .ca-previews-track {
+    mask-image: linear-gradient(
+      to left,
+      transparent,
+      currentColor var(--ca-space-10),
+      currentColor calc(100% - var(--ca-space-10)),
+      transparent
+    );
+  }
   /* Quiet ‹ › at the row's ends, only with a pointer on wider screens and only toward more. */
   .ca-previews-scroll {
     position: absolute;
@@ -294,6 +310,11 @@
   }
   .ca-previews-scroll[data-dir="next"] {
     inset-inline-end: var(--ca-space-1);
+  }
+  /* Its chevrons point toward the side they scroll to, also right to left. */
+  .ca-previews-scroll:dir(rtl) .ca-icon,
+  .ca-viewer-nav:dir(rtl) .ca-icon {
+    transform: scaleX(-1);
   }
   .ca-previews-scroll:hover {
     background: var(--ca-color-surface-hover);

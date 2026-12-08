@@ -88,11 +88,14 @@ export function useImageUploads() {
         try {
           blob = await prepareImage(file);
         } catch {
-          // The browser couldn't read it as an image.
+          // The browser couldn't read it as an image (unless it was removed meanwhile).
+          if (!files.current.has(key)) return;
           drop(key);
           refuse(null, file.name, "type");
           return;
         }
+        // Removed while it was being resized: it never uploads.
+        if (!files.current.has(key)) return;
         if (!blob) {
           drop(key);
           refuse(null, file.name, "size");
@@ -281,10 +284,19 @@ export function ImageField({ uploads, onChange }: { uploads: ImageUploads; onCha
       setDragging(false);
       addLatest.current(imageFiles(event.dataTransfer?.files));
     };
+    // A file dropped anywhere else while the sheet is open would make the browser open it in
+    // place of the board, losing the draft: the page refuses it instead.
+    const refuseDrop = (event: DragEvent) => {
+      if (!hasFiles(event) || event.defaultPrevented) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
+    };
     const events = { dragenter: over, dragover: over, dragleave: leave, drop: dropped };
     for (const [name, listener] of Object.entries(events)) field.addEventListener(name, listener as EventListener);
+    for (const name of ["dragover", "drop"]) window.addEventListener(name, refuseDrop as EventListener);
     return () => {
       for (const [name, listener] of Object.entries(events)) field.removeEventListener(name, listener as EventListener);
+      for (const name of ["dragover", "drop"]) window.removeEventListener(name, refuseDrop as EventListener);
     };
   }, []);
 
