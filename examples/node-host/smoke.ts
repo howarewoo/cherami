@@ -10,9 +10,12 @@
 // end, posts, votes, moderates, asks /mcp for the posts, and loads the board in headless Chrome,
 // checking that nothing asks for a URL outside the board, nor Lantern with automatic sign-in off.
 // Then it restarts the server with automatic sign-in on and runs the round trip in Chrome. Each run
-// also opens a launch link (createLaunchUrl) in Chrome, and again to see it refused.
+// also opens a launch link (createLaunchUrl) in Chrome, and again to see it refused. With automatic
+// sign-in on, the built `cherami check` must pass and name each broken setup (check-cases.ts); before
+// the migrations, it must name the unmigrated database.
 import { createClient } from "@libsql/client";
 import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
@@ -20,6 +23,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
 import { createLaunchUrl, mintHandoffToken, signInHandler } from "cherami/host";
+import { checkCommand, checkUnmigrated } from "../demo-host/check-cases.ts";
 import {
   checkAutoSignIn,
   checkInBrowser,
@@ -48,6 +52,19 @@ const env = {
   CHERAMI_SECRET: SECRET,
 };
 console.log(`smoke: on ${postgres ? "Postgres" : "a libSQL file"}`);
+// `cherami check` from the built package, with check-routes.mjs sending the board's address here.
+const CHECK = {
+  cli: [
+    process.execPath,
+    "--import",
+    "./use-dist.mjs",
+    "--import",
+    "../demo-host/check-routes.mjs",
+    "../../dist/lib/cli.js",
+  ],
+  cwd: here,
+  upstream: SERVER,
+};
 
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`smoke: ${message}`);
@@ -161,6 +178,16 @@ async function runAt(boardUrl: string) {
   server = start({ AUTO_SIGN_IN: "on", LANTERN_URL: LANTERN_IN_BROWSER });
   try {
     await waitFor(basePath, server);
+    // `cherami check` on this setup, prompt=none included, and on each broken one.
+    await checkCommand(check, {
+      ...CHECK,
+      boardUrl,
+      lanternOrigin: LANTERN_IN_BROWSER,
+      lantern: feedbackSignIn,
+      secret: SECRET,
+      autoSignIn: true,
+    });
+    await clearRateLimits();
     await browserCheck(true, post);
   } finally {
     await stop(server);
@@ -330,6 +357,19 @@ async function checkBoard(
 
 try {
   cli("build");
+  // The server on the database before any migration: `cherami check` names it.
+  const unmigrated = spawn(process.execPath, ["--import", "./use-dist.mjs", "server.ts"], {
+    cwd: here,
+    env: { ...env, BOARD_URL: LOCATIONS[1] },
+    stdio: "inherit",
+  });
+  try {
+    await waitFor(parseUrl(LOCATIONS[1]).basePath, unmigrated);
+    await checkUnmigrated(check, { ...CHECK, boardUrl: LOCATIONS[1], lanternOrigin: LANTERN });
+  } finally {
+    unmigrated.kill("SIGTERM");
+    if (unmigrated.exitCode === null) await once(unmigrated, "exit");
+  }
   check(/applied 0001_initial\.sql/.test(cli("migrate")), "cherami migrate applies the migrations to a new database");
   check(/no migrations to apply/.test(cli("migrate")), "a second cherami migrate changes nothing");
   await new Promise<void>((done) => lantern.listen(Number(new URL(LANTERN).port), done));

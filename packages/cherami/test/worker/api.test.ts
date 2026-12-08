@@ -160,3 +160,23 @@ describe("app shell", () => {
     expect((await get("/api/nope")).status).toBe(404);
   });
 });
+
+describe("GET /api/health", () => {
+  it("says ok on a migrated database, and nothing about the board", async () => {
+    const response = await get("/api/health");
+    expect(response.status).toBe(200);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toEqual({ status: "ok" });
+  });
+
+  it("says the database isn't migrated when a migration's table is missing", async () => {
+    await env.DB.exec("ALTER TABLE post_images RENAME TO post_images_away");
+    try {
+      const response = await get("/api/health");
+      expect(response.status).toBe(503);
+      expect(await response.json()).toEqual({ error: "database_not_migrated" });
+    } finally {
+      await env.DB.exec("ALTER TABLE post_images_away RENAME TO post_images");
+    }
+  });
+});

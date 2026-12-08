@@ -12,7 +12,8 @@
 // changing only its `url` (BOARD_URL) and its routes: at its own host, https://feedback.example.test,
 // with vercel.json, and at a path, https://example.test/feedback, with vercel-path.json. Turso is stood in for by
 // libSQL's own server (sqld) in Docker, over HTTP; with a Postgres DATABASE_URL, the board runs on
-// that database and the start-up check on a new database beside it.
+// that database and the start-up check on a new database beside it. The staged `cherami check` must
+// pass on each board and name each broken setup (check-cases.ts), and name the unmigrated database.
 //
 // Against a real deployment of this example, built here after `pnpm stage` (so public/ matches
 // what was deployed, and its CHERAMI_SECRET is .keys/secret):
@@ -28,6 +29,7 @@ import { parseArgs } from "node:util";
 import { createClient } from "@libsql/client";
 import pg from "pg";
 import { Miniflare, convertV4MiniflareOptions } from "miniflare";
+import { checkCommand, checkUnmigrated } from "../demo-host/check-cases.ts";
 import {
   checkAutoSignIn,
   checkInBrowser,
@@ -116,6 +118,13 @@ async function serveOutput(databaseUrl: string, extraEnv: NodeJS.ProcessEnv = {}
 /** The secret-sharing stand-in Lantern's sign-in route for a board, and who it knows. */
 const NAMES: Record<string, string> = { maya: "Maya R.", jonas: "Jonas P.", admin: "Ada Admin" };
 const LANTERN = "https://lantern.example";
+// `cherami check` from the staged package, with check-routes.mjs sending the board's address here.
+const CHECK = {
+  cli: [process.execPath, "--import", "../demo-host/check-routes.mjs", ".cherami/dist/lib/cli.js"],
+  cwd: here,
+  upstream: LOCAL,
+  lanternOrigin: LANTERN,
+};
 async function lanternSignIn(boardUrl: string) {
   const { signInHandler } = await import("cherami/host");
   return signInHandler({
@@ -373,6 +382,8 @@ async function checkBoard(
   check(listed.ok && text.includes(title) && text.includes(`${boardUrl}/posts/${post.id}`), "/mcp lists the post");
 
   if (output) {
+    // `cherami check` on this setup, and on each broken one.
+    await checkCommand(check, { ...CHECK, boardUrl, lantern: feedbackSignIn, secret: secret(), autoSignIn: false });
     // The board in a browser: it renders, and every request it makes stays on the board.
     await checkInBrowser(check, server, basePath, title);
     const handed = output.log().match(/^serve-output: waitUntil$/gm)?.length ?? 0;
@@ -476,6 +487,7 @@ try {
         check(page.status === 200, "the built function starts on an unmigrated database");
         await fetch(`${LOCAL}/api/session`);
         check((await tablesIn(empty)) === 0, "and applies no migrations when it starts");
+        await checkUnmigrated(check, { ...CHECK, boardUrl });
         await unmigrated.stop();
 
         if (postgres) {

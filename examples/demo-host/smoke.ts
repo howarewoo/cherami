@@ -12,13 +12,16 @@
 // stand-in Lantern (location-checks.ts), automatic sign-in: signed in and signed out of Lantern,
 // Lantern down, a forged "not signed in", no JavaScript; and a launch link from Lantern's server
 // (createLaunchUrl), used once and refused the second time. Each location runs with automatic sign-in
-// on and again with it off (AUTO_SIGN_IN=off), when the board must never ask Lantern anything.
+// on and again with it off (AUTO_SIGN_IN=off), when the board must never ask Lantern anything. Each
+// time it also runs `cherami check` (check-cases.ts), which must pass and name each broken setup, and
+// once per location first on a database nothing migrated.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createLaunchUrl, mintHandoffToken, signInHandler } from "cherami/host";
+import { checkCommand, checkUnmigrated } from "./check-cases.ts";
 import { checkAutoSignIn, checkInBrowser, checkLaunch, LOCATIONS, parseUrl, strayUrls } from "./location-checks.ts";
 
 const PORT = 8795;
@@ -29,6 +32,18 @@ const app = new URL("../../apps/app/", import.meta.url).pathname;
 const USERS: Record<string, string> = { maya: "Maya R.", jonas: "Jonas P.", admin: "Ada Admin" };
 // The stand-in Lantern's address, in the board's host.signInUrl (cherami.config.ts reads LANTERN_URL).
 const LANTERN = "https://lantern.example.test";
+// `cherami check` from the workspace's source, with check-routes.mjs sending the board's address here.
+const CHECK = {
+  cli: [
+    process.execPath,
+    "--import",
+    new URL("./check-routes.mjs", import.meta.url).href,
+    new URL("../../packages/cherami/src/cli/index.ts", import.meta.url).pathname,
+  ],
+  cwd: tmpdir(),
+  upstream: SERVER,
+  lanternOrigin: LANTERN,
+};
 
 function check(condition: unknown, message: string): asserts condition {
   if (!condition) throw new Error(`smoke: ${message}`);
@@ -97,6 +112,12 @@ async function runAt(boardUrl: string, autoSignIn: boolean) {
   const persist = mkdtempSync(join(tmpdir(), "cherami-workers-smoke-"));
   let wrangler: ChildProcess | undefined;
   try {
+    if (autoSignIn) {
+      // First, the board on a database nothing migrated: `cherami check` names it.
+      wrangler = await wranglerDev(env, persist);
+      await checkUnmigrated(check, { ...CHECK, boardUrl });
+      await stop(wrangler);
+    }
     const migrated = run(
       "pnpm",
       ["exec", "wrangler", "d1", "migrations", "apply", "DB", "--local"].concat([
@@ -251,6 +272,9 @@ async function checkBoard(boardUrl: string, origin: string, basePath: string, wh
   const listed = await mcp(2, "tools/call", { name: "list_posts", arguments: { sort: "new" } });
   const text = await listed.text();
   check(listed.ok && text.includes(title) && text.includes(`${boardUrl}/posts/${post.id}`), "/mcp lists the post");
+
+  // `cherami check` on this setup, and on each broken one.
+  await checkCommand(check, { ...CHECK, boardUrl, lantern: feedbackSignIn, secret: SECRET, autoSignIn });
 
   // The board in a browser: it renders, and every request it makes stays on the board.
   await checkInBrowser(check, SERVER, basePath, title);
