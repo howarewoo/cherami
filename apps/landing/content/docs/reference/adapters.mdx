@@ -143,10 +143,12 @@ Turns your app's sign-in handoff into a verified user, and says who's an admin. 
 import { postgresDatabase } from "cherami";
 import { Pool } from "pg";
 
-const database = postgresDatabase(new Pool({ connectionString: process.env.DATABASE_URL }));
+const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+pool.on("error", (error) => console.error("Idle Postgres connection failed", error));
+const database = postgresDatabase(pool);
 ```
 
-It behaves as the D1 and libSQL adapters do, down to the details: search ignores case for A to Z only and finds `%` and `_` as plain characters, lengths are counted in characters, and times and the order of ties are the same. Writes that belong together run in one transaction. It never names a prepared statement, so it works through transaction-mode poolers such as Neon's pooled URL and Supabase's transaction pooler. Make one pool per server process, or per serverless instance, outside the request handler. [Deploy on a Node server](/docs/guides/node/#postgres-connections) covers connection strings and pooling.
+It behaves as the D1 and libSQL adapters do, down to the details: search ignores case for A to Z only and finds `%` and `_` as plain characters, lengths are counted in characters, and times and the order of ties are the same. Writes that belong together run in one transaction. It never names a prepared statement, so it works through transaction-mode poolers such as Neon's pooled URL and Supabase's transaction pooler. Make one pool per server process, or per serverless instance, outside the request handler, and listen for its `error` event: `pg` reports a dropped idle connection there, and Node exits when nothing listens. [Deploy on a Node server](/docs/guides/node/#postgres-connections) covers connection strings and pooling.
 
 ## Contract suite
 

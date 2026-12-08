@@ -84,6 +84,9 @@ import { Pool } from "pg";
 import config from "./cherami.config.ts";
 
 const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+// A dropped idle connection (a restart, a failover) is reported here and replaced.
+// Without a listener, Node exits.
+pool.on("error", (error) => console.error("Idle Postgres connection failed", error));
 
 const board = await serve({
   config,

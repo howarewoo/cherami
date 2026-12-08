@@ -276,10 +276,7 @@ async function listPosts(pool: PostgresPool, query: PostQuery): Promise<PostPage
     params.push(query.status);
   }
   const words = queryWords(query.query);
-  if (words.some((word) => word.includes("\0"))) {
-    // Postgres text can't hold a NUL character, so no post contains one.
-    where.push("FALSE");
-  } else if (words.length) {
+  if (words.length) {
     // Every word must appear in the title or details. strpos finds plain text (no % or _
     // wildcards), and translate lowers A to Z only, matching the SQLite adapter's LIKE.
     const fold = (column: string) => `strpos(translate(${column}, ${AZ}, ${az}), w) > 0`;

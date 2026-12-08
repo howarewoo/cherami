@@ -9,9 +9,20 @@ export const DETAILS_MAX = 5000;
 /** The longest search query `listPosts` is asked for, in characters. */
 export const QUERY_MAX = 200;
 
-/** A search query's words: split on whitespace, without repeats. Empty means no filter. */
+/**
+ * Without NUL (U+0000), which Postgres can't store in text: the board drops it from everything
+ * people type, so every database adapter stores and searches the same text.
+ */
+export const withoutNul = (text: string) => text.replaceAll("\0", "");
+
+/** A search query's words: split on whitespace, without repeats or NUL. Empty means no filter. */
 export const queryWords = (query: string | null | undefined) => [
-  ...new Set((query ?? "").trim().split(/\s+/).filter(Boolean)),
+  ...new Set(
+    withoutNul(query ?? "")
+      .trim()
+      .split(/\s+/)
+      .filter(Boolean),
+  ),
 ];
 
 export interface PostSummary {
@@ -71,8 +82,8 @@ export function excerpt(details: string) {
 
 const length = (text: string) => [...text].length;
 /** A title is one line: runs of whitespace become one space. */
-const normalizeTitle = (text: string) => text.replace(/\s+/g, " ").trim();
-const normalizeDetails = (text: string) => text.replace(/\r\n?/g, "\n").trim();
+const normalizeTitle = (text: string) => withoutNul(text).replace(/\s+/g, " ").trim();
+const normalizeDetails = (text: string) => withoutNul(text).replace(/\r\n?/g, "\n").trim();
 const isStatus = (value: unknown): value is Status => (STATUSES as readonly unknown[]).includes(value);
 
 export type PostInput = { title: string; details: string };

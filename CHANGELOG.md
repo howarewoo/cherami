@@ -28,6 +28,7 @@ To upgrade, apply the new migration (`0004_trending.sql`, an index on votes) bef
 
 ### Changed
 
+- The board drops NUL characters (U+0000) from post titles and details, admins' edits, search words and display names, and refuses a sign-in whose user ID or token ID has one (logged as `cherami: rejected handoff token: an ID has a NUL character`). Postgres can't store NUL, so this keeps every database adapter storing and finding the same text.
 - Background clean-up after a write (expired sessions, sign-in tokens and rate-limit counters) runs on platforms without `waitUntil` too, unawaited: a failure is logged as `cherami: pruning expired rows failed` and never delays or fails the response.
 - The board's page is branded with plain string edits of the prebuilt `index.html` instead of Workers' `HTMLRewriter`, so every platform serves the same page. On Workers the page is unchanged.
 

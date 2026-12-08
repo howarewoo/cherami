@@ -16,6 +16,9 @@ let database;
 let closeDatabase: () => unknown;
 if (/^postgres(ql)?:\/\//.test(url)) {
   const pool = new Pool({ connectionString: url });
+  // An idle connection that drops (a restart, a failover, a pooler recycling it) is reported
+  // here. The pool replaces it; without a listener, Node would exit.
+  pool.on("error", (error) => console.error("cherami: idle Postgres connection failed", error));
   database = postgresDatabase(pool);
   closeDatabase = () => pool.end();
 } else {

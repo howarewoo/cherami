@@ -6,7 +6,7 @@ import { InvalidCursor } from "./database";
 import { renderShell } from "./html";
 import { handleMcp } from "./mcp";
 import { can, getViewer, publicViewer, type Action, type Viewer } from "./identity";
-import { PAGE_SIZE, parseModerationInput, parsePostInput } from "./posts";
+import { PAGE_SIZE, parseModerationInput, parsePostInput, withoutNul } from "./posts";
 import { consume, type LimitName } from "./rate-limit";
 import { clearedSessionCookie, readSessionToken, sessionCookie, sha256, startSession } from "./session";
 
@@ -146,6 +146,14 @@ export function boardRoutes(boardConfig?: BoardConfig) {
       return c.json({ error: "sign_in_again" }, 401, noStore);
     }
 
+    // IDs are stored and matched exactly, and Postgres can't store NUL (U+0000), so an ID with
+    // one is refused on every database. A display name just loses it, as typed text does.
+    if (handoff.tokenId.includes("\0") || handoff.user.hostUserId.includes("\0")) {
+      console.warn("cherami: rejected handoff token: an ID has a NUL character");
+      return c.json({ error: "sign_in_again" }, 401, noStore);
+    }
+    const user = { ...handoff.user, displayName: withoutNul(handoff.user.displayName) };
+
     // Each token works once: its ID is kept until the token would have expired anyway.
     if (!(await db.useHandoff(handoff.tokenId, handoff.expiresAt))) {
       console.warn("cherami: rejected handoff token: already used");
@@ -153,13 +161,13 @@ export function boardRoutes(boardConfig?: BoardConfig) {
     }
 
     // Only the host user ID and display name are stored; the name is refreshed on every handoff.
-    const userId = await db.upsertUser(handoff.user, now);
+    const userId = await db.upsertUser(user, now);
     const previous = readSessionToken(c.req.raw);
     if (previous) await db.deleteSession(await sha256(previous));
     const session = await startSession(db, userId, now);
     pruneAfterWrite(c);
 
-    return c.json({ viewer: { displayName: handoff.user.displayName, admin: auth.isAdmin(handoff.user) } }, 200, {
+    return c.json({ viewer: { displayName: user.displayName, admin: auth.isAdmin(handoff.user) } }, 200, {
       ...noStore,
       "set-cookie": sessionCookie(session.token, session.expiresAt, now),
     });
