@@ -3,7 +3,10 @@
   "compilerOptions": {
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "jsx": "react-jsx",
-    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types", "node", "vite/client"]
+    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types", "node", "vite/client"],
+    // The example hosts' configs are checked against the source. (examples/vercel-host links
+    // cherami to a staged build, which a fresh checkout doesn't have.)
+    "paths": { "cherami/config": ["./src/config/index.ts"] }
   },
   "include": [
     "src",

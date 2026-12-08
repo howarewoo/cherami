@@ -43,14 +43,14 @@ function run(command: string, args: string[], env: NodeJS.ProcessEnv = process.e
   process.stdout.write(result.stdout);
   process.stderr.write(result.stderr);
   if (result.status !== 0) throw new Error(`smoke: ${command} ${args.join(" ")} failed`);
-  return result.stdout + result.stderr;
+  return { stdout: result.stdout, output: result.stdout + result.stderr };
 }
 
 /** A new, empty libSQL server standing in for a Turso database, and its URL. */
 function sqld() {
-  const id = run("docker", ["run", "--detach", "--rm", "--publish", "127.0.0.1::8080", SQLD]).trim();
+  const id = run("docker", ["run", "--detach", "--rm", "--publish", "127.0.0.1::8080", SQLD]).stdout.trim();
   containers.push(id);
-  const port = run("docker", ["port", id, "8080/tcp"]).trim().split(":").at(-1);
+  const port = run("docker", ["port", id, "8080/tcp"]).stdout.trim().split(":").at(-1);
   return `http://127.0.0.1:${port}`;
 }
 
@@ -114,12 +114,12 @@ try {
     for (const name of ["VERCEL_TOKEN", "VERCEL_ORG_ID", "VERCEL_PROJECT_ID"]) delete env[name];
     try {
       const built = run("pnpm", ["exec", "vercel", "build", "--standalone", "--global-config", cliConfig], env);
-      check(/applied 0001_initial\.sql/.test(built), "vercel build builds the board and migrates the database");
+      check(/applied 0001_initial\.sql/.test(built.output), "vercel build builds the board and migrates the database");
     } finally {
       rmSync(cliConfig, { recursive: true, force: true });
     }
     check(
-      /no migrations to apply/.test(run("pnpm", ["exec", "cherami", "migrate"], env)),
+      /no migrations to apply/.test(run("pnpm", ["exec", "cherami", "migrate"], env).output),
       "a second cherami migrate changes nothing",
     );
 
