@@ -18,31 +18,31 @@ Your adapter replaces only the check of the credential and the admin question. T
 
 So your credential must carry what the built-in adapter checks in its JWT, and `verifyHandoff` must check each one:
 
-| The credential must carry           | In the built-in JWT | If you leave it out                                                             |
-| ----------------------------------- | ------------------- | ------------------------------------------------------------------------------- |
-| This board's origin as its audience | `aud`               | A credential minted for another board signs the same person in here. See below. |
-| A signature your adapter can check  | the JWT signature   | Anyone can forge a credential for any user.                                     |
-| Who the person is                   | `sub` and `name`    | The board has no user to sign in.                                               |
-| An expiry, a few minutes at most    | `exp` and `iat`     | A leaked credential works for as long as it says.                               |
-| A unique ID                         | `jti`               | The board can't make the credential work only once.                             |
-| The sign-in state from `returnTo`   | `nonce`             | Someone can sign a person in as somebody else with a link (login CSRF).         |
+| The credential must carry            | In the built-in JWT | If you leave it out                                                             |
+| ------------------------------------ | ------------------- | ------------------------------------------------------------------------------- |
+| This board's address as its audience | `aud`               | A credential minted for another board signs the same person in here. See below. |
+| A signature your adapter can check   | the JWT signature   | Anyone can forge a credential for any user.                                     |
+| Who the person is                    | `sub` and `name`    | The board has no user to sign in.                                               |
+| An expiry, a few minutes at most     | `exp` and `iat`     | A leaked credential works for as long as it says.                               |
+| A unique ID                          | `jti`               | The board can't make the credential work only once.                             |
+| The sign-in state from `returnTo`    | `nonce`             | Someone can sign a person in as somebody else with a link (login CSRF).         |
 
-**Bind every credential to this board's origin.** Put the board's `origin` in the credential as its audience when your app mints it, and in `verifyHandoff`, throw `InvalidHandoff` unless the audience is exactly this board's `origin`. A signature alone isn't enough when one identity provider serves several boards, or your app's other services. Without the audience check, a credential minted for a different board, which that board's operator can see, signs the same person in on yours as that person, including as an admin. The built-in adapter refuses such a token with `unexpected "aud" claim value`.
+**Bind every credential to this board's address.** Put the board's `url` in the credential as its audience when your app mints it, and in `verifyHandoff`, throw `InvalidHandoff` unless the audience is exactly this board's address, its `url`. For a board on a path, that includes the path, so a board at `/feedback` refuses a credential for `/other` on the same site. A signature alone isn't enough when one identity provider serves several boards, or your app's other services. Without the audience check, a credential minted for a different board, which that board's operator can see, signs the same person in on yours as that person, including as an admin. The built-in adapter refuses such a token with `unexpected "aud" claim value`.
 
-Your app must also still check that `returnTo` is on the board's origin. `checkReturnTo` from `cherami/host` does that check for any credential.
+Your app must also still check that `returnTo` is on the board's address. `checkReturnTo` from `cherami/host` does that check for any credential.
 
 ## 1. Implement verifyHandoff and isAdmin
 
 ```ts title="src/my-auth.ts"
 import { InvalidHandoff, SignInUnavailable, type AuthAdapter } from "cherami";
 
-export function myAuth(options: { origin: string; admins: string[] }): AuthAdapter {
+export function myAuth(options: { url: string; admins: string[] }): AuthAdapter {
   return {
     async verifyHandoff(credential, now) {
       let claims;
       try {
-        // Checks the signature, the expiry and that the audience is exactly this board's origin.
-        claims = await checkWithMyProvider(credential, { audience: options.origin, now });
+        // Checks the signature, the expiry and that the audience is exactly this board's url.
+        claims = await checkWithMyProvider(credential, { audience: options.url, now });
       } catch (error) {
         if (isNetworkError(error)) throw new SignInUnavailable("provider unreachable", { cause: error });
         throw new InvalidHandoff("credential rejected", { cause: error });
@@ -80,13 +80,13 @@ import config from "../cherami.config";
 import { myAuth } from "./my-auth";
 
 export default createWorker(config, {
-  auth: (env, board) => myAuth({ origin: board.origin!, admins: board.host?.adminUserIds ?? [] }),
+  auth: (env, board) => myAuth({ url: board.url!, admins: board.host?.adminUserIds ?? [] }),
 });
 ```
 
 The factory gets the Worker's bindings and the resolved config. Return `null` to make the board read-only.
 
-Keep `host` in the config: the board reads `host.signInUrl` to send people to your app, and needs `origin` for the return address. Your adapter may not need `host.jwksUrl`, so you can leave it out; when it's set, it must be a valid URL.
+Keep `host` in the config: the board reads `host.signInUrl` to send people to your app, and needs `url` for the return address. Your adapter may not need `host.jwksUrl`, so you can leave it out; when it's set, it must be a valid URL.
 
 **Check:** run `pnpm exec wrangler dev`, select **Sign in**, and come back signed in. Sign in as an admin and check that the account menu says "Admin on this board".
 
@@ -96,5 +96,5 @@ There's no shared contract suite for auth adapters. Test that your `verifyHandof
 
 - returns the user, a unique `tokenId`, an `expiresAt` in milliseconds and the `state` for a good credential;
 - throws `InvalidHandoff` for an expired, tampered or malformed one;
-- throws `InvalidHandoff` for an otherwise good credential minted for another board's origin;
+- throws `InvalidHandoff` for an otherwise good credential minted for another board's address;
 - throws `SignInUnavailable`, not `InvalidHandoff`, when your provider can't be reached.

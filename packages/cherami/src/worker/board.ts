@@ -64,8 +64,8 @@ export interface Adapters {
 }
 
 // Throws when the config has `host` but neither a secret nor `host.jwksUrl`, or a short secret (see `jwtAuth`).
-function defaultAuth({ host, origin }: BoardConfig, secret: string | undefined): AuthAdapter | null {
-  return host && origin ? jwtAuth({ origin, host, ...(secret !== undefined ? { secret } : {}) }) : null;
+function defaultAuth({ host, url }: BoardConfig, secret: string | undefined): AuthAdapter | null {
+  return host && url ? jwtAuth({ url, host, ...(secret !== undefined ? { secret } : {}) }) : null;
 }
 
 /** The Cloudflare entry's inputs: the host's adapters with `env`, or D1, R2 and the assets binding. */
@@ -128,7 +128,8 @@ function withoutImages(db: Database): Database {
  * The one place a request's board is resolved: its settings and the platform's inputs for it.
  * Today a deploy serves one board: the config a host passes to its platform entry, or in this
  * repo's dev build the one bundled at build time. A hosted version could resolve the board from
- * the request here without touching routes.
+ * the request here without touching routes: it gets the request as sent, at the board's full
+ * public path, before the routes take off the board's base path.
  */
 export function loadBoard(inputs: InputsFor, _request: Request, hostConfig?: BoardConfig): Board {
   const config = hostConfig ?? bundledConfig;

@@ -7,7 +7,7 @@ The board has no accounts of its own. When someone selects **Sign in**, the boar
 
 You need:
 
-- A board with `origin` set to its public address, such as `https://feedback.lantern.example`.
+- A board with `url` set to its public address, such as `https://feedback.lantern.example`, or `https://lantern.example/feedback` for a board on a path of your site.
 - A server for your app that can add a route. `cherami/host` runs in Workers, in Node 22.18 or later and on Vercel.
 
 ## 1. Make the secret
@@ -44,7 +44,7 @@ import { signInHandler } from "cherami/host";
 
 // GET /feedback/sign-in?return_to=…
 const feedbackSignIn = signInHandler({
-  boardOrigin: "https://feedback.lantern.example", // the board's origin
+  boardUrl: "https://feedback.lantern.example", // the board's url
   secret: env.CHERAMI_SECRET,
   // The person signed in to your app, as { id, name }, or null when nobody is.
   getUser: async (request) => {
@@ -65,7 +65,7 @@ const feedbackSignIn = signInHandler({
 
 For each request, it:
 
-1. Checks that `return_to` is a page on exactly the board's origin and carries the board's sign-in state. If it isn't, it answers 400 "Not a sign-in from the feedback board" and redirects nowhere.
+1. Checks that `return_to` is a page on the board's exact address and carries the board's sign-in state: the same origin and, for a board on a path, that path or a page under it. If it isn't, it answers 400 "Not a sign-in from the feedback board" and redirects nowhere.
 2. Asks `getUser` who's signed in. If nobody is, it returns what `signIn` returns. `returnHere` is this route's full URL, `return_to` included, so after signing in your app sends the person back here and the sign-in carries on.
 3. Mints a token for the person and redirects (303) to the board page with the token in its fragment.
 
@@ -75,12 +75,14 @@ Only `id` and `name` reach the board. `id` is your app's stable user ID, up to 2
 
 `signInHandler` checks its options when you call it, so a missing or short secret fails when your app starts, not on someone's first sign-in.
 
+`boardUrl` is the board's `url`, exactly: `https://feedback.lantern.example` for a board on its own host, or `https://lantern.example/feedback` for one on a path. It's also the token's audience, so a token minted for one board is refused by any other, including another path on the same site. `boardOrigin` is its earlier name and still works for a board at the root of its host: only its origin counts, as before.
+
 ## 4. Point the board at your app
 
 In the board's `cherami.config.ts`, set `host.signInUrl` to the route:
 
 ```ts title="cherami.config.ts"
-origin: "https://feedback.lantern.example",
+url: "https://feedback.lantern.example",
 host: {
   signInUrl: "https://lantern.example/feedback/sign-in?return_to={returnTo}",
 },
@@ -104,7 +106,7 @@ import { handoffRedirect } from "cherami/host";
 // GET /feedback/sign-in?return_to=…, once the person is signed in
 const location = await handoffRedirect({
   returnTo: url.searchParams.get("return_to"),
-  boardOrigin: "https://feedback.lantern.example",
+  boardUrl: "https://feedback.lantern.example",
   user: { id: user.id, name: user.displayName },
   secret: env.CHERAMI_SECRET,
 });
@@ -123,7 +125,7 @@ const back = checkReturnTo(url.searchParams.get("return_to"), "https://feedback.
 if (!back) return new Response("Not a sign-in from the feedback board", { status: 400 });
 // Keep back.returnTo and back.state through your sign-in, then:
 const token = await mintHandoffToken({
-  boardOrigin: "https://feedback.lantern.example",
+  boardUrl: "https://feedback.lantern.example",
   user: { id: user.id, name: user.displayName },
   state: back.state,
   secret: env.CHERAMI_SECRET,
@@ -133,24 +135,24 @@ target.hash = `token=${token}`;
 return Response.redirect(target.href, 303);
 ```
 
-`checkReturnTo` returns null unless the URL's origin (scheme, host and port) is exactly the board's. A prefix check isn't enough: `https://feedback.lantern.example.evil.example` starts with the board's address. Never mint a token for a URL that fails this check, or anyone could collect a token for a signed-in person.
+`checkReturnTo` returns null unless the URL's origin (scheme, host and port) is exactly the board's and, for a board on a path, its path is the board's or under it, by whole segments and case. A prefix check isn't enough: `https://feedback.lantern.example.evil.example` starts with the board's address, and so does `https://lantern.example/feedbackx`. `https://lantern.example/feedback/../other` is `/other` once parsed, and a path with an escaped slash (`%2F`) or backslash (`%5C`) is always refused. Never mint a token for a URL that fails this check, or anyone could collect a token for a signed-in person.
 
 `state` is the board's `cherami_state` from `return_to`. `mintHandoffToken` signs it into the token as the `nonce` claim, and the board only accepts the token in the browser tab that started that sign-in. Pass the state through unchanged.
 
 ## Mount the board in your own Worker
 
-If your app is a Worker, you can serve the board from that same Worker, sending requests for the board's hostname to it. With the shared secret there's nothing else to wire up: the board reads `CHERAMI_SECRET` from the Worker's env, and so does your sign-in route.
+The usual setup is the board in its own Worker, on its own hostname or on a path of your site through a zone route ([Serve the board on a path](/docs/guides/path/)). If your app is a Worker, you can instead serve the board from that same Worker, sending requests for the board's address to it. With the shared secret there's nothing else to wire up: the board reads `CHERAMI_SECRET` from the Worker's env, and so does your sign-in route.
 
 ```ts title="src/worker.ts"
 import { createWorker, type Env } from "cherami";
 import { signInHandler } from "cherami/host";
-import config from "../cherami.config"; // origin: "https://feedback.lantern.example"
+import config from "../cherami.config"; // url: "https://feedback.lantern.example"
 import lantern from "./app"; // your app's own fetch handler
 
 type LanternEnv = Env & { CHERAMI_SECRET: string };
 
 const board = createWorker(config);
-const boardHost = new URL(config.origin!).hostname;
+const boardHost = new URL(config.url!).hostname;
 
 export default {
   fetch(request, env, ctx) {
@@ -158,7 +160,7 @@ export default {
     if (url.hostname === boardHost) return board.fetch!(request, env, ctx);
     if (url.pathname === "/feedback/sign-in") {
       return signInHandler({
-        boardOrigin: config.origin!,
+        boardUrl: config.url!,
         secret: env.CHERAMI_SECRET,
         getUser: (request) => lantern.currentUser(request),
         signIn: (request, returnHere) =>
@@ -171,6 +173,8 @@ export default {
 ```
 
 Add both hostnames to `routes` in `wrangler.jsonc`, each as a Custom Domain, and set the secret once with `pnpm exec wrangler secret put CHERAMI_SECRET`. The board reads its `DB` and `ASSETS` bindings from the env it's passed, as a board in its own Worker does.
+
+For a board on a path of your app's own hostname, such as `url: "https://lantern.example/feedback"`, send it that path and everything under it instead, at their full path: `if (url.pathname === "/feedback" || url.pathname.startsWith("/feedback/")) return board.fetch!(request, env, ctx);`. The board takes its path off itself and redirects `/feedback` to `/feedback/`. Your app's own static assets mustn't claim the board's paths: keep `/feedback/*` out of the app's `assets` (or list it in `run_worker_first`).
 
 ## Rotate the secret
 
@@ -220,7 +224,7 @@ Pass `key` instead of `secret` to `signInHandler`, `handoffRedirect` or `mintHan
 
 ```ts
 const feedbackSignIn = signInHandler({
-  boardOrigin: "https://feedback.lantern.example",
+  boardUrl: "https://feedback.lantern.example",
   issuer: "https://lantern.example", // the board's host.issuer
   key,
   getUser,
@@ -231,7 +235,7 @@ const feedbackSignIn = signInHandler({
 ### 4. Point the board at your key set
 
 ```ts title="cherami.config.ts"
-origin: "https://feedback.lantern.example",
+url: "https://feedback.lantern.example",
 host: {
   jwksUrl: "https://lantern.example/.well-known/jwks.json",
   issuer: "https://lantern.example",
@@ -255,7 +259,7 @@ type LanternEnv = Env & { FEEDBACK_SIGNING_KEY: string };
 const board = createWorker(config, {
   auth: (env, resolved) =>
     jwtAuth({
-      origin: resolved.origin!,
+      url: resolved.url!,
       host: resolved.host!,
       keys: () =>
         publicJwks([{ key: JSON.parse((env as LanternEnv).FEEDBACK_SIGNING_KEY), kid: "feedback-1", alg: "ES256" }]),
@@ -291,7 +295,7 @@ The full message is "Please sign in again. That sign-in link expired or was alre
 | `the token is signed with ES256, but the board only has CHERAMI_SECRET, which verifies HS256 tokens` | Your app signs with a key pair (the algorithm is named), but the board has only the secret. Pass `secret` instead of `key` in your app, or set `host.jwksUrl` on the board. `none` and `HS384` are refused too.  |
 | `no applicable key found in the JSON Web Key Set`                                                    | Key pair: the token's `kid` isn't in the key set at `host.jwksUrl`. Publish the key you sign with, under the same `kid`.                                                                                         |
 | `signature verification failed`                                                                      | Key pair: the token's `kid` is published, but with another key. Publish the public half of the key you sign with.                                                                                                |
-| `unexpected "aud" claim value`                                                                       | Wrong audience: `boardOrigin` in your app isn't the board's `origin`. Use exactly the same origin.                                                                                                               |
+| `unexpected "aud" claim value`                                                                       | Wrong audience: `boardUrl` in your app isn't the board's `url`. Use exactly the same address, including the path for a board on one.                                                                             |
 | `unexpected "iss" claim value`                                                                       | `issuer` in your app isn't the board's `host.issuer`.                                                                                                                                                            |
 | `missing required "iss" claim`                                                                       | The board sets `host.issuer`, and your app passes no `issuer`. Pass the same value, or remove `host.issuer`.                                                                                                     |
 | `"exp" claim timestamp check failed`                                                                 | The token expired. Tokens live at most 2 minutes; check that your server's clock is right (the board allows 30 seconds of difference).                                                                           |
@@ -338,22 +342,24 @@ The session cookie is `Secure`. Chrome and Firefox keep Secure cookies on `http:
 
 ### Your app answers "Not a sign-in from the feedback board"
 
-`signInHandler` answered 400, or `handoffRedirect` or `checkReturnTo` returned null: `return_to` isn't on the board's origin or has no `cherami_state`. Check that the board's `origin` and your app's `boardOrigin` are the same, and that your sign-in flow keeps the full `return_to` value.
+`signInHandler` answered 400, or `handoffRedirect` or `checkReturnTo` returned null: `return_to` isn't on the board's address or has no `cherami_state`. Check that the board's `url` and your app's `boardUrl` are the same, including the path for a board on one, and that your sign-in flow keeps the full `return_to` value.
 
 ### Errors from cherami/host
 
 `signInHandler`, `mintHandoffToken`, `handoffRedirect` and `publicJwks` throw for a mistake in your app's code:
 
-| Message                                                                                                                      | Fix                                                                                                    |
-| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
-| cherami/host: boardOrigin is not a URL                                                                                       | Pass the board's full origin, such as `https://feedback.lantern.example`.                              |
-| cherami/host: the secret is missing: pass secret, the board's CHERAMI_SECRET (is it set in your app?), or key for a key pair | `secret` was undefined: set `CHERAMI_SECRET` in your app's environment, the same value as the board's. |
-| cherami/host: pass either secret or key, not both                                                                            | Pass `secret`, or `key` for a key pair.                                                                |
-| cherami/host: the secret is \{n\} bytes; it needs at least 32                                                                | Use the board's secret: at least 32 bytes, such as the one `cherami init` made.                        |
-| cherami/host: \{alg\} isn't accepted; use a public-key algorithm such as ES256                                               | Use a public-key algorithm such as `ES256` or `RS256`.                                                 |
-| cherami/host: the signing key needs a kid                                                                                    | Give the key a `kid`, the same one you publish.                                                        |
-| cherami/host: expiresIn must be 1 to 120 seconds                                                                             | Leave `expiresIn` out, or set 1 to 120.                                                                |
-| cherami/host: user.id must be 1 to 255 characters                                                                            | Pass your app's user ID.                                                                               |
-| cherami/host: user.name is empty                                                                                             | Pass the name to show on posts.                                                                        |
-| cherami/host: state must be 1 to 255 characters                                                                              | Pass `state` from `checkReturnTo`.                                                                     |
-| cherami/host: \{kty\} keys can't be published; use an RSA, EC or OKP key                                                     | Publish an RSA, EC or OKP (Ed25519) key pair, not a shared secret or ML-DSA key.                       |
+| Message                                                                                                                      | Fix                                                                                                                                |
+| ---------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| cherami/host: `boardUrl` must be the board's address, such as https://feedback.example.com or https://example.com/feedback   | Pass the board's `url` from its config. The other `boardUrl` (or `boardOrigin`) messages name what's wrong with it, as `url`'s do. |
+| cherami/host: boardUrl is missing: pass the board's url from its config                                                      | Pass `boardUrl`.                                                                                                                   |
+| cherami/host: pass boardUrl or boardOrigin, not both                                                                         | Pass `boardUrl` only; `boardOrigin` is its earlier name.                                                                           |
+| cherami/host: the secret is missing: pass secret, the board's CHERAMI_SECRET (is it set in your app?), or key for a key pair | `secret` was undefined: set `CHERAMI_SECRET` in your app's environment, the same value as the board's.                             |
+| cherami/host: pass either secret or key, not both                                                                            | Pass `secret`, or `key` for a key pair.                                                                                            |
+| cherami/host: the secret is \{n\} bytes; it needs at least 32                                                                | Use the board's secret: at least 32 bytes, such as the one `cherami init` made.                                                    |
+| cherami/host: \{alg\} isn't accepted; use a public-key algorithm such as ES256                                               | Use a public-key algorithm such as `ES256` or `RS256`.                                                                             |
+| cherami/host: the signing key needs a kid                                                                                    | Give the key a `kid`, the same one you publish.                                                                                    |
+| cherami/host: expiresIn must be 1 to 120 seconds                                                                             | Leave `expiresIn` out, or set 1 to 120.                                                                                            |
+| cherami/host: user.id must be 1 to 255 characters                                                                            | Pass your app's user ID.                                                                                                           |
+| cherami/host: user.name is empty                                                                                             | Pass the name to show on posts.                                                                                                    |
+| cherami/host: state must be 1 to 255 characters                                                                              | Pass `state` from `checkReturnTo`.                                                                                                 |
+| cherami/host: \{kty\} keys can't be published; use an RSA, EC or OKP key                                                     | Publish an RSA, EC or OKP (Ed25519) key pair, not a shared secret or ML-DSA key.                                                   |

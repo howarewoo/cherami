@@ -65,7 +65,7 @@ Open `cherami.config.ts`:
 import { defineConfig } from "cherami/config";
 
 export default defineConfig({
-  origin: "http://localhost:8787",
+  url: "http://localhost:8787",
   name: "Lantern",
   label: "Feedback",
   logo: { src: "./logo.svg", alt: "" },
@@ -78,7 +78,7 @@ export default defineConfig({
 });
 ```
 
-`origin` is the board's own address. `host` tells the board where to send people to sign in. The secret isn't in the config, which git keeps: the board reads it from `.dev.vars` locally, and from a Worker secret once deployed. Every field is in the [configuration reference](/docs/reference/configuration/).
+`url` is the board's own address: here, where it runs locally. Once it's online, that's its own hostname, such as `https://feedback.lantern.example`, or a path on Lantern's site, such as `https://lantern.example/feedback` (step 7). `host` tells the board where to send people to sign in. The secret isn't in the config, which git keeps: the board reads it from `.dev.vars` locally, and from a Worker secret once deployed. Every field is in the [configuration reference](/docs/reference/configuration/).
 
 Open `theme.css`. A theme sets any of the board's `--ca-*` variables; this one changes the accent colour, the heading font and the corners:
 
@@ -121,7 +121,7 @@ import { signInHandler } from "cherami/host";
 // host.signInUrl: in a real app, getUser returns whoever is signed in, and signIn sends
 // everyone else through Lantern's sign-in and back to returnHere.
 const feedbackSignIn = signInHandler({
-  boardOrigin: "http://localhost:8787",
+  boardUrl: "http://localhost:8787",
   secret: process.env.CHERAMI_SECRET,
   getUser: () => ({ id: "user_maya", name: "Maya R." }),
   signIn: () => new Response("Sign in to Lantern first", { status: 401 }),
@@ -160,7 +160,10 @@ If you see "Please sign in again" or "Sign-in isn't available right now" instead
 
 ## 7. Deploy
 
-When you're ready to put the board online, give it its own hostname, a real database and Lantern's real sign-in.
+When you're ready to put the board online, give it its address, a real database and Lantern's real sign-in. The board stays in its own Worker either way. Its address is one of:
+
+- **Its own hostname**, such as `https://feedback.lantern.example`.
+- **A path on Lantern's site**, such as `https://lantern.example/feedback`, for a site already on Cloudflare.
 
 1. Create the database, then put the `database_id` Wrangler prints into `wrangler.jsonc`:
 
@@ -168,20 +171,29 @@ When you're ready to put the board online, give it its own hostname, a real data
    pnpm exec wrangler d1 create lantern-feedback
    ```
 
-2. Add the route to `wrangler.jsonc`, after `d1_databases`. The board runs on its own hostname as a Custom Domain:
+2. Add the route to `wrangler.jsonc`, after `d1_databases`. On its own hostname, the board runs as a Custom Domain:
 
    ```jsonc
    "routes": [{ "pattern": "feedback.lantern.example", "custom_domain": true }],
    ```
 
-3. In `cherami.config.ts`, set `origin` to `https://feedback.lantern.example` (the route's hostname), and point `host` and `backLink` at Lantern's real URLs.
+   On a path, it's two zone routes on Lantern's zone, for the path and everything under it ([Serve the board on a path](/docs/guides/path/) explains them):
+
+   ```jsonc
+   "routes": [
+     { "pattern": "lantern.example/feedback", "zone_name": "lantern.example" },
+     { "pattern": "lantern.example/feedback/*", "zone_name": "lantern.example" },
+   ],
+   ```
+
+3. In `cherami.config.ts`, set `url` to the board's address, `https://feedback.lantern.example` or `https://lantern.example/feedback`, and point `host` and `backLink` at Lantern's real URLs.
 4. Give the deployed board the secret. This reads it from `.dev.vars` without showing it:
 
    ```sh
    grep '^CHERAMI_SECRET=' .dev.vars | cut -d= -f2- | pnpm exec wrangler secret put CHERAMI_SECRET
    ```
 
-5. Move the route from `dev-host.mjs` into Lantern's server, give Lantern the same `CHERAMI_SECRET` as a secret or environment variable, and use the person who's really signed in. [Connect sign-in](/docs/guides/sign-in/) shows how.
+5. Move the route from `dev-host.mjs` into Lantern's server with `boardUrl` set to the board's address, give Lantern the same `CHERAMI_SECRET` as a secret or environment variable, and use the person who's really signed in. [Connect sign-in](/docs/guides/sign-in/) shows how.
 6. Deploy. The `deploy` script applies the migrations to the real database, then deploys:
 
    ```sh
@@ -190,7 +202,7 @@ When you're ready to put the board online, give it its own hostname, a real data
 
    Use `pnpm run deploy`, not `pnpm deploy`, which is a different pnpm command.
 
-**Check:** `https://feedback.lantern.example` shows the board, and signing in from it returns you signed in.
+**Check:** the board's address shows the board, and signing in from it returns you signed in. On a path, `https://lantern.example/feedback` redirects to `https://lantern.example/feedback/`, and the rest of Lantern's site is unchanged.
 
 To run the board inside Lantern's own Worker instead of its own, see [Mount the board in your own Worker](/docs/guides/sign-in/#mount-the-board-in-your-own-worker).
 

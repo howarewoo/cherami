@@ -1,12 +1,11 @@
 import { defineConfig } from "cherami/config";
 
 // The "Lantern" example host's board, as a Vercel Function. The brand files are the demo host's.
-// `origin` is the board's public URL: its custom domain (https://feedback.<your-domain>) once it has
-// one. The build reads it from BOARD_ORIGIN; the smoke test serves the build on localhost:8792.
-const origin = process.env.BOARD_ORIGIN ?? "http://localhost:8792";
-
+// `url` is the board's public address: on its custom domain (https://feedback.<your-domain>) once it
+// has one, or a path of your site (https://<your-domain>/feedback, built with vercel-path.json). The
+// build reads it from BOARD_URL; the smoke test serves the build on localhost:8792.
 export default defineConfig({
-  origin,
+  url: process.env.BOARD_URL ?? "http://localhost:8792",
   name: "Lantern",
   label: "Feedback",
   logo: { src: "../demo-host/logo.svg", alt: "" },

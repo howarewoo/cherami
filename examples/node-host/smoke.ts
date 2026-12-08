@@ -1,11 +1,14 @@
 // The Node host's smoke test, run in CI on the built package (pnpm build:package first):
 //   pnpm --filter cherami-node-host smoke
 //   DATABASE_URL=postgres://… pnpm --filter cherami-node-host smoke   (an empty Postgres database)
-// It builds the board's files, applies the migrations twice (the second run changes nothing) to
-// a new libSQL file, or to the Postgres database DATABASE_URL names, starts server.ts, and then,
-// through a stand-in Lantern whose sign-in route is cherami/host's signInHandler, with the secret
-// it shares with the board: loads the themed board, signs in end to end, posts, votes, moderates,
-// and asks /mcp for the posts.
+// It builds the board's files and applies the migrations twice (the second run changes nothing) to
+// a new libSQL file, or to the Postgres database DATABASE_URL names. Then it runs the same board
+// twice, changing only its `url` (BOARD_URL) and the path the proxy in front of it forwards: at
+// its own host, https://feedback.example.test, and at a path, https://example.test/feedback. Each
+// time it starts server.ts and, through a stand-in Lantern whose sign-in route is cherami/host's
+// signInHandler with the secret it shares with the board: loads the themed board, signs in end to
+// end, posts, votes, moderates, asks /mcp for the posts, and loads the board in headless Chrome,
+// checking that nothing asks for a URL outside the board.
 import { spawn, spawnSync } from "node:child_process";
 import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -13,9 +16,12 @@ import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { mintHandoffToken, signInHandler } from "cherami/host";
+import { checkInBrowser, LOCATIONS, parseUrl, strayUrls } from "../demo-host/location-checks.ts";
 import config from "./cherami.config.ts";
 
-const ORIGIN = config.origin!;
+const PORT = 8790;
+// Where the server listens. The proxy in front of a real board forwards to it, keeping the path.
+const SERVER = `http://localhost:${PORT}`;
 const LANTERN = "http://localhost:8791";
 // The secret the board and Lantern share: new for each run, as `cherami init` makes one.
 const SECRET = randomBytes(32).toString("base64url");
@@ -25,7 +31,7 @@ const postgres = /^postgres(ql)?:\/\//.test(process.env.DATABASE_URL ?? "");
 const env = {
   ...process.env,
   DATABASE_URL: postgres ? process.env.DATABASE_URL : `file:${join(tmp, "board.db")}`,
-  PORT: new URL(ORIGIN).port,
+  PORT: String(PORT),
   CHERAMI_SECRET: SECRET,
 };
 console.log(`smoke: on ${postgres ? "Postgres" : "a libSQL file"}`);
@@ -47,18 +53,20 @@ function cli(...args: string[]) {
   return result.stdout;
 }
 
-// The stand-in Lantern: its sign-in route (host.signInUrl) is signInHandler. Who's signed in to
-// Lantern comes from a cookie its own sign-in would set.
+// The stand-in Lantern: its sign-in route (host.signInUrl) is signInHandler for the board's current
+// location. Who's signed in to Lantern comes from a cookie its own sign-in would set.
 const USERS: Record<string, string> = { maya: "Maya R.", jonas: "Jonas P.", admin: "Ada Admin" };
-const feedbackSignIn = signInHandler({
-  boardOrigin: ORIGIN,
-  secret: SECRET,
-  getUser: (request) => {
-    const who = /lantern_user=(\w+)/.exec(request.headers.get("cookie") ?? "")?.[1];
-    return who && USERS[who] ? { id: `lantern-${who}`, name: USERS[who] } : null;
-  },
-  signIn: (_request, returnHere) => Response.redirect(`${LANTERN}/login?next=${encodeURIComponent(returnHere)}`, 303),
-});
+const sharedSignIn = (boardUrl: string) =>
+  signInHandler({
+    boardUrl,
+    secret: SECRET,
+    getUser: (request) => {
+      const who = /lantern_user=(\w+)/.exec(request.headers.get("cookie") ?? "")?.[1];
+      return who && USERS[who] ? { id: `lantern-${who}`, name: USERS[who] } : null;
+    },
+    signIn: (_request, returnHere) => Response.redirect(`${LANTERN}/login?next=${encodeURIComponent(returnHere)}`, 303),
+  });
+let feedbackSignIn = sharedSignIn(LOCATIONS[0]);
 const lantern = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", LANTERN);
   if (url.pathname !== "/sign-in") return res.writeHead(404).end();
@@ -68,15 +76,37 @@ const lantern = createServer(async (req, res) => {
   res.writeHead(response.status, Object.fromEntries(response.headers)).end(await response.text());
 });
 
-let server: ReturnType<typeof spawn> | undefined;
-try {
-  cli("build");
-  check(/applied 0001_initial\.sql/.test(cli("migrate")), "cherami migrate applies the migrations to a new database");
-  check(/no migrations to apply/.test(cli("migrate")), "a second cherami migrate changes nothing");
+/** The board at `boardUrl`, from its first page to /mcp. */
+async function runAt(boardUrl: string) {
+  const { origin, basePath } = parseUrl(boardUrl);
+  const where = basePath ? `at ${basePath}` : "at the root of its host";
+  console.log(`smoke: the board at ${boardUrl}`);
+  feedbackSignIn = sharedSignIn(boardUrl);
+  const server = spawn(process.execPath, ["--import", "./use-dist.mjs", "server.ts"], {
+    cwd: here,
+    env: { ...env, BOARD_URL: boardUrl },
+    stdio: "inherit",
+  });
+  try {
+    await checkBoard(boardUrl, origin, basePath, where, server);
+  } finally {
+    await new Promise<void>((done) => {
+      if (server.exitCode !== null) return done();
+      server.once("exit", () => done());
+      server.kill("SIGTERM");
+    });
+  }
+}
 
-  await new Promise<void>((done) => lantern.listen(Number(new URL(LANTERN).port), done));
-  server = spawn(process.execPath, ["--import", "./use-dist.mjs", "server.ts"], { cwd: here, env, stdio: "inherit" });
-  const board = (path: string, init: RequestInit = {}) => fetch(`${ORIGIN}${path}`, init);
+async function checkBoard(
+  boardUrl: string,
+  origin: string,
+  basePath: string,
+  where: string,
+  server: ReturnType<typeof spawn>,
+) {
+  // Requests reach the server at the board's full path, as the proxy forwards them.
+  const board = (path: string, init: RequestInit = {}) => fetch(`${SERVER}${basePath}${path}`, init);
   for (let tries = 0; ; tries++) {
     if (
       await board("/api/session").then(
@@ -89,16 +119,28 @@ try {
     await new Promise((wait) => setTimeout(wait, 200));
   }
 
+  if (basePath) {
+    const bare = await fetch(`${SERVER}${basePath}?sort=new`, { redirect: "manual" });
+    check(
+      bare.status === 307 && bare.headers.get("location") === `${basePath}/?sort=new`,
+      `${basePath} redirects to ${basePath}/`,
+    );
+    const root = await fetch(`${SERVER}/api/posts`);
+    check(root.status === 404, "nothing at the root of the host is the board's");
+  }
+
   // The themed board and its files.
   const page = await board("/", { headers: { accept: "text/html" } });
   const html = await page.text();
-  check(page.status === 200 && html.includes("<title>Feedback, Lantern</title>"), "serves the board's page");
+  check(page.status === 200 && html.includes("<title>Feedback, Lantern</title>"), `serves the board's page ${where}`);
   check(
-    html.includes('<link rel="stylesheet" href="/brand/theme.css">') && html.includes("data-ca-scheme"),
+    html.includes(`<link rel="stylesheet" href="${basePath}/brand/theme.css">`) && html.includes("data-ca-scheme"),
     "with the Lantern theme",
   );
-  const script = /src="(\/assets\/[^"]+\.js)"/.exec(html)?.[1];
-  const js = await board(script ?? "/missing");
+  const stray = strayUrls(html, basePath);
+  check(stray.length === 0, `no URL in the page is outside the board${stray.length ? `: ${stray.join(", ")}` : ""}`);
+  const script = new RegExp(`src="(${basePath}/assets/[^"]+\\.js)"`).exec(html)?.[1];
+  const js = await fetch(`${SERVER}${script ?? "/missing"}`);
   check(js.headers.get("content-type") === "text/javascript; charset=utf-8", "serves the prebuilt UI");
   const theme = await board("/brand/theme.css");
   check(theme.ok && theme.headers.get("content-type") === "text/css; charset=utf-8", "serves the brand files");
@@ -107,34 +149,50 @@ try {
   const api = (cookie: string, method: string, path: string, body?: unknown) =>
     board(path, {
       method,
-      headers: { origin: ORIGIN, cookie, ...(body ? { "content-type": "application/json" } : {}) },
+      headers: { origin, cookie, ...(body ? { "content-type": "application/json" } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
   const signInUrl = (state: string) =>
-    config.host!.signInUrl.replace("{returnTo}", encodeURIComponent(`${ORIGIN}/?cherami_state=${state}`));
+    config.host!.signInUrl.replace("{returnTo}", encodeURIComponent(`${boardUrl}/?cherami_state=${state}`));
   const signedOut = await fetch(signInUrl("s0"), { redirect: "manual" });
   check(
     signedOut.status === 303 && signedOut.headers.get("location")!.startsWith(`${LANTERN}/login?next=`),
     "someone signed out goes through Lantern's own sign-in first",
   );
+  // Nowhere else: another host for the board at the root of its own, and for the board at a path,
+  // a path that only starts like it, and one that climbs out of it.
+  const elsewhere = basePath ? [`${origin}${basePath}x/`, `${origin}${basePath}/../other`] : [`${LOCATIONS[1]}/`];
+  for (const returnTo of elsewhere) {
+    const url = config.host!.signInUrl.replace("{returnTo}", encodeURIComponent(`${returnTo}?cherami_state=s0`));
+    const refused = await fetch(url, { redirect: "manual", headers: { cookie: "lantern_user=maya" } });
+    check(refused.status === 400, `Lantern refuses to send a token to ${returnTo}`);
+  }
+  const cookieName = basePath ? "__Secure-cherami_session=" : "__Host-cherami_session=";
+  const cookiePath = `Path=${basePath}/;`;
   async function signIn(who: string) {
     const state = randomUUID();
     const redirect = await fetch(signInUrl(state), { redirect: "manual", headers: { cookie: `lantern_user=${who}` } });
     const back = new URL(redirect.headers.get("location") ?? "about:blank");
     const token = back.hash.slice("#token=".length);
-    check(redirect.status === 303 && back.origin === ORIGIN && token, `Lantern sends ${USERS[who]} back with a token`);
+    check(
+      redirect.status === 303 && back.origin === origin && back.pathname === `${basePath}/` && token,
+      `Lantern sends ${USERS[who]} back to the board with a token`,
+    );
     const response = await api("", "POST", "/api/session", { token, state });
-    const cookie = response.headers.get("set-cookie")?.split(";")[0] ?? "";
-    check(response.ok && cookie.startsWith("__Host-"), `${USERS[who]} signs in with the shared secret`);
+    const setCookie = response.headers.get("set-cookie") ?? "";
+    check(
+      response.ok && setCookie.startsWith(cookieName) && setCookie.includes(cookiePath),
+      `${USERS[who]} signs in with the shared secret, with a session cookie for ${basePath || ""}/`,
+    );
     const again = await api("", "POST", "/api/session", { token, state });
     check(again.status === 401, "the same token is refused a second time");
-    return cookie;
+    return setCookie.split(";")[0]!;
   }
   const maya = await signIn("maya");
   const jonas = await signIn("jonas");
   const admin = await signIn("admin");
   const forged = await mintHandoffToken({
-    boardOrigin: ORIGIN,
+    boardUrl,
     user: { id: "lantern-admin", name: "Ada Admin" },
     state: "s1",
     secret: randomBytes(32).toString("base64url"),
@@ -143,9 +201,21 @@ try {
     (await api("", "POST", "/api/session", { token: forged, state: "s1" })).status === 401,
     "a token signed with another secret is refused",
   );
+  const other = LOCATIONS.find((location) => location !== boardUrl)!;
+  const misdirected = await mintHandoffToken({
+    boardUrl: other,
+    user: { id: "lantern-admin", name: "Ada Admin" },
+    state: "s2",
+    secret: SECRET,
+  });
+  check(
+    (await api("", "POST", "/api/session", { token: misdirected, state: "s2" })).status === 401,
+    `a token for ${other} is refused`,
+  );
 
   // Posting, voting and moderating.
-  const created = await api(maya, "POST", "/api/posts", { title: "Dark mode for reports", details: "Please." });
+  const title = `Dark mode for reports ${randomUUID().slice(0, 8)}`;
+  const created = await api(maya, "POST", "/api/posts", { title, details: "Please." });
   const { post } = (await created.json()) as { post: { id: number; voteCount: number } };
   check(created.status === 201 && post.voteCount === 1, "Maya posts an idea");
   const vote = (await (await api(jonas, "PUT", `/api/posts/${post.id}/vote`)).json()) as { voteCount: number };
@@ -160,8 +230,8 @@ try {
     "the admin plans it",
   );
   await api(admin, "PATCH", `/api/posts/${post.id}`, { hidden: true });
-  const hidden = (await (await board("/api/posts")).json()) as { posts: unknown[] };
-  check(hidden.posts.length === 0, "the admin hides it from everyone");
+  const hidden = (await (await board("/api/posts")).json()) as { posts: { id: number }[] };
+  check(!hidden.posts.some((listed) => listed.id === post.id), "the admin hides it from everyone");
   await api(admin, "PATCH", `/api/posts/${post.id}`, { hidden: false });
 
   // An agent reads the board over MCP.
@@ -176,16 +246,23 @@ try {
     capabilities: {},
     clientInfo: { name: "smoke", version: "1" },
   });
-  check(init.ok && (await init.text()).includes("Lantern"), "/mcp answers initialize");
-  const listed = await mcp(2, "tools/call", { name: "list_posts", arguments: {} });
+  check(init.ok && (await init.text()).includes("Lantern"), `/mcp answers initialize ${where}`);
+  const listed = await mcp(2, "tools/call", { name: "list_posts", arguments: { sort: "new" } });
   const text = await listed.text();
-  check(
-    listed.ok && text.includes("Dark mode for reports") && text.includes(`${ORIGIN}/posts/${post.id}`),
-    "/mcp lists the post",
-  );
-  console.log(`smoke: the Node host works on ${postgres ? "Postgres" : "libSQL"}`);
+  check(listed.ok && text.includes(title) && text.includes(`${boardUrl}/posts/${post.id}`), "/mcp lists the post");
+
+  // The board in a browser: it renders, and every request it makes stays on the board.
+  await checkInBrowser(check, SERVER, basePath, title);
+}
+
+try {
+  cli("build");
+  check(/applied 0001_initial\.sql/.test(cli("migrate")), "cherami migrate applies the migrations to a new database");
+  check(/no migrations to apply/.test(cli("migrate")), "a second cherami migrate changes nothing");
+  await new Promise<void>((done) => lantern.listen(Number(new URL(LANTERN).port), done));
+  for (const location of LOCATIONS) await runAt(location);
+  console.log(`smoke: the Node host works on ${postgres ? "Postgres" : "libSQL"}, at its own host and at a path`);
 } finally {
-  server?.kill("SIGTERM");
   lantern.close();
   rmSync(tmp, { recursive: true, force: true });
 }

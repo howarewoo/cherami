@@ -17,6 +17,6 @@ describe("createWorker", () => {
 
   it("checks the config when the Worker starts", () => {
     const { origin: _origin, ...withoutOrigin } = example;
-    expect(() => createWorker(withoutOrigin)).toThrow(/needs `origin`/);
+    expect(() => createWorker(withoutOrigin)).toThrow(/needs `url`/);
   });
 });

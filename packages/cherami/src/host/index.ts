@@ -3,6 +3,7 @@
 // the board verifies (src/worker/handoff.ts) with the shared secret or a private key, and
 // publishing a key pair's public keys. Built on jose and Web APIs, so it runs in Workers and Node.
 import { exportJWK, importJWK, SignJWT, type CryptoKey, type JSONWebKeySet, type JWK, type KeyObject } from "jose";
+import { isOnBoard, parseLocation, type BoardLocation } from "../config/location.ts";
 
 /** Longest lifetime a handoff token may have, in seconds. The board rejects longer ones. */
 export const MAX_TOKEN_LIFETIME = 120;
@@ -44,15 +45,22 @@ export interface HostUser {
  */
 export type Signer = { secret: string; key?: never } | { key: SigningKey; secret?: never };
 
-interface HandoffOptions {
-  /** The board's `origin` from its config, for example "https://feedback.example.com". */
-  boardOrigin: string;
+/**
+ * The board's address: `boardUrl`, its `url` from its config, such as "https://feedback.example.com"
+ * or "https://example.com/feedback". `boardOrigin` is the earlier name, for a board at the root of its
+ * host: only its origin counts, as before. Exactly one.
+ */
+export type BoardAddress = { boardUrl: string; boardOrigin?: never } | { boardOrigin: string; boardUrl?: never };
+
+interface HandoffFields {
   user: HostUser;
   /** The board's `host.issuer`, when it sets one. */
   issuer?: string;
   /** Seconds until the token expires: 1 to 120, 120 by default. */
   expiresIn?: number;
 }
+
+type HandoffOptions = HandoffFields & BoardAddress;
 
 export type MintOptions = HandoffOptions & {
   /** The sign-in state from the return URL (`checkReturnTo` reads it). It becomes the `nonce` claim. */
@@ -70,24 +78,45 @@ const isJwk = (key: CryptoKey | KeyObject | JWK): key is JWK => "kty" in key && 
 const isId = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= MAX_ID_LENGTH;
 
-function originOf(boardOrigin: string) {
-  if (!URL.canParse(boardOrigin)) throw new TypeError("cherami/host: boardOrigin is not a URL");
-  return new URL(boardOrigin).origin;
+/** The board's location from its address, `boardUrl` (or `boardOrigin`). */
+function locationOf(board: string, name = "boardUrl"): BoardLocation {
+  try {
+    return parseLocation(board, name);
+  } catch (error) {
+    throw new TypeError(`cherami/host: ${(error as Error).message.replace(/^cherami: /, "")}`, { cause: error });
+  }
+}
+
+function boardOf(options: { boardUrl?: string | undefined; boardOrigin?: string | undefined }): BoardLocation {
+  if (options.boardUrl !== undefined && options.boardOrigin !== undefined) {
+    throw new TypeError("cherami/host: pass boardUrl or boardOrigin, not both");
+  }
+  if (options.boardUrl !== undefined) return locationOf(options.boardUrl);
+  if (options.boardOrigin !== undefined) {
+    // As before `boardUrl`, only its origin counts: it's for a board at the root of its host.
+    const origin = options.boardOrigin;
+    return locationOf(URL.canParse(origin) ? new URL(origin).origin : origin, "boardOrigin");
+  }
+  throw new TypeError("cherami/host: boardUrl is missing: pass the board's url from its config");
 }
 
 /**
- * Checks a sign-in request's return URL. It must be on exactly the board's origin (scheme, host
- * and port; a string prefix isn't enough) and carry the board's sign-in state. Returns the URL
- * and the state, or null: then stop, and never mint a token or redirect anywhere.
+ * Checks a sign-in request's return URL. It must be on the board: exactly its origin (scheme, host
+ * and port; a string prefix isn't enough) and, for a board under a path, that path or a page under
+ * it, matched by whole segments (a board at /feedback refuses /feedbackx, /other and
+ * /feedback/../other). It must also carry the board's sign-in state. `boardUrl` is the board's
+ * `url`, such as "https://example.com/feedback". Returns the URL and the state, or null: then
+ * stop, and never mint a token or redirect anywhere.
  */
 export function checkReturnTo(
   returnTo: string | null | undefined,
-  boardOrigin: string,
+  boardUrl: string,
 ): { returnTo: string; state: string } | null {
+  const board = locationOf(boardUrl);
   if (typeof returnTo !== "string" || !URL.canParse(returnTo)) return null;
-  const url = new URL(returnTo);
   // User info (`https://u:p@board/`) is the board's origin too, but no board link has it.
-  if (url.origin !== originOf(boardOrigin) || url.username || url.password) return null;
+  if (!isOnBoard(returnTo, board)) return null;
+  const url = new URL(returnTo);
   const state = url.searchParams.get(STATE_PARAM);
   if (!isId(state)) return null;
   url.hash = "";
@@ -134,7 +163,8 @@ async function signWith(jwt: SignJWT, signer: Signer) {
 }
 
 /**
- * Mints the handoff token for a signed-in user: `aud` is the board's origin, `exp` at most two
+ * Mints the handoff token for a signed-in user: `aud` is the board's address (its `url`: the
+ * origin, and the base path for a board under one, with no trailing slash), `exp` at most two
  * minutes after `iat`, a unique `jti` (the board accepts each once), and `nonce` set to the
  * sign-in state. Check the return URL with `checkReturnTo` first, or use `handoffRedirect`.
  */
@@ -147,7 +177,7 @@ export async function mintHandoffToken(options: MintOptions): Promise<string> {
   if (!isId(user.id)) throw new TypeError("cherami/host: user.id must be 1 to 255 characters");
   if (typeof user.name !== "string" || !user.name.trim()) throw new TypeError("cherami/host: user.name is empty");
   if (!isId(state)) throw new TypeError("cherami/host: state must be 1 to 255 characters");
-  const audience = originOf(options.boardOrigin);
+  const audience = boardOf(options).url;
   const now = Math.floor(Date.now() / 1000);
   const jwt = new SignJWT({ name: user.name, nonce: state })
     .setSubject(user.id)
@@ -166,53 +196,54 @@ export async function mintHandoffToken(options: MintOptions): Promise<string> {
  */
 export async function handoffRedirect(options: HandoffRedirectOptions): Promise<string | null> {
   const { returnTo, ...mint } = options;
-  const back = checkReturnTo(returnTo, mint.boardOrigin);
+  const back = checkReturnTo(returnTo, boardOf(mint).url);
   if (!back) return null;
-  const token = await mintHandoffToken({ ...mint, state: back.state });
+  const token = await mintHandoffToken({ ...mint, state: back.state } as MintOptions);
   const url = new URL(back.returnTo);
   url.hash = `token=${token}`;
   return url.href;
 }
 
 /** The sign-in route's options: `handoffRedirect`'s, with how to find and sign in the person. */
-export type SignInHandlerOptions = Omit<HandoffOptions, "user"> & {
-  /**
-   * The person signed in to your app for this request, or null when nobody is. Only `id` and
-   * `name` reach the board.
-   */
-  getUser(request: Request): HostUser | null | undefined | Promise<HostUser | null | undefined>;
-  /**
-   * Sends someone who isn't signed in through your app's own sign-in, and back to `returnHere`
-   * (this route's full URL, `return_to` included) afterwards. Usually a redirect to your sign-in
-   * page with `returnHere` as its "next" address.
-   */
-  signIn(request: Request, returnHere: string): Response | Promise<Response>;
-} & Signer;
+export type SignInHandlerOptions = Omit<HandoffFields, "user"> &
+  BoardAddress & {
+    /**
+     * The person signed in to your app for this request, or null when nobody is. Only `id` and
+     * `name` reach the board.
+     */
+    getUser(request: Request): HostUser | null | undefined | Promise<HostUser | null | undefined>;
+    /**
+     * Sends someone who isn't signed in through your app's own sign-in, and back to `returnHere`
+     * (this route's full URL, `return_to` included) afterwards. Usually a redirect to your sign-in
+     * page with `returnHere` as its "next" address.
+     */
+    signIn(request: Request, returnHere: string): Response | Promise<Response>;
+  } & Signer;
 
 const NO_STORE = { "cache-control": "no-store" };
 
 /**
  * The whole sign-in route (the board's `host.signInUrl`) as a fetch handler: `(request) =>
  * Promise<Response>`, for Workers, Node, Vercel, or Hono as `(c) => handler(c.req.raw)`. It checks
- * `return_to` (exactly the board's origin, with the sign-in state) and answers 400 for anything
+ * `return_to` (on the board's exact address, with the sign-in state) and answers 400 for anything
  * else, never redirecting there. Someone signed out goes through `signIn` and comes back to this
  * same URL; someone signed in gets a fresh token and a 303 back to the board. The options are
  * checked now, so a short secret fails when the app starts.
  */
 export function signInHandler(options: SignInHandlerOptions): (request: Request) => Promise<Response> {
   const { getUser, signIn, ...mint } = options;
-  originOf(mint.boardOrigin);
+  const board = boardOf(mint).url;
   checkSigner(mint);
   return async (request) => {
     if (request.method !== "GET" && request.method !== "HEAD") {
       return new Response("Method not allowed", { status: 405, headers: { allow: "GET, HEAD", ...NO_STORE } });
     }
     const url = new URL(request.url);
-    const back = checkReturnTo(url.searchParams.get("return_to"), mint.boardOrigin);
+    const back = checkReturnTo(url.searchParams.get("return_to"), board);
     if (!back) return new Response("Not a sign-in from the feedback board", { status: 400, headers: NO_STORE });
     const user = await getUser(request);
     if (!user) return signIn(request, url.href);
-    const token = await mintHandoffToken({ ...mint, user, state: back.state });
+    const token = await mintHandoffToken({ ...mint, user, state: back.state } as MintOptions);
     const target = new URL(back.returnTo);
     target.hash = `token=${token}`;
     return new Response(null, {

@@ -5,13 +5,14 @@
 import { ipAddress, waitUntil } from "@vercel/functions";
 import { fileURLToPath } from "node:url";
 import { nodeAssets } from "../node/assets";
+import { configLocation } from "../config/resolve";
 import type { CheramiConfig } from "../config/types";
 import type { AuthAdapter } from "../worker/auth";
 import type { Database } from "../worker/database";
 import { createHandler } from "../worker/handler";
 
 export interface FunctionOptions {
-  /** The host's cherami.config.ts. Its `origin` is the board's public URL, its custom domain. */
+  /** The host's cherami.config.ts. Its `url` is the board's public address, on its custom domain. */
   config: CheramiConfig;
   /** The board's database, say `libsqlDatabase(createClient({ url: process.env.DATABASE_URL }))`. */
   database: Database;
@@ -35,7 +36,7 @@ export interface BoardFunction {
 }
 
 /**
- * The board as a Vercel Function. Requests are answered as the configured `origin`, so cookies,
+ * The board as a Vercel Function. Requests are answered at the configured `url`'s origin, so cookies,
  * sign-in and links are right on every deployment URL. The client's address comes from Vercel's
  * forwarded header, for the per-address rate limits. Pruning after writes runs through Vercel's
  * `waitUntil`; a failure is logged and never fails a request.
@@ -48,7 +49,8 @@ export function createFunction(options: FunctionOptions): BoardFunction {
     secret: options.secret ?? (process.env.CHERAMI_SECRET || undefined),
     assets: nodeAssets(options.client ?? fileURLToPath(new URL("../client", import.meta.url))),
   });
-  const origin = config.origin?.replace(/\/+$/, "");
+  // Requests keep their path, the board's base path included: the board takes it off itself.
+  const origin = configLocation(config)?.origin;
   return {
     fetch(request) {
       const url = new URL(request.url);

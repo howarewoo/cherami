@@ -24,12 +24,40 @@ export interface Platform {
   clientIp?: string | null | undefined;
 }
 
-type AppEnv = { Bindings: Platform; Variables: { board: Board; viewer: Viewer } };
+type AppEnv = { Bindings: Platform & { board: Board }; Variables: { board: Board; viewer: Viewer } };
+
+/**
+ * Where a request lands on a board at `basePath` (such as "/feedback"; "" at the root of its host):
+ * the same request with the base path taken off, for the routes; a redirect from the bare base path
+ * to it with a trailing slash ("/feedback" to "/feedback/"); or a 404 for any path not under it.
+ */
+export function underBasePath(request: Request, basePath: string): Request | Response {
+  if (!basePath) return request;
+  const url = new URL(request.url);
+  if (url.pathname === basePath) {
+    return new Response(null, { status: 307, headers: { location: `${basePath}/${url.search}` } });
+  }
+  if (!url.pathname.startsWith(`${basePath}/`)) {
+    return Response.json({ error: "not found" }, { status: 404, headers: { "cache-control": "no-store" } });
+  }
+  url.pathname = url.pathname.slice(basePath.length);
+  return new Request(url, request);
+}
+
+/** A redirect the routes answered (a clean URL for a file, say) moved under the base path. */
+function withBasePath(response: Response, basePath: string): Response {
+  const location = response.headers.get("location");
+  if (!basePath || !location?.startsWith("/") || location.startsWith("//")) return response;
+  const moved = new Response(response.body, response);
+  moved.headers.set("location", `${basePath}${location}`);
+  return moved;
+}
 
 /**
  * The board's routes, on any platform: a standard Request in, a Response out. Platform entries
  * (`createHandler` in ./handler.ts, `createApp` below for Workers) pass the board's inputs and
- * the platform's extras with each request.
+ * the platform's extras with each request. A board under a path gets requests at its full public
+ * path; the routes below see them with the base path taken off.
  */
 export function boardRoutes(boardConfig?: BoardConfig) {
   const app = new Hono<AppEnv>();
@@ -38,7 +66,7 @@ export function boardRoutes(boardConfig?: BoardConfig) {
   const viewerId = (viewer: Viewer) => (viewer.kind === "user" ? viewer.userId : null);
 
   app.use(async (c, next) => {
-    const board = loadBoard(c.env.inputs, c.req.raw, boardConfig);
+    const { board } = c.env;
     c.set("board", board);
     // Pages and assets don't need to know who is asking; only the API does.
     if (!c.req.path.startsWith("/api/")) {
@@ -175,21 +203,22 @@ export function boardRoutes(boardConfig?: BoardConfig) {
 
     // Only the host user ID and display name are stored; the name is refreshed on every handoff.
     const userId = await db.upsertUser(user, now);
-    const previous = readSessionToken(c.req.raw);
+    const previous = readSessionToken(c.req.raw, c.get("board").config.basePath);
     if (previous) await db.deleteSession(await sha256(previous));
     const session = await startSession(db, userId, now);
     pruneAfterWrite(c);
 
     return c.json({ viewer: { displayName: user.displayName, admin: auth.isAdmin(handoff.user) } }, 200, {
       ...noStore,
-      "set-cookie": sessionCookie(session.token, session.expiresAt, now),
+      "set-cookie": sessionCookie(session.token, session.expiresAt, now, c.get("board").config.basePath),
     });
   });
 
   app.delete("/api/session", async (c) => {
     const viewer = c.get("viewer");
-    if (viewer.kind === "user") await c.get("board").db.deleteSession(viewer.sessionHash);
-    return c.json({ viewer: null }, 200, { ...noStore, "set-cookie": clearedSessionCookie() });
+    const board = c.get("board");
+    if (viewer.kind === "user") await board.db.deleteSession(viewer.sessionHash);
+    return c.json({ viewer: null }, 200, { ...noStore, "set-cookie": clearedSessionCookie(board.config.basePath) });
   });
 
   // Posts
@@ -392,7 +421,8 @@ export function boardRoutes(boardConfig?: BoardConfig) {
     const tooMany = await limited(c, "mcp", await sha256(`cherami ${ip}`));
     if (tooMany) return tooMany;
     pruneAfterWrite(c);
-    const response = await handleMcp(c.req.raw, board, origin);
+    // Links in its answers are under the board's address: its origin and base path.
+    const response = await handleMcp(c.req.raw, board, board.config.url ?? `${origin}${board.config.basePath}`);
     response.headers.set("cache-control", "no-store");
     return response;
   });
@@ -414,7 +444,24 @@ export function boardRoutes(boardConfig?: BoardConfig) {
     return renderShell(response, config);
   });
 
-  return app;
+  return {
+    /** Answers one request, at the board's full public path. */
+    fetch: async (request: Request, platform: Platform): Promise<Response> => {
+      // The one config loader, with the request as sent (see `loadBoard`). A board that can't run
+      // as configured answers 500 and logs why, as an error in a route does.
+      let board: Board;
+      try {
+        board = loadBoard(platform.inputs, request, boardConfig);
+      } catch (error) {
+        console.error(error);
+        return new Response("Internal Server Error", { status: 500 });
+      }
+      const { basePath } = board.config;
+      const routed = underBasePath(request, basePath);
+      if (routed instanceof Response) return routed;
+      return withBasePath(await app.fetch(routed, { ...platform, board }), basePath);
+    },
+  };
 }
 
 /** The request's body, or null when it's longer than `max` bytes. */

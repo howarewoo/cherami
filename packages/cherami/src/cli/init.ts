@@ -3,10 +3,14 @@
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { parseLocation, type BoardLocation } from "../config/location.ts";
 
 export interface InitAnswers {
-  /** The board's own address, such as http://localhost:8787 or https://feedback.lantern.example. */
-  origin: string;
+  /**
+   * The board's own address: http://localhost:8787 while you try it, its own host such as
+   * https://feedback.lantern.example, or a path on your site such as https://lantern.example/feedback.
+   */
+  url: string;
   /** The host app's name, shown in the board's header. */
   name: string;
   /** The host app's address: the back link, and the default for the sign-in addresses. */
@@ -24,7 +28,7 @@ export const INIT_SCRIPTS = {
   deploy: "wrangler d1 migrations apply DB --remote && wrangler deploy",
 };
 
-const DEFAULT_ORIGIN = "http://localhost:8787";
+const DEFAULT_URL = "http://localhost:8787";
 const SIGN_IN_GUIDE = "https://github.com/howarewoo/cherami/blob/main/apps/landing/content/docs/guides/sign-in.mdx";
 
 /** The Worker and database name: lantern-feedback for Lantern. */
@@ -52,6 +56,39 @@ const SECRET_COPY = `grep '^CHERAMI_SECRET=' ${DEV_VARS} | cut -d= -f2- | pnpm e
 /** A new shared secret: 32 random bytes, base64url (43 characters), used as it is. */
 export const newSecret = () => randomBytes(32).toString("base64url");
 
+const isLocal = (location: BoardLocation) =>
+  /^(localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(location.origin).hostname);
+
+/**
+ * The Cloudflare zone a route on `hostname` belongs to: its last two labels, such as lantern.example
+ * for app.lantern.example. A domain under a two-part suffix (example.co.uk) needs its zone set by hand.
+ */
+const zoneName = (hostname: string) => hostname.split(".").slice(-2).join(".");
+
+/**
+ * The `routes` that send the board's requests to its Worker: a Custom Domain for a board at the root
+ * of its own host, or, for a board under a path of an existing site, zone routes for the path and
+ * everything under it (the board redirects the bare path to the path with a trailing slash).
+ */
+function workerRoutes(location: BoardLocation) {
+  // Route patterns have no port: Cloudflare serves them on the standard ones.
+  const { hostname } = new URL(location.origin);
+  if (!location.basePath) return [{ pattern: hostname, custom_domain: true }];
+  const zone = zoneName(hostname);
+  return [
+    { pattern: `${hostname}${location.basePath}`, zone_name: zone },
+    { pattern: `${hostname}${location.basePath}/*`, zone_name: zone },
+  ];
+}
+
+const routeLines = (location: BoardLocation, indent: string) =>
+  workerRoutes(location).map(
+    (route) =>
+      `${indent}{ ${Object.entries(route)
+        .map(([key, value]) => `${str(key)}: ${JSON.stringify(value)}`)
+        .join(", ")} },`,
+  );
+
 /** The files init writes. */
 export const INIT_PATHS = [
   "src/worker.ts",
@@ -66,6 +103,19 @@ export const INIT_PATHS = [
 export function initFiles(answers: InitAnswers): Record<string, string> {
   const worker = workerName(answers.name);
   const { signIn } = answers;
+  const location = parseLocation(answers.url, "--url");
+  // A local address has no route: add one before you deploy (init's next steps say how).
+  const routes = isLocal(location)
+    ? ""
+    : [
+        location.basePath
+          ? `  // The board under ${location.basePath} on ${new URL(location.origin).hostname}: zone routes for the path and everything under it.`
+          : "  // The board on its own hostname, as a Custom Domain.",
+        `  "routes": [`,
+        ...routeLines(location, "    "),
+        "  ],",
+        "",
+      ].join("\n");
   const host = signIn
     ? [
         "  host: {",
@@ -107,7 +157,7 @@ export default createWorker(config);
       "migrations_dir": "node_modules/cherami/dist/migrations",
     },
   ],
-}
+${routes}}
 `,
     ".gitignore": `node_modules/
 dist/
@@ -117,7 +167,7 @@ dist/
     "cherami.config.ts": `import { defineConfig } from "cherami/config";
 
 export default defineConfig({
-  origin: ${str(trimSlash(answers.origin))},
+  url: ${str(location.url)},
   name: ${str(answers.name)},
   label: "Feedback",
   logo: { src: "./logo.svg", alt: "" },
@@ -148,7 +198,13 @@ interface Question {
 
 const QUESTIONS: Question[] = [
   { key: "name", flag: "--name", prompt: "Your app's name, shown in the board's header" },
-  { key: "origin", flag: "--origin", prompt: "The board's address", fallback: () => DEFAULT_ORIGIN },
+  {
+    key: "url",
+    flag: "--url",
+    prompt:
+      "The board's address: its own host (https://feedback.example.com) or a path on your site (https://example.com/feedback)",
+    fallback: () => DEFAULT_URL,
+  },
   { key: "appUrl", flag: "--app-url", prompt: "Your app's address, for the back link and sign-in" },
   {
     key: "signIn",
@@ -176,8 +232,8 @@ const isYes = (answer: string) => /^(y|yes|true)$/i.test(answer.trim());
 
 export interface InitOptions {
   cwd: string;
-  /** Answers given as flags. */
-  given: { [key in "name" | "origin" | "appUrl" | "jwksUrl" | "issuer" | "signInUrl"]?: string | undefined } & {
+  /** Answers given as flags. `origin` is --origin, the earlier name for --url. */
+  given: { [key in "name" | "url" | "origin" | "appUrl" | "jwksUrl" | "issuer" | "signInUrl"]?: string | undefined } & {
     signIn?: boolean | undefined;
     admins?: string[] | undefined;
   };
@@ -194,7 +250,11 @@ export interface InitOptions {
 /** Collects the answers from flags, then defaults (--yes) or questions. */
 export async function collectAnswers(options: InitOptions): Promise<InitAnswers> {
   const answers: Record<string, string> = {};
-  const { given } = options;
+  const { origin, ...given } = options.given;
+  if (origin !== undefined) {
+    if (given.url !== undefined) throw new Error("cherami init: pass --url or --origin, not both");
+    given.url = origin;
+  }
   for (const [key, value] of Object.entries(given)) {
     if (value === undefined) continue;
     answers[key] = typeof value === "boolean" ? (value ? "yes" : "no") : Array.isArray(value) ? value.join(",") : value;
@@ -240,7 +300,7 @@ export async function collectAnswers(options: InitOptions): Promise<InitAnswers>
           .filter(Boolean),
       }
     : null;
-  return validate({ origin: answers.origin!, name: answers.name!, appUrl: answers.appUrl!, signIn });
+  return validate({ url: answers.url!, name: answers.name!, appUrl: answers.appUrl!, signIn });
 }
 
 function validate(answers: InitAnswers): InitAnswers {
@@ -250,9 +310,11 @@ function validate(answers: InitAnswers): InitAnswers {
     }
   };
   if (!answers.name.trim()) throw new Error("cherami init: --name can't be empty");
-  url("--origin", answers.origin);
-  if (new URL(answers.origin).pathname !== "/") {
-    throw new Error(`cherami init: --origin must be an origin with no path, such as https://feedback.example.com`);
+  url("--url", answers.url);
+  try {
+    parseLocation(answers.url, "--url");
+  } catch (error) {
+    throw new Error(`cherami init: ${(error as Error).message.replace(/^cherami: /, "")}`, { cause: error });
   }
   url("--app-url", answers.appUrl);
   if (answers.signIn) {
@@ -322,8 +384,8 @@ function writeSecret(cwd: string) {
 
 function nextSteps(answers: InitAnswers, version: string) {
   const worker = workerName(answers.name);
-  const hostname = new URL(answers.origin).hostname;
-  const local = hostname === "localhost" || hostname === "127.0.0.1";
+  const location = parseLocation(answers.url, "--url");
+  const local = isLocal(location);
   const lines = [
     "",
     "Next steps:",
@@ -332,9 +394,20 @@ function nextSteps(answers: InitAnswers, version: string) {
     "  2. Before you deploy:",
     `     - Create the database and put the database_id it prints in wrangler.jsonc:`,
     `         pnpm exec wrangler d1 create ${worker}`,
-    `     - Add the board's hostname to wrangler.jsonc as a Custom Domain route:`,
-    `         "routes": [{ "pattern": "${local ? "feedback.example.com" : hostname}", "custom_domain": true }],`,
-    ...(local ? ["     - Set origin in cherami.config.ts to that hostname's https:// address."] : []),
+    ...(local
+      ? [
+          "     - Choose the board's address and set url in cherami.config.ts to it. Then add its route to wrangler.jsonc:",
+          "       on its own hostname, a Custom Domain:",
+          ...routeLines(parseLocation("https://feedback.example.com"), "         "),
+          "       or under a path of your site, zone routes for the path and everything under it:",
+          ...routeLines(parseLocation("https://example.com/feedback"), "         "),
+        ]
+      : location.basePath
+        ? [
+            `     - wrangler.jsonc routes ${new URL(location.origin).hostname}${location.basePath} and everything under it to the board.`,
+            `       The zone, ${zoneName(new URL(location.origin).hostname)}, must be on this Cloudflare account and its hostname proxied.`,
+          ]
+        : [`     - wrangler.jsonc gives the board ${new URL(location.origin).hostname} as a Custom Domain.`]),
     // A secret-only board can't start without its secret, so it's set before the first deploy.
     ...(answers.signIn && !answers.signIn.jwksUrl
       ? [
@@ -354,6 +427,7 @@ function nextSteps(answers: InitAnswers, version: string) {
 /** The app's side of sign-in with the shared secret: the secret in both places, and one route. */
 function secretSteps(answers: InitAnswers, version: string) {
   const { signInUrl, issuer } = answers.signIn!;
+  const board = parseLocation(answers.url, "--url").url;
   return [
     "",
     `Sign-in: the board and ${answers.name}'s server share the secret in ${DEV_VARS}. Never commit it. The board gets it`,
@@ -368,7 +442,7 @@ function secretSteps(answers: InitAnswers, version: string) {
     "",
     `  // GET ${new URL(signInUrl.replace("{returnTo}", "")).pathname}`,
     `  const feedbackSignIn = signInHandler({`,
-    `    boardOrigin: ${str(trimSlash(answers.origin))},`,
+    `    boardUrl: ${str(board)},`,
     `    secret: env.CHERAMI_SECRET,`,
     ...(issuer ? [`    issuer: ${str(issuer)},`] : []),
     `    // The person signed in to ${answers.name}, as { id, name }, or null.`,
@@ -385,6 +459,7 @@ function secretSteps(answers: InitAnswers, version: string) {
 /** The app's side of sign-in with a key pair: publish the public key, and mint in the route. */
 function keyPairSteps(answers: InitAnswers, version: string) {
   const { jwksUrl, issuer, signInUrl } = answers.signIn!;
+  const board = parseLocation(answers.url, "--url").url;
   return [
     "",
     `Sign-in needs two routes on ${answers.name}'s server. cherami init doesn't change your app; add them with cherami/host,`,
@@ -400,7 +475,7 @@ function keyPairSteps(answers: InitAnswers, version: string) {
     `  // GET ${new URL(signInUrl.replace("{returnTo}", "")).pathname}, once the person is signed in to ${answers.name}`,
     `  const location = await handoffRedirect({`,
     `    returnTo: url.searchParams.get("return_to"),`,
-    `    boardOrigin: ${str(trimSlash(answers.origin))},`,
+    `    boardUrl: ${str(board)},`,
     ...(issuer ? [`    issuer: ${str(issuer)},`] : []),
     `    user: { id: user.id, name: user.displayName },`,
     `    key,`,

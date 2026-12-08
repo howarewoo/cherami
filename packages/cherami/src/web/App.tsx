@@ -7,16 +7,19 @@ import { ChevronLeft } from "./components/icons";
 import { Link } from "./components/Link";
 import { NotFound, PostPage } from "./components/PostPage";
 import { SignInNotice } from "./components/SignInNotice";
+import { setBasePath } from "./base";
 import { ConfigContext } from "./config-context";
 import { boardHref, useRoute } from "./router";
 
 export function App({ config, handoff = null }: { config: PublicConfig; handoff?: Handoff | null }) {
+  // Links, API calls and image URLs go under the board's path (src/web/base.ts).
+  setBasePath(config.basePath);
   const [route, navigate] = useRoute();
   const [message, setMessage] = useState("");
   const { labels } = config;
 
   // The post page's back link returns to the board as it was left (sort and filter).
-  const [home, setHome] = useState("/");
+  const [home, setHome] = useState(() => boardHref("top", "all"));
   const boardUrl = route.page === "board" ? boardHref(route.sort, route.status) : null;
   if (boardUrl && boardUrl !== home) setHome(boardUrl);
   const pageKey = route.page === "post" ? `post:${route.id}` : route.page;
@@ -43,7 +46,7 @@ export function App({ config, handoff = null }: { config: PublicConfig; handoff?
         </a>
         <header data-ca="header">
           <div className="ca-bar">
-            <Link data-ca="brand" href="/" navigate={navigate}>
+            <Link data-ca="brand" href={boardHref("top", "all")} navigate={navigate}>
               {config.logo ? <Logo logo={config.logo} scheme={config.colorScheme} /> : null}
               <span data-ca="brand-name">{config.name}</span>
               {config.label ? <span data-ca="brand-label">{config.label}</span> : null}

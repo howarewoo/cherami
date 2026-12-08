@@ -4,6 +4,7 @@
 import type { AddressInfo } from "node:net";
 import { getRequestListener } from "@hono/node-server";
 import { createServer, type IncomingMessage, type Server } from "node:http";
+import { configLocation } from "../config/resolve";
 import type { CheramiConfig } from "../config/types";
 import type { AuthAdapter } from "../worker/auth";
 import type { Database } from "../worker/database";
@@ -13,7 +14,10 @@ import { nodeAssets } from "./assets";
 export { nodeAssets } from "./assets";
 
 export interface ServeOptions {
-  /** The host's cherami.config.ts. Its `origin` is the board's public URL, also behind a proxy. */
+  /**
+   * The host's cherami.config.ts. Its `url` is the board's public address, also behind a proxy:
+   * forward the board's whole path to the server, base path included.
+   */
   config: CheramiConfig;
   /** The board's database, say `libsqlDatabase(createClient({ url: "file:board.db" }))`. */
   database: Database;
@@ -40,13 +44,13 @@ export interface ServeOptions {
 
 export interface BoardServer {
   server: Server;
-  /** The address it listens on, like http://127.0.0.1:3000 (not the public `origin`). */
+  /** The address it listens on, like http://127.0.0.1:3000 (not the public `url`). */
   url: string;
   close(): Promise<void>;
 }
 
 /**
- * Starts the board on a Node HTTP server. Requests are answered as the configured `origin`, so
+ * Starts the board on a Node HTTP server. Requests are answered at the configured `url`'s origin, so
  * cookies, sign-in and links are right behind a proxy or TLS terminator. Pruning after writes
  * runs in the background; a failure is logged and never fails a request.
  */
@@ -58,7 +62,8 @@ export async function serve(options: ServeOptions): Promise<BoardServer> {
     secret: options.secret ?? (process.env.CHERAMI_SECRET || undefined),
     assets: nodeAssets(options.assets ?? "dist/client"),
   });
-  const origin = config.origin?.replace(/\/+$/, "");
+  // Requests keep their path, the board's base path included: the board takes it off itself.
+  const origin = configLocation(config)?.origin;
   const ipHeader = options.clientIpHeader?.toLowerCase();
 
   const listener = getRequestListener(

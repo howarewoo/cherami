@@ -5,6 +5,8 @@ import { defineConfig } from "vite";
 
 export default defineConfig({
   plugins: [cheramiConfig({ configPath: "../../examples/demo-host/cherami.config.ts" }), react(), cloudflare()],
+  // Relative file URLs, as the package's prebuilt UI has: the board writes its base path into the page.
+  base: "./",
   // The example config's origin and the stand-in host expect the board here, so never drift.
   server: { port: 5173, strictPort: true },
 });

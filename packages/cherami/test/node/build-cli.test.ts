@@ -53,6 +53,6 @@ describe("cherami build", () => {
     config(`{ name: "Lantern", logo: { src: "./a/logo.svg" }, files: ["./b/logo.svg"] }`);
     await expect(build()).rejects.toThrow(/share the name logo\.svg/);
     config(`{ name: "Lantern", host: { jwksUrl: "https://x.example/jwks", signInUrl: "https://x.example/" } }`);
-    await expect(build()).rejects.toThrow(/needs `origin`/);
+    await expect(build()).rejects.toThrow(/needs `url`/);
   });
 });

@@ -1,0 +1,148 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "framework": null,
+  "buildCommand": "cherami build --out public/feedback && cherami migrate",
+  "outputDirectory": "public",
+  "routes": [
+    {
+      "src": "/feedback(?:/(?!assets/|brand/).*)?",
+      "dest": "/api/board"
+    },
+    {
+      "handle": "filesystem"
+    },
+    {
+      "src": "/.*",
+      "dest": "/api/board"
+    },
+    {
+      "handle": "hit"
+    },
+    {
+      "src": "/feedback/(assets|brand)/.*",
+      "headers": {
+        "cache-control": "public, max-age=0, must-revalidate"
+      },
+      "continue": true
+    },
+    {
+      "src": "/feedback/(assets|brand)/.*\\.(css)",
+      "headers": {
+        "content-type": "text/css; charset=utf-8"
+      },
+      "continue": true
+    },
+    {
+      "src": "/feedback/(assets|brand)/.*\\.(m?js)",
+      "headers": {
+        "content-type": "text/javascript; charset=utf-8"
+      },
+      "continue": true
+    },
+    {
+      "src": "/feedback/(assets|brand)/.*\\.(json|map)",
+      "headers": {
+        "content-type": "application/json"
+      },
+      "continue": true
+    },
+    {
+      "src": "/feedback/(assets|brand)/.*\\.(webmanifest)",
+      "headers": {
+        "content-type": "application/manifest+json"
+      },
+      "continue": true
+    },
+    {
+      "src": "/feedback/(assets|brand)/.*\\.(txt)",
+      "headers": {
+        "content-type": "text/plain; charset=utf-8"
+      },
+      "continue": true
+    },
+    {
+      "src": "/feedback/(assets|brand)/.*\\.(xml)",
+      "headers": {
+        "content-type": "application/xml"
+      },
+      "continue": true
+    },
+    {
+      "src": "/feedback/(assets|brand)/.*\\.(svg)",
+      "headers": {
+        "content-type": "image/svg+xml"
+      },
+      "continue": true
+    },
+    {
+      "src": "/feedback/(assets|brand)/.*\\.(png)",
+      "headers": {
+        "content-type": "image/png"
+      },
+      "continue": true
+    },
+    {
+      "src": "/feedback/(assets|brand)/.*\\.(jpe?g)",
+      "headers": {
+        "content-type": "image/jpeg"
+      },
+      "continue": true
+    },
+    {
+      "src": "/feedback/(assets|brand)/.*\\.(gif)",
+      "headers": {
+        "content-type": "image/gif"
+      },
+      "continue": true
+    },
+    {
+      "src": "/feedback/(assets|brand)/.*\\.(webp)",
+      "headers": {
+        "content-type": "image/webp"
+      },
+      "continue": true
+    },
+    {
+      "src": "/feedback/(assets|brand)/.*\\.(avif)",
+      "headers": {
+        "content-type": "image/avif"
+      },
+      "continue": true
+    },
+    {
+      "src": "/feedback/(assets|brand)/.*\\.(ico)",
+      "headers": {
+        "content-type": "image/vnd.microsoft.icon"
+      },
+      "continue": true
+    },
+    {
+      "src": "/feedback/(assets|brand)/.*\\.(woff)",
+      "headers": {
+        "content-type": "font/woff"
+      },
+      "continue": true
+    },
+    {
+      "src": "/feedback/(assets|brand)/.*\\.(woff2)",
+      "headers": {
+        "content-type": "font/woff2"
+      },
+      "continue": true
+    },
+    {
+      "src": "/feedback/(assets|brand)/.*\\.(ttf)",
+      "headers": {
+        "content-type": "font/ttf"
+      },
+      "continue": true
+    },
+    {
+      "src": "/feedback/(assets|brand)/.*\\.(otf)",
+      "headers": {
+        "content-type": "font/otf"
+      },
+      "continue": true
+    }
+  ]
+}

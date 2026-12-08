@@ -4,10 +4,12 @@ name: CI
 # the same checks as `pnpm release`: `pnpm check` (lint with the token-only Stylelint rule,
 # formatting, typecheck and the tests, including the landing's docs coverage test), the landing
 # build, the package build and its dist/ manifest check. The tests include the Postgres adapter's
-# contract suite and migrations, on a real Postgres in a service container. Two more jobs run the
-# example hosts on the built package as smoke tests: examples/node-host on Node, once on a libSQL
-# file and once on Postgres, and examples/vercel-host through `vercel build` with no Vercel account
-# or token, once on a Turso stand-in and once on Postgres.
+# contract suite and migrations, on a real Postgres in a service container. Three more jobs run the
+# example hosts as smoke tests: the demo board (apps/app with examples/demo-host's config) in
+# workerd through `wrangler dev`, with no Cloudflare account; examples/node-host on Node on the built
+# package, once on a libSQL file and once on Postgres; and examples/vercel-host through `vercel
+# build` with no Vercel account or token, once on a Turso stand-in and once on Postgres. Each runs
+# the same board at its own host and at a path, changing only its `url` and its route.
 on:
   pull_request:
   push:
@@ -65,6 +67,27 @@ jobs:
             console.log("dist/ matches files.json");
           '
 
+  workers-host:
+    name: Workers host smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The demo board built with Vite and run by `wrangler dev` in workerd, with local D1 and R2,
+      # at https://feedback.example.test and at https://example.test/feedback: signed in through a
+      # stand-in host, posting, voting, moderating, answering /mcp, and loaded in the runner's
+      # Chrome, which must ask for nothing outside the board.
+      - run: pnpm --filter cherami-demo-host smoke
+        env:
+          WRANGLER_SEND_METRICS: "false"
+
   node-host:
     name: Node host smoke test (${{ matrix.database }})
     runs-on: ubuntu-latest
@@ -93,7 +116,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build:package
       # examples/node-host on the built package: its types, then the board on a libSQL file or
-      # Postgres, signed in through a stand-in host, posting, voting, moderating and answering /mcp.
+      # Postgres, at its own host and at a path, signed in through a stand-in host, posting, voting,
+      # moderating, answering /mcp and loaded in the runner's Chrome.
       - run: pnpm --filter cherami-node-host typecheck:dist
       - run: pnpm --filter cherami-node-host smoke
         env:
@@ -129,7 +153,9 @@ jobs:
       # examples/vercel-host on the built package: stage it, check its types, then `vercel build`
       # (no account: a local project stub and no token), the built function served locally over a
       # Turso stand-in (libSQL's sqld in Docker) or Postgres, compared with Workers static assets,
-      # signed in through a test handoff, posting, voting, moderating and answering /mcp.
+      # signed in through a stand-in host's signInHandler, posting, voting, moderating, answering
+      # /mcp and loaded in the runner's Chrome, at its own host (vercel.json) and at a path
+      # (vercel-path.json).
       - run: pnpm --filter cherami-vercel-host stage
       - run: pnpm --filter cherami-vercel-host typecheck:dist
       - run: pnpm --filter cherami-vercel-host smoke

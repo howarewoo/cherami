@@ -227,8 +227,15 @@ export interface HostConfig {
 /** What a host writes in `cherami.config.ts`. */
 export interface CheramiConfig {
   /**
-   * Public origin of this board, for example "https://feedback.example.com". Nothing in Cher Ami
-   * assumes a fixed domain; absolute links and the sign-in handoff (#2) read it from here.
+   * The board's public address: its own host, such as "https://feedback.example.com", or a path on
+   * an existing one, such as "https://example.com/feedback". Pages, files, the API, /mcp, the
+   * session cookie and sign-in all follow it, so moving the board means changing this and its route.
+   * Nothing in Cher Ami assumes a fixed domain.
+   */
+  url?: string;
+  /**
+   * The board's public origin, such as "https://feedback.example.com": the setting before `url`,
+   * still accepted for a board at the root of its host. Set `url` or `origin`, not both.
    */
   origin?: string;
   /** Product name in the header, for example "Acme". */
@@ -251,11 +258,11 @@ export interface CheramiConfig {
   files?: string[];
   /** "system" (default) follows the visitor's setting. */
   colorScheme?: "system" | "light" | "dark";
-  /** Sign-in through the host app. Without it the board is read-only. Requires `origin`. */
+  /** Sign-in through the host app. Without it the board is read-only. Requires `url` (or `origin`). */
   host?: HostConfig;
   /** Show the "Feedback board by Cher Ami" footer credit. Defaults to true. */
   poweredBy?: boolean;
-  /** Serve the read-only MCP server at /mcp, so agents can read the board. Defaults to true. */
+  /** Serve the read-only MCP server at /mcp under the board's address, so agents can read it. Defaults to true. */
   mcp?: boolean;
   /**
    * Let signed-in people attach up to 4 images to a new post. Defaults to false. Needs file
@@ -269,6 +276,8 @@ export interface CheramiConfig {
 
 /** What the web app receives. Asset paths are public URLs. */
 export interface PublicConfig {
+  /** The path the board is served under: "" at the root of its host, or such as "/feedback". */
+  basePath: string;
   name: string;
   label: string | null;
   logo: { src: string; srcDark: string | null; alt: string } | null;
@@ -276,7 +285,7 @@ export interface PublicConfig {
   backLink: { label: string; href: string } | null;
   colorScheme: "system" | "light" | "dark";
   poweredBy: boolean;
-  /** How to sign in through the host app, or null when the board is read-only. */
+  /** How to sign in through the host app, or null when the board is read-only. `origin` is the board's. */
   signIn: { appName: string; url: string; origin: string } | null;
   /** Whether the new-post sheet offers image uploads. */
   images: boolean;
@@ -294,7 +303,13 @@ export interface ResolvedHost {
 
 /** Everything the Worker knows about one board: the public config plus its stylesheets. */
 export interface BoardConfig extends PublicConfig {
+  /** The board's origin (scheme, host and port), from `url` or `origin`; null when neither is set. */
   origin: string | null;
+  /**
+   * The board's address: its origin and base path, with no trailing slash, such as
+   * "https://example.com/feedback". The sign-in token's audience. Null when the config sets none.
+   */
+  url: string | null;
   host: ResolvedHost | null;
   theme: string | null;
   customCss: string | null;

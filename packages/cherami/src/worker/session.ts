@@ -4,6 +4,16 @@ const DAY = 86_400_000;
 
 /** `__Host-` pins the cookie to this exact host, over HTTPS, for every path. */
 export const SESSION_COOKIE = "__Host-cherami_session";
+/**
+ * A board under a path keeps its session to that path. `__Host-` requires `Path=/`, which would
+ * send the board's session with every request to the rest of the site, so it's `__Secure-`
+ * instead: HTTPS only, and `Path` set to the board's path with a trailing slash.
+ */
+export const PATH_SESSION_COOKIE = "__Secure-cherami_session";
+
+/** The session cookie's name and `Path` for a board at `basePath` ("" at the root of its host). */
+export const sessionScope = (basePath = "") =>
+  basePath ? { name: PATH_SESSION_COOKIE, path: `${basePath}/` } : { name: SESSION_COOKIE, path: "/" };
 /** Sessions last 30 days and are renewed while in use, once less than half is left. */
 export const SESSION_TTL = 30 * DAY;
 const RENEW_BELOW = SESSION_TTL / 2;
@@ -19,22 +29,27 @@ export async function sha256(text: string) {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export function readSessionToken(request: Request): string | null {
+export function readSessionToken(request: Request, basePath = ""): string | null {
   const header = request.headers.get("cookie");
   if (!header) return null;
+  const scope = sessionScope(basePath);
   for (const part of header.split(";")) {
     const [name, ...value] = part.trim().split("=");
-    if (name === SESSION_COOKIE) return value.join("=") || null;
+    if (name === scope.name) return value.join("=") || null;
   }
   return null;
 }
 
-export function sessionCookie(token: string, expiresAt: number, now = Date.now()) {
+export function sessionCookie(token: string, expiresAt: number, now = Date.now(), basePath = "") {
   const maxAge = Math.max(0, Math.floor((expiresAt - now) / 1000));
-  return `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
+  const { name, path } = sessionScope(basePath);
+  return `${name}=${token}; Path=${path}; HttpOnly; Secure; SameSite=Lax; Max-Age=${maxAge}`;
 }
 
-export const clearedSessionCookie = () => `${SESSION_COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+export const clearedSessionCookie = (basePath = "") => {
+  const { name, path } = sessionScope(basePath);
+  return `${name}=; Path=${path}; HttpOnly; Secure; SameSite=Lax; Max-Age=0`;
+};
 
 /** Starts a session: an opaque random 256-bit value for the cookie, and only its hash stored. */
 export async function startSession(db: Database, userId: number, now = Date.now()) {

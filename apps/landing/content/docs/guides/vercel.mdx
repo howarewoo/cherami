@@ -34,7 +34,7 @@ pnpm add github:howarewoo/cherami#v0.3.0 @vercel/functions @libsql/client
 import { defineConfig } from "cherami/config";
 
 export default defineConfig({
-  origin: "https://feedback.lantern.example",
+  url: "https://feedback.lantern.example",
   name: "Lantern",
   label: "Feedback",
   logo: { src: "./logo.svg", alt: "" },
@@ -46,7 +46,7 @@ export default defineConfig({
 });
 ```
 
-`origin` is the board's public address, the custom domain you give it in step 7. Add `logo.svg` and `theme.css` beside it, or remove those lines. [Connect sign-in](/docs/guides/sign-in/) explains `host`; leave it out for a read-only board. With `host`, the function checks sign-in with the secret it shares with your app, the `CHERAMI_SECRET` environment variable you add in step 6.
+`url` is the board's public address, the custom domain you give it in step 7. Add `logo.svg` and `theme.css` beside it, or remove those lines. [Connect sign-in](/docs/guides/sign-in/) explains `host`; leave it out for a read-only board. With `host`, the function checks sign-in with the secret it shares with your app, the `CHERAMI_SECRET` environment variable you add in step 6.
 
 ## 3. Write the function
 
@@ -66,7 +66,7 @@ export default createFunction({
 });
 ```
 
-`createFunction` returns the board as a Vercel Function on the Node.js runtime. It answers every request as the config's `origin`, takes the client's address from Vercel's forwarded header for the per-address rate limits, and hands the clean-up after each write to Vercel's `waitUntil`; a failed clean-up is logged as `cherami: pruning expired rows failed` and never fails a request. Its options are in the [adapter reference](/docs/reference/adapters/#createfunction-options).
+`createFunction` returns the board as a Vercel Function on the Node.js runtime. It answers every request at the config's `url`'s origin, takes the client's address from Vercel's forwarded header for the per-address rate limits, and hands the clean-up after each write to Vercel's `waitUntil`; a failed clean-up is logged as `cherami: pruning expired rows failed` and never fails a request. Its options are in the [adapter reference](/docs/reference/adapters/#createfunction-options).
 
 `@libsql/client/web` reaches Turso over HTTP and has no native module, which a function can't always load. It doesn't open local files: a function's disk doesn't last, so the board's data always lives in the database.
 
@@ -219,10 +219,12 @@ Preview deployments build with the Preview environment's variables, and their bu
 ## 7. Serve it on your domain
 
 1. In the project's **Settings → Domains**, add `feedback.lantern.example`. At your DNS provider, add the record Vercel shows, usually a `CNAME` to `cname.vercel-dns.com`. Vercel issues its certificate.
-2. Keep `origin` in `cherami.config.ts` as `https://feedback.lantern.example`, and redeploy if you changed it. The board answers every request as that origin: its links, its `/mcp` URLs and the sign-in return address all use it.
-3. Point `host` and `backLink` at Lantern's real URLs, and move sign-in into Lantern's server as [Connect sign-in](/docs/guides/sign-in/) shows. The token your app mints must name the board's origin, `https://feedback.lantern.example`, as its audience.
+2. Keep `url` in `cherami.config.ts` as `https://feedback.lantern.example`, and redeploy if you changed it. The board answers every request at that address: its links, its `/mcp` URLs and the sign-in return address all use it.
+3. Point `host` and `backLink` at Lantern's real URLs, and move sign-in into Lantern's server as [Connect sign-in](/docs/guides/sign-in/) shows. The token your app mints must name the board's address, `https://feedback.lantern.example`, as its audience.
 
-Use the board at its origin. On a deployment URL such as `lantern-feedback-abc123.vercel.app` the pages load, but signing in and posting are refused, because the browser sends that address and the board only accepts requests from its own origin. To try a preview with sign-in, give the Preview environment its own `origin`, for example by reading it from an environment variable in `cherami.config.ts`.
+Use the board at its origin. On a deployment URL such as `lantern-feedback-abc123.vercel.app` the pages load, but signing in and posting are refused, because the browser sends that address and the board only accepts requests from its own origin. To try a preview with sign-in, give the Preview environment its own `url`, for example by reading it from an environment variable in `cherami.config.ts`.
+
+To serve the board on a path of Lantern's site instead, see [Serve the board on a path](/docs/guides/path/#on-vercel): the build writes the files under the path and `vercel.json` routes the path to the function.
 
 **Check:** `https://feedback.lantern.example` shows the board, signing in from it returns you signed in, and `curl -I https://feedback.lantern.example/brand/theme.css` shows `content-type: text/css; charset=utf-8` and `cache-control: public, max-age=0, must-revalidate`.
 
