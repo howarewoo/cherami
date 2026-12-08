@@ -10,6 +10,7 @@ import { buildBoard } from "../../src/cli/build";
 import { libsqlTarget, migrate } from "../../src/cli/migrate";
 import { serve, type BoardServer } from "../../src/node";
 import type { Database } from "../../src/worker/database";
+import { mintHandoffToken } from "../../src/host";
 import { createHandler } from "../../src/worker/handler";
 import { libsqlDatabase } from "../../src/worker/libsql";
 import { sha256 } from "../../src/worker/session";
@@ -18,12 +19,15 @@ import { sha256 } from "../../src/worker/session";
 const example = { ...demo, images: false };
 
 const ORIGIN = example.origin!;
+// The example signs in with the secret it shares with the app; serve reads it from the environment.
+const SECRET = "lantern-test-secret-0123456789-abcdefghij";
 const tmp = mkdtempSync(join(tmpdir(), "cherami-node-"));
 const out = join(tmp, "client");
 let client: Client;
 let board: BoardServer | undefined;
 
 beforeAll(async () => {
+  process.env.CHERAMI_SECRET = SECRET;
   // A stand-in for the prebuilt UI, then the example host's brand files, as `cherami build` does.
   const prebuilt = join(tmp, "prebuilt");
   mkdirSync(join(prebuilt, "assets"), { recursive: true });
@@ -44,7 +48,10 @@ afterEach(async () => {
   client?.close();
   vi.restoreAllMocks();
 });
-afterAll(() => rmSync(tmp, { recursive: true, force: true }));
+afterAll(() => {
+  delete process.env.CHERAMI_SECRET;
+  rmSync(tmp, { recursive: true, force: true });
+});
 
 async function migrated() {
   client = createClient({ url: ":memory:" });
@@ -140,6 +147,38 @@ describe("cherami/node", () => {
     const rows = await client.execute("SELECT name FROM sqlite_master WHERE type = 'table'");
     expect(rows.rows).toEqual([]);
   });
+
+  it("refuses a short CHERAMI_SECRET or none when it starts, before it listens", async () => {
+    await expect(start({ secret: "short" })).rejects.toThrow(
+      "cherami: CHERAMI_SECRET is 5 bytes; it needs at least 32.",
+    );
+    process.env.CHERAMI_SECRET = "x".repeat(31);
+    try {
+      await expect(start()).rejects.toThrow("CHERAMI_SECRET is 31 bytes");
+      delete process.env.CHERAMI_SECRET;
+      await expect(start()).rejects.toThrow("`host.jwksUrl` is missing and CHERAMI_SECRET isn't set");
+    } finally {
+      process.env.CHERAMI_SECRET = SECRET;
+    }
+    expect(board).toBeUndefined();
+  });
+
+  it("signs in with an HS256 token signed with the secret from the environment", async () => {
+    const { url } = await start();
+    const token = await mintHandoffToken({
+      boardOrigin: ORIGIN,
+      user: { id: "lantern-maya", name: "Maya R." },
+      state: "s1",
+      secret: SECRET,
+    });
+    const response = await fetch(`${url}/api/session`, {
+      method: "POST",
+      headers: { origin: ORIGIN, "content-type": "application/json" },
+      body: JSON.stringify({ token, state: "s1" }),
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ viewer: { displayName: "Maya R.", admin: false } });
+  });
 });
 
 describe("createHandler without waitUntil", () => {
@@ -154,6 +193,7 @@ describe("createHandler without waitUntil", () => {
         pruneExpired: vi.fn<Database["pruneExpired"]>(async () => Promise.reject(new Error("disk full"))),
       },
       assets,
+      secret: SECRET,
     });
     const response = await failing(initialize(ORIGIN));
     expect(response.status).toBe(200);
@@ -163,7 +203,7 @@ describe("createHandler without waitUntil", () => {
 
     // A prune that never finishes doesn't hold the response either.
     const pruneExpired = vi.fn<Database["pruneExpired"]>(() => new Promise<void>(() => {}));
-    const stuck = createHandler(example, { database: { ...db, pruneExpired }, assets });
+    const stuck = createHandler(example, { database: { ...db, pruneExpired }, assets, secret: SECRET });
     expect((await stuck(initialize(ORIGIN))).status).toBe(200);
     expect(pruneExpired).toHaveBeenCalled();
   });
@@ -171,7 +211,7 @@ describe("createHandler without waitUntil", () => {
   it("hands the pruning to the platform's waitUntil when it has one", async () => {
     const db = await migrated();
     const waitUntil = vi.fn<(promise: Promise<unknown>) => void>();
-    const handler = createHandler(example, { database: db, assets });
+    const handler = createHandler(example, { database: db, assets, secret: SECRET });
     expect((await handler(initialize(ORIGIN), { waitUntil })).status).toBe(200);
     expect(waitUntil).toHaveBeenCalledWith(expect.any(Promise));
   });

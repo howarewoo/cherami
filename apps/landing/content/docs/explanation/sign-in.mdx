@@ -3,14 +3,14 @@ title: How sign-in works
 description: How the board trusts your app's sign-in without accounts of its own, what the token holds, and what the board stores.
 ---
 
-People already signed in to your app arrive on the board signed in, with no second login. The board never sees a password or an email address. It trusts one thing: a short-lived token that your app's server signs and the board checks against your app's published key. [Connect sign-in](/docs/guides/sign-in/) shows how to set it up.
+People already signed in to your app arrive on the board signed in, with no second login. The board never sees a password or an email address. It trusts one thing: a short-lived token that your app's server signs. By default the app signs it with a secret it shares with the board; it can also sign with a key pair the board checks against your app's published key. [Connect sign-in](/docs/guides/sign-in/) shows how to set it up.
 
 ## The round trip
 
 1. A visitor selects **Sign in**, or tries to vote or post and then selects **Sign in with \{app\}**. The board makes a one-time random state, keeps it in the tab's session storage, and opens `host.signInUrl`. Its `{returnTo}` becomes the page to come back to, always on the board's `origin`, with the state in a `cherami_state` query parameter. A vote the visitor tried is remembered and applied when they come back.
-2. Your app signs them in if needed. Its server checks that `returnTo` is on exactly the board's origin, signs a token with the state as its `nonce`, and redirects to `<returnTo>#token=<jwt>`. `handoffRedirect` in `cherami/host` does all three.
+2. Your app signs them in if needed. Its server checks that `returnTo` is on exactly the board's origin, signs a token with the state as its `nonce`, and redirects to `<returnTo>#token=<jwt>`. `signInHandler` in `cherami/host` does all of it, including sending someone signed out through your app's sign-in and back.
 3. Back on the board, the page removes the token and the state from the address bar. It sends the token to `POST /api/session` only if the state matches a sign-in this tab started in the last 10 minutes.
-4. The board's server checks the token: the signature against your key set, the audience, the issuer, the times and the claims. It checks that the `nonce` is the tab's state and that the token hasn't been used before.
+4. The board's server checks the token: the signature with the shared secret or against your key set, the audience, the issuer when it's set, the times and the claims. It checks that the `nonce` is the tab's state and that the token hasn't been used before.
 5. The board stores the person's user ID and display name, starts a session and sets the session cookie.
 
 ## Why a fragment and a POST
@@ -23,7 +23,7 @@ The return-address check on your server stops the opposite attack. If your app m
 
 ## The token
 
-The token is a JWT signed with a key published at `host.jwksUrl`. Its header has a `kid` naming the key. Its claims:
+The token is a JWT. With the shared secret it's signed with HS256, using the secret's characters as they are. With a key pair it's signed with the private key, and its header has a `kid` naming the public key published at `host.jwksUrl`. Its claims are the same either way:
 
 | Claim   | Value                                                     |
 | ------- | --------------------------------------------------------- |
@@ -38,9 +38,19 @@ The token is a JWT signed with a key published at `host.jwksUrl`. Its header has
 
 The board ignores any other claim, such as an email, and never stores it. It allows 30 seconds of clock difference between your server and the board's.
 
+## The secret, or a key pair
+
+A shared secret is one value to make and set in two places. Anyone who has it can mint tokens, so the board and your app must both keep it secret. Since the same operator runs both, that's usually fine, and it's the default.
+
+A key pair keeps minting with your app alone: the board holds only the public key, so a leak from the board can't sign anyone in. It costs a key to create, a key set to publish and `host.jwksUrl` to set.
+
+The board never lets a token pick how it's checked. HS256 tokens are checked with `CHERAMI_SECRET` and nothing else, and only when it's set. Tokens signed with a public-key algorithm are checked only against your key set, and only with the algorithms in `host.algorithms`. Unsigned tokens (`none`) and other algorithms are refused. So a board with only a key pair refuses an HS256 token outright, including one signed with your public key as its secret, and a board with only the secret refuses ES256. A board with both accepts both, each checked its own way, which lets you move from one to the other without a gap.
+
+The board reads the secret from its environment (`CHERAMI_SECRET`), never from `cherami.config.ts`, which ends up in your repository. It never logs the secret or sends it in any response, refuses one under 32 bytes when it starts, and compares signatures in constant time. `publicJwks` refuses shared-secret (`oct`) keys, so the secret can't be published as a key either.
+
 ## Keys and caching
 
-The board caches your key set for its `max-age`, clamped to 5 to 60 minutes (10 by default). When a token names a `kid` the cache doesn't have, the board fetches the set again, at most every 30 seconds, so you can rotate keys without telling the board. If your app can't be reached, reading the board still works, and sign-in says to try again in a moment. When the board runs in your app's own Worker, your app can give it the key set in-process instead (`jwtAuth({ keys })`), cached and refreshed the same way.
+With a key pair, the board caches your key set for its `max-age`, clamped to 5 to 60 minutes (10 by default). When a token names a `kid` the cache doesn't have, the board fetches the set again, at most every 30 seconds, so you can rotate keys without telling the board. If your app can't be reached, reading the board still works, and sign-in says to try again in a moment. When the board runs in your app's own Worker, your app can give it the key set in-process instead (`jwtAuth({ keys })`), cached and refreshed the same way.
 
 ## The session
 

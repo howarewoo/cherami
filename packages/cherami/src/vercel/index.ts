@@ -18,6 +18,11 @@ export interface FunctionOptions {
   /** Sign-in. Left out: the built-in signed-token sign-in from `host` in the config. Null: read-only. */
   auth?: AuthAdapter | null;
   /**
+   * The secret shared with your app for the built-in sign-in, at least 32 bytes. Default: the
+   * CHERAMI_SECRET environment variable. Never put it in the config.
+   */
+  secret?: string;
+  /**
    * The prebuilt UI's folder, for the page the board brands. Default: the installed package's own
    * (`cherami build` copies the same index.html), so the function needs no build output.
    */
@@ -40,6 +45,7 @@ export function createFunction(options: FunctionOptions): BoardFunction {
   const handler = createHandler(config, {
     database: options.database,
     ...(options.auth !== undefined ? { auth: options.auth } : {}),
+    secret: options.secret ?? process.env.CHERAMI_SECRET,
     assets: nodeAssets(options.client ?? fileURLToPath(new URL("../client", import.meta.url))),
   });
   const origin = config.origin?.replace(/\/+$/, "");

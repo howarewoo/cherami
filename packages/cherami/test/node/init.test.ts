@@ -1,10 +1,20 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { buildBoard } from "../../src/cli/build";
-import { INIT_PATHS, INIT_SCRIPTS, init, initFiles, type InitOptions } from "../../src/cli/init";
+import { DEV_VARS, INIT_PATHS, INIT_SCRIPTS, init, initFiles, type InitOptions } from "../../src/cli/init";
 
 let dir: string;
 let logs: string[];
@@ -39,7 +49,8 @@ describe("cherami init", () => {
     expect(files).toEqual(INIT_PATHS);
     const config = read("cherami.config.ts");
     expect(config).toContain(`origin: "http://localhost:8787",`);
-    expect(config).toContain(`jwksUrl: "http://localhost:8788/.well-known/jwks.json",`);
+    expect(config).not.toContain("jwksUrl");
+    expect(config).not.toContain("issuer");
     expect(config).toContain(`signInUrl: "http://localhost:8788/feedback/sign-in?return_to={returnTo}",`);
     expect(config).not.toContain("adminUserIds");
     expect(read("wrangler.jsonc")).toContain(`"database_name": "lantern-feedback",`);
@@ -48,8 +59,44 @@ describe("cherami init", () => {
     expect(INIT_SCRIPTS.deploy).toMatch(/apply DB --remote && wrangler deploy$/);
     const output = logs.join("\n");
     expect(output).toContain("pnpm exec wrangler d1 create lantern-feedback");
-    expect(output).toContain("handoffRedirect");
+    expect(output).toContain("signInHandler");
+    expect(output).toContain("pnpm exec wrangler secret put CHERAMI_SECRET");
     expect(output).toContain("pnpm add github:howarewoo/cherami#v9.9.9");
+  });
+
+  it("makes a 32-byte secret in .dev.vars, kept out of git and never printed or committed", async () => {
+    const { files } = await run({ given: lantern });
+    const vars = read(DEV_VARS);
+    const secret = /^CHERAMI_SECRET=([\w-]{43})\n$/.exec(vars)?.[1];
+    expect(secret).toBeDefined();
+    expect(Buffer.from(secret!, "base64url")).toHaveLength(32);
+    expect(statSync(join(dir, DEV_VARS)).mode & 0o077).toBe(0);
+    expect(logs.join("\n")).not.toContain(secret);
+    for (const path of files) expect(read(path)).not.toContain(secret);
+    expect(read("package.json")).not.toContain(secret);
+    expect(read(".gitignore")).toContain(".dev.vars*");
+    // Git agrees: .dev.vars is ignored, the files init writes aren't.
+    spawnSync("git", ["init", "-q"], { cwd: dir });
+    const ignored = (path: string) => spawnSync("git", ["check-ignore", "-q", path], { cwd: dir }).status === 0;
+    expect(ignored(DEV_VARS)).toBe(true);
+    expect(files.filter(ignored)).toEqual([]);
+
+    // A second run keeps the secret, and an existing .dev.vars keeps its other lines.
+    await run({ given: lantern, force: true });
+    expect(read(DEV_VARS)).toBe(vars);
+    writeFileSync(join(dir, DEV_VARS), "OTHER=1");
+    await run({ given: lantern, force: true });
+    expect(read(DEV_VARS)).toMatch(/^OTHER=1\nCHERAMI_SECRET=[\w-]{43}\n$/);
+  });
+
+  it("signs in with a key pair instead, given --jwks-url, and makes no secret", async () => {
+    await run({ given: { ...lantern, jwksUrl: "http://localhost:8788/.well-known/jwks.json", issuer: "lantern" } });
+    const config = read("cherami.config.ts");
+    expect(config).toContain(`jwksUrl: "http://localhost:8788/.well-known/jwks.json",`);
+    expect(config).toContain(`issuer: "lantern",`);
+    expect(existsSync(join(dir, DEV_VARS))).toBe(false);
+    expect(logs.join("\n")).toContain("publicJwks");
+    await expect(run({ given: { ...lantern, jwksUrl: "nope" }, force: true })).rejects.toThrow("--jwks-url must be");
   });
 
   it("writes exactly the files the docs show", () => {
@@ -59,8 +106,8 @@ describe("cherami init", () => {
       origin: "http://localhost:8787",
       ...lantern,
       signIn: {
-        jwksUrl: "http://localhost:8788/.well-known/jwks.json",
-        issuer: "http://localhost:8788",
+        jwksUrl: null,
+        issuer: null,
         signInUrl: "http://localhost:8788/feedback/sign-in?return_to={returnTo}",
         adminUserIds: [],
       },
@@ -153,7 +200,7 @@ describe("cherami init", () => {
     );
     await expect(run({ given: { name: "Lantern" } })).rejects.toThrow("--app-url has no default");
     await expect(run({ given: { ...lantern, signIn: true }, yes: false })).rejects.toThrow(
-      "flags: --origin, --jwks-url, --issuer, --sign-in-url, --admin",
+      "flags: --origin, --sign-in-url, --admin",
     );
     await expect(run({ given: { ...lantern, origin: "feedback.lantern.example" } })).rejects.toThrow(
       "--origin must be an http(s) URL",

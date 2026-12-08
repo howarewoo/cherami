@@ -65,7 +65,7 @@ pnpm install && pnpm dev
 `pnpm dev` runs `turbo run dev`, which starts three apps in one terminal, each line labelled with its package:
 
 - http://localhost:5173: the board (`apps/app`, `cherami-app`). Vite with the Cloudflare plugin runs the Worker, the API and the web app together against the local D1 database in `apps/app/.wrangler/`. The port is fixed: if 5173 is taken, it stops with an error rather than moving.
-- http://localhost:5174: the stand-in host (`examples/demo-host/dev-host.mjs`, `cherami-demo-host`). It plays the host app: it publishes a signing key, lets you pick who to sign in as, and sends you back to the board with a handoff token.
+- http://localhost:5174: the stand-in host (`examples/demo-host/dev-host.mjs`, `cherami-demo-host`). It plays the host app: its sign-in route is `signInHandler` from `cherami/host`, it lets you pick who to sign in as, and sends you back to the board with a handoff token signed with the secret it shares with the board. That secret, `CHERAMI_SECRET`, is made on the first run in `apps/app/.dev.vars` (git ignores it), where the board's Worker reads it too.
 - http://localhost:4321: the landing page and docs (`apps/landing`, `cherami-landing`).
 
 Before the board starts, `apps/app/scripts/dev-db.ts` gets the local database ready. A new database is migrated and seeded with sample posts (including one hidden post). An existing one only gets its pending migrations, so your local posts and votes stay. Ctrl-C stops all three.
@@ -146,11 +146,10 @@ export default defineConfig({
   colorScheme: "system", // or "light" / "dark"
   poweredBy: true, // the footer credit
   labels: { statuses: { done: "Shipped" } },
-  // Sign-in through the host app (leave it out for a read-only board):
+  // Sign-in through the host app (leave it out for a read-only board). The board checks tokens
+  // with CHERAMI_SECRET, a secret it shares with the app, set as a Worker secret or environment
+  // variable and never here. For a key pair instead, add jwksUrl (and issuer, recommended).
   host: {
-    jwksUrl: "https://example.com/.well-known/jwks.json",
-    issuer: "https://example.com", // recommended
-    algorithms: ["RS256", "ES256"], // the default; public-key algorithms only
     signInUrl: "https://example.com/sign-in?next={returnTo}",
     adminUserIds: ["user_123"], // host user IDs that may moderate the board
   },
@@ -163,7 +162,7 @@ The theme contract, the light and dark rules and the stable `data-ca` attributes
 
 ## Sign in through the host app
 
-The host app signs people in; the board trusts a short-lived token from the host's server.
+The host app signs people in; the board trusts a short-lived token from the host's server. By default the host signs it with a secret it shares with the board, `CHERAMI_SECRET` (HS256, at least 32 bytes, used as it is; `cherami init` makes one in `.dev.vars`). `signInHandler` from `cherami/host` is the host's whole sign-in route: `signInHandler({ boardOrigin, secret, getUser, signIn })` returns a fetch handler. A key pair, with the public keys at `host.jwksUrl`, is still supported.
 
 1. A visitor who tries to vote or post sees "Sign in with <app>". The board stores a one-time random state in the tab and opens `host.signInUrl`, with `{returnTo}` replaced by the encoded board URL to come back to: always on the board's `origin`, with the state in a `cherami_state` query parameter. A vote they tried is remembered and applied when they come back.
 2. The host signs them in if needed. Then, on its server, it **must**:
@@ -172,7 +171,7 @@ The host app signs people in; the board trusts a short-lived token from the host
    3. Mint the token below and redirect to `<returnTo>#token=<jwt>`. The token is in the URL fragment, so it never reaches the board's server logs.
 3. The page removes the token and the state from the address bar. It exchanges the token with `POST /api/session` only if the state matches a sign-in this tab started in the last 10 minutes, and the server checks that the token's `nonce` is that state. A token nobody in this tab asked for is dropped, so a link can't sign someone in as somebody else. The board then sets a session cookie.
 
-The token is a JWT signed with a key published at `host.jwksUrl`, with a `kid` header and these claims:
+The token is a JWT signed with the shared secret (HS256), or with a key published at `host.jwksUrl` (with a `kid` header). HS256 is checked only with `CHERAMI_SECRET` and only when it's set; public-key algorithms only against the key set, with `host.algorithms`; `none` never. A board with both accepts both. Its claims:
 
 | Claim   | Value                                                      |
 | ------- | ---------------------------------------------------------- |
@@ -185,7 +184,7 @@ The token is a JWT signed with a key published at `host.jwksUrl`, with a `kid` h
 | `jti`   | A unique ID; each token is accepted once                   |
 | `nonce` | The `cherami_state` from `returnTo`                        |
 
-Any other claim, such as an email, is ignored and never stored. An expired, reused, wrong-audience, wrong-state or badly signed token gets "Please sign in again". The host's keys are cached for their `max-age` (5 to 60 minutes; 10 by default) and refetched once for an unknown `kid`, so keys can rotate; if the host can't be reached, reading still works and sign-in says to try again. `cherami/host` mints these tokens and checks `returnTo` (see the docs' [Connect sign-in](apps/landing/content/docs/guides/sign-in.mdx)).
+Any other claim, such as an email, is ignored and never stored. An expired, reused, wrong-audience, wrong-state or badly signed token gets "Please sign in again". With a key pair, the host's keys are cached for their `max-age` (5 to 60 minutes; 10 by default) and refetched once for an unknown `kid`, so keys can rotate; if the host can't be reached, reading still works and sign-in says to try again. `cherami/host` mints these tokens and checks `returnTo` (see the docs' [Connect sign-in](apps/landing/content/docs/guides/sign-in.mdx)). A board refuses a `CHERAMI_SECRET` under 32 bytes when it starts.
 
 The session cookie is `__Host-cherami_session`: HttpOnly, Secure, SameSite=Lax, 30 days, renewed while in use. D1 stores only its SHA-256. Every write must carry the board's own `Origin`. Browsers accept Secure cookies on `http://localhost` (Chrome and Firefox; Safari may not), so local sign-in works there.
 

@@ -2,7 +2,7 @@ import { env } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { decodeJwt, decodeProtectedHeader, exportJWK, generateKeyPair, type CryptoKey, type JWK } from "jose";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import example from "../../../../examples/demo-host/cherami.config";
+import example from "../fixtures/key-pair-config";
 import { checkReturnTo, handoffRedirect, jwksResponse, mintHandoffToken, publicJwks } from "../../src/host";
 import { verifyHandoff } from "../../src/worker/handoff";
 import { clearJwksCache } from "../../src/worker/jwks";

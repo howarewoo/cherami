@@ -10,6 +10,7 @@
     "./node": "./src/node/index.ts",
     "./vercel": "./src/vercel/index.ts",
     "./config": "./src/config/index.ts",
+    "./host": "./src/host/index.ts",
     "./theme.css": "./src/theme/contract.css",
     "./board.css": "./src/web/styles/board.css",
     "./dev/worker": "./src/worker/index.ts",

@@ -8,7 +8,9 @@ const ctx = { waitUntil: () => {}, passThroughOnException: () => {}, props: {} }
 describe("createWorker", () => {
   it("serves a board from the host's config", async () => {
     const worker = createWorker(example);
-    const response = await worker.fetch!(new Request(`${example.origin}/api/posts`) as never, env, ctx);
+    // The example signs in with the shared secret, a binding like DB.
+    const withSecret = { ...env, CHERAMI_SECRET: "a-test-secret-of-at-least-32-bytes!" };
+    const response = await worker.fetch!(new Request(`${example.origin}/api/posts`) as never, withSecret, ctx);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ posts: expect.any(Array) });
   });

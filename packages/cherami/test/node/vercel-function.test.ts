@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import demo from "../../../../examples/demo-host/cherami.config";
 import { libsqlTarget, migrate } from "../../src/cli/migrate";
+import { mintHandoffToken } from "../../src/host";
 import { createFunction } from "../../src/vercel";
 import type { Database } from "../../src/worker/database";
 import { libsqlDatabase } from "../../src/worker/libsql";
@@ -14,6 +15,9 @@ import { sha256 } from "../../src/worker/session";
 const example = { ...demo, images: false };
 
 const ORIGIN = example.origin!;
+// The example signs in with the secret it shares with the app; the function reads it from the environment.
+const SECRET = "lantern-test-secret-0123456789-abcdefghij";
+process.env.CHERAMI_SECRET = SECRET;
 // A stand-in for the package's prebuilt UI (dist/client), which the function brands.
 const client = mkdtempSync(join(tmpdir(), "cherami-vercel-"));
 mkdirSync(join(client, "assets"));
@@ -33,7 +37,10 @@ afterEach(() => {
   libsql?.close();
   vi.restoreAllMocks();
 });
-afterAll(() => rmSync(client, { recursive: true, force: true }));
+afterAll(() => {
+  delete process.env.CHERAMI_SECRET;
+  rmSync(client, { recursive: true, force: true });
+});
 
 async function migrated() {
   libsql = createClient({ url: ":memory:" });
@@ -108,6 +115,34 @@ describe("cherami/vercel", () => {
     await waitUntil.mock.calls[0]![0];
     expect(pruneExpired).toHaveBeenCalled();
     expect(error).toHaveBeenCalledWith("cherami: pruning expired rows failed", expect.any(Error));
+  });
+
+  it("refuses a short secret when it's made, and takes one in place of the environment's", async () => {
+    const database = await migrated();
+    expect(() => createFunction({ config: example, database, client, secret: "short" })).toThrow(
+      "cherami: CHERAMI_SECRET is 5 bytes; it needs at least 32.",
+    );
+    const other = "another-test-secret-0123456789-abcdefghij";
+    const board = createFunction({ config: example, database, client, secret: other });
+    const exchange = async (secret: string) =>
+      board.fetch(
+        new Request(`${ORIGIN}/api/session`, {
+          method: "POST",
+          headers: { origin: ORIGIN, "content-type": "application/json" },
+          body: JSON.stringify({
+            token: await mintHandoffToken({
+              boardOrigin: ORIGIN,
+              user: { id: "u1", name: "Maya R." },
+              state: "s1",
+              secret,
+            }),
+            state: "s1",
+          }),
+        }),
+      );
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect((await exchange(SECRET)).status).toBe(401);
+    expect((await exchange(other)).status).toBe(200);
   });
 
   it("applies no migrations when it starts or answers", async () => {

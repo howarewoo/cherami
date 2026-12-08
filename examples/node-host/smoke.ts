@@ -3,19 +3,22 @@
 //   DATABASE_URL=postgres://… pnpm --filter cherami-node-host smoke   (an empty Postgres database)
 // It builds the board's files, applies the migrations twice (the second run changes nothing) to
 // a new libSQL file, or to the Postgres database DATABASE_URL names, starts server.ts, and then,
-// through a stand-in Lantern that signs people in: loads the themed board, signs in, posts,
-// votes, moderates, and asks /mcp for the posts.
+// through a stand-in Lantern whose sign-in route is cherami/host's signInHandler, with the secret
+// it shares with the board: loads the themed board, signs in end to end, posts, votes, moderates,
+// and asks /mcp for the posts.
 import { spawn, spawnSync } from "node:child_process";
-import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { jwksResponse, mintHandoffToken, publicJwks } from "cherami/host";
+import { mintHandoffToken, signInHandler } from "cherami/host";
 import config from "./cherami.config.ts";
 
 const ORIGIN = config.origin!;
-const host = config.host!;
+const LANTERN = "http://localhost:8791";
+// The secret the board and Lantern share: new for each run, as `cherami init` makes one.
+const SECRET = randomBytes(32).toString("base64url");
 const here = new URL(".", import.meta.url).pathname;
 const tmp = mkdtempSync(join(tmpdir(), "cherami-node-host-"));
 const postgres = /^postgres(ql)?:\/\//.test(process.env.DATABASE_URL ?? "");
@@ -23,6 +26,7 @@ const env = {
   ...process.env,
   DATABASE_URL: postgres ? process.env.DATABASE_URL : `file:${join(tmp, "board.db")}`,
   PORT: new URL(ORIGIN).port,
+  CHERAMI_SECRET: SECRET,
 };
 console.log(`smoke: on ${postgres ? "Postgres" : "a libSQL file"}`);
 
@@ -43,13 +47,24 @@ function cli(...args: string[]) {
   return result.stdout;
 }
 
-// The stand-in Lantern: publishes its public key; tokens are minted below with cherami/host.
-const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
-const key = { privateKey, kid: "smoke-1", alg: "ES256" };
-const jwks = await publicJwks([{ key: publicKey, kid: key.kid, alg: key.alg }]);
+// The stand-in Lantern: its sign-in route (host.signInUrl) is signInHandler. Who's signed in to
+// Lantern comes from a cookie its own sign-in would set.
+const USERS: Record<string, string> = { maya: "Maya R.", jonas: "Jonas P.", admin: "Ada Admin" };
+const feedbackSignIn = signInHandler({
+  boardOrigin: ORIGIN,
+  secret: SECRET,
+  getUser: (request) => {
+    const who = /lantern_user=(\w+)/.exec(request.headers.get("cookie") ?? "")?.[1];
+    return who && USERS[who] ? { id: `lantern-${who}`, name: USERS[who] } : null;
+  },
+  signIn: (_request, returnHere) => Response.redirect(`${LANTERN}/login?next=${encodeURIComponent(returnHere)}`, 303),
+});
 const lantern = createServer(async (req, res) => {
-  if (req.url !== "/.well-known/jwks.json") return res.writeHead(404).end();
-  const response = jwksResponse(jwks);
+  const url = new URL(req.url ?? "/", LANTERN);
+  if (url.pathname !== "/sign-in") return res.writeHead(404).end();
+  const response = await feedbackSignIn(
+    new Request(url, { headers: req.headers.cookie ? { cookie: req.headers.cookie } : {} }),
+  );
   res.writeHead(response.status, Object.fromEntries(response.headers)).end(await response.text());
 });
 
@@ -59,7 +74,7 @@ try {
   check(/applied 0001_initial\.sql/.test(cli("migrate")), "cherami migrate applies the migrations to a new database");
   check(/no migrations to apply/.test(cli("migrate")), "a second cherami migrate changes nothing");
 
-  await new Promise<void>((done) => lantern.listen(Number(new URL(host.issuer!).port), done));
+  await new Promise<void>((done) => lantern.listen(Number(new URL(LANTERN).port), done));
   server = spawn(process.execPath, ["--import", "./use-dist.mjs", "server.ts"], { cwd: here, env, stdio: "inherit" });
   const board = (path: string, init: RequestInit = {}) => fetch(`${ORIGIN}${path}`, init);
   for (let tries = 0; ; tries++) {
@@ -88,24 +103,46 @@ try {
   const theme = await board("/brand/theme.css");
   check(theme.ok && theme.headers.get("content-type") === "text/css; charset=utf-8", "serves the brand files");
 
-  // Sign-in through a handoff token from Lantern.
+  // Sign-in end to end: the board's sign-in URL, Lantern's signInHandler, and back to the board.
   const api = (cookie: string, method: string, path: string, body?: unknown) =>
     board(path, {
       method,
       headers: { origin: ORIGIN, cookie, ...(body ? { "content-type": "application/json" } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-  async function signIn(id: string, name: string) {
+  const signInUrl = (state: string) =>
+    config.host!.signInUrl.replace("{returnTo}", encodeURIComponent(`${ORIGIN}/?cherami_state=${state}`));
+  const signedOut = await fetch(signInUrl("s0"), { redirect: "manual" });
+  check(
+    signedOut.status === 303 && signedOut.headers.get("location")!.startsWith(`${LANTERN}/login?next=`),
+    "someone signed out goes through Lantern's own sign-in first",
+  );
+  async function signIn(who: string) {
     const state = randomUUID();
-    const token = await mintHandoffToken({ boardOrigin: ORIGIN, user: { id, name }, state, key, issuer: host.issuer! });
+    const redirect = await fetch(signInUrl(state), { redirect: "manual", headers: { cookie: `lantern_user=${who}` } });
+    const back = new URL(redirect.headers.get("location") ?? "about:blank");
+    const token = back.hash.slice("#token=".length);
+    check(redirect.status === 303 && back.origin === ORIGIN && token, `Lantern sends ${USERS[who]} back with a token`);
     const response = await api("", "POST", "/api/session", { token, state });
     const cookie = response.headers.get("set-cookie")?.split(";")[0] ?? "";
-    check(response.ok && cookie.startsWith("__Host-"), `${name} signs in through a handoff token`);
+    check(response.ok && cookie.startsWith("__Host-"), `${USERS[who]} signs in with the shared secret`);
+    const again = await api("", "POST", "/api/session", { token, state });
+    check(again.status === 401, "the same token is refused a second time");
     return cookie;
   }
-  const maya = await signIn("lantern-maya", "Maya R.");
-  const jonas = await signIn("lantern-jonas", "Jonas P.");
-  const admin = await signIn("lantern-admin", "Ada Admin");
+  const maya = await signIn("maya");
+  const jonas = await signIn("jonas");
+  const admin = await signIn("admin");
+  const forged = await mintHandoffToken({
+    boardOrigin: ORIGIN,
+    user: { id: "lantern-admin", name: "Ada Admin" },
+    state: "s1",
+    secret: randomBytes(32).toString("base64url"),
+  });
+  check(
+    (await api("", "POST", "/api/session", { token: forged, state: "s1" })).status === 401,
+    "a token signed with another secret is refused",
+  );
 
   // Posting, voting and moderating.
   const created = await api(maya, "POST", "/api/posts", { title: "Dark mode for reports", details: "Please." });

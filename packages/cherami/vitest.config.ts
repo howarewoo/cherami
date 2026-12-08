@@ -4,13 +4,15 @@ import { defineConfig } from "vitest/config";
 import { cheramiConfig } from "./build/cherami-config.ts";
 
 const exampleConfig = "../../examples/demo-host/cherami.config.ts";
+// The Worker tests' board signs in with a key pair, as a v0.3.0 board does; the secret has its own tests.
+const keyPairConfig = "./test/fixtures/key-pair-config.ts";
 
 export default defineConfig({
   test: {
     projects: [
       {
         plugins: [
-          cheramiConfig({ configPath: exampleConfig }),
+          cheramiConfig({ configPath: keyPairConfig }),
           // The library has no wrangler config of its own: the board app (apps/app) has the dev one.
           cloudflareTest(async () => ({
             main: "./src/worker/index.ts",

@@ -2,7 +2,12 @@
 // A new database is migrated and seeded with the sample posts. An existing one only gets its
 // pending migrations, so local data is never wiped and the samples are never added twice.
 // It uses this app's db:migrate and db:seed, so the state stays in apps/app/.wrangler/.
+// It also makes sure .dev.vars has the CHERAMI_SECRET the stand-in Lantern signs in with.
 import { spawnSync } from "node:child_process";
+// @ts-expect-error: a plain .mjs dev script, with no types.
+import { devSecret } from "../../../examples/demo-host/dev-secret.mjs";
+
+devSecret();
 
 const cwd = new URL("..", import.meta.url).pathname;
 

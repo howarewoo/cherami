@@ -2,7 +2,8 @@ import { defineConfig } from "cherami/config";
 
 // The "Lantern" example host's board, on a Node server. The brand files are the demo host's.
 // `origin` is the board's public URL: behind a proxy, the address people type, not the server's.
-// The CI smoke test (smoke.ts) runs a stand-in Lantern for sign-in on port 8791.
+// The CI smoke test (smoke.ts) runs a stand-in Lantern for sign-in on port 8791. Lantern and the
+// board share a secret, CHERAMI_SECRET in the environment of both; it's never in this file.
 export default defineConfig({
   origin: "http://localhost:8790",
   name: "Lantern",
@@ -13,8 +14,6 @@ export default defineConfig({
   theme: "../demo-host/theme.css",
   customCss: "../demo-host/custom.css",
   host: {
-    jwksUrl: "http://localhost:8791/.well-known/jwks.json",
-    issuer: "http://localhost:8791",
     signInUrl: "http://localhost:8791/sign-in?return_to={returnTo}",
     adminUserIds: ["lantern-admin"],
   },

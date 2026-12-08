@@ -1,4 +1,4 @@
-import { createLocalJWKSet, errors, jwtVerify, type JSONWebKeySet, type JWTPayload } from "jose";
+import { createLocalJWKSet, decodeProtectedHeader, errors, jwtVerify, type JSONWebKeySet, type JWTPayload } from "jose";
 import type { ResolvedHost } from "../config/types";
 import { InvalidHandoff, SignInUnavailable, type AuthAdapter, type Handoff } from "./auth";
 import { getJwks, type KeySource } from "./jwks";
@@ -20,42 +20,112 @@ export function normalizeDisplayName(name: string) {
 const isId = (value: unknown): value is string =>
   typeof value === "string" && value.length > 0 && value.length <= MAX_ID_LENGTH;
 
+// The header's algorithm for a log line: the header is the sender's text, so only a short name.
+const algName = (alg: unknown) => (typeof alg === "string" && /^[\w-]{1,16}$/.test(alg) ? alg : "an unknown algorithm");
+
+/** The fewest bytes a shared secret may have. */
+export const MIN_SECRET_BYTES = 32;
+/** The one algorithm a shared secret signs with. */
+const SECRET_ALG = "HS256";
+
 /**
- * Verifies a handoff token minted by the host: signature against the host's JWKS with an allowed
- * algorithm, audience = this board's origin, issuer when configured, unexpired, issued within the
- * last two minutes, a lifetime of two minutes or less, and the claims the board needs, including
+ * Refuses a shared secret (`CHERAMI_SECRET`) shorter than 32 bytes. The secret is used as it is,
+ * as the UTF-8 bytes of the string, never decoded. The message gives its length, never its value.
+ */
+export function checkSecret(secret: string) {
+  const bytes = new TextEncoder().encode(secret).length;
+  if (bytes < MIN_SECRET_BYTES) {
+    throw new Error(
+      `cherami: CHERAMI_SECRET is ${bytes} bytes; it needs at least ${MIN_SECRET_BYTES}. Make a new one with: node -e "console.log(crypto.randomBytes(32).toString('base64url'))"`,
+    );
+  }
+}
+
+/**
+ * Checks a token's signature and the claims every token the board accepts shares: audience = this
+ * board's origin, issuer when configured, unexpired, issued within the last two minutes, and
+ * `requiredClaims` present. Which key verifies it is pinned per key source, never chosen by the
+ * token's header: HS256 only with the shared secret, and the configured public-key algorithms only
+ * with the host's key set. A token signed any other way, `none` included, is refused. Each kind of
+ * token the board accepts names its own required claims (`kind`), and checks the rest itself.
+ */
+async function verifyToken(
+  token: string,
+  options: JwtAuthOptions,
+  now: number,
+  kind: { requiredClaims: string[] },
+): Promise<JWTPayload> {
+  const { origin, host, secret } = options;
+  const claims = {
+    audience: origin,
+    clockTolerance: CLOCK_SKEW,
+    maxTokenAge: MAX_TOKEN_LIFETIME + CLOCK_SKEW,
+    requiredClaims: kind.requiredClaims,
+    currentDate: new Date(now),
+    ...(host.issuer ? { issuer: host.issuer } : {}),
+  };
+  let alg: unknown;
+  try {
+    ({ alg } = decodeProtectedHeader(token));
+  } catch (error) {
+    throw new InvalidHandoff(error instanceof Error ? error.message : "invalid token", { cause: error });
+  }
+  const source = keySourceOrNull(options);
+  try {
+    if (alg === SECRET_ALG) {
+      if (secret === undefined) {
+        throw new InvalidHandoff("the token is signed with HS256, but CHERAMI_SECRET isn't set on the board");
+      }
+      try {
+        return (await jwtVerify(token, new TextEncoder().encode(secret), { ...claims, algorithms: [SECRET_ALG] }))
+          .payload;
+      } catch (error) {
+        if (!(error instanceof errors.JWSSignatureVerificationFailed)) throw error;
+        throw new InvalidHandoff(
+          "signature verification failed: the token isn't signed with the board's CHERAMI_SECRET",
+          {
+            cause: error,
+          },
+        );
+      }
+    }
+    if (!source) {
+      throw new InvalidHandoff(
+        `the token is signed with ${algName(alg)}, but the board only has CHERAMI_SECRET, which verifies HS256 tokens`,
+      );
+    }
+    // Checked before the keys are read, so a token signed some other way (`none`, HS384) costs no fetch.
+    if (typeof alg !== "string" || !host.algorithms.includes(alg)) {
+      throw new InvalidHandoff(`"alg" (Algorithm) Header Parameter value not allowed`);
+    }
+    const verify = async (force: boolean) =>
+      jwtVerify(token, createLocalJWKSet(await getJwks(source, { force, now })), {
+        ...claims,
+        algorithms: host.algorithms,
+      });
+    try {
+      return (await verify(false)).payload;
+    } catch (error) {
+      // A key ID the cached set doesn't have: the host may have rotated keys. Reload once.
+      if (!(error instanceof errors.JWKSNoMatchingKey)) throw error;
+      return (await verify(true)).payload;
+    }
+  } catch (error) {
+    if (error instanceof SignInUnavailable || error instanceof InvalidHandoff) throw error;
+    throw new InvalidHandoff(error instanceof Error ? error.message : "invalid token", { cause: error });
+  }
+}
+
+/**
+ * Verifies a handoff token minted by the host (see `verifyToken` for the signature and shared
+ * claims), with a lifetime of two minutes or less and the claims the board needs, including
  * `nonce`: the sign-in's state, which the board compares with the tab that started it. Only the
  * host user ID and display name are read; any other claim is ignored and never stored.
  * Single use of the jti is enforced by the board when it records the token.
  */
 export async function verifyHandoff(token: string, options: JwtAuthOptions & { now?: number }): Promise<Handoff> {
-  const { origin, host } = options;
   const now = options.now ?? Date.now();
-  const source = keySource(options);
-  const verify = async (force: boolean) =>
-    jwtVerify(token, createLocalJWKSet(await getJwks(source, { force, now })), {
-      audience: origin,
-      algorithms: host.algorithms,
-      clockTolerance: CLOCK_SKEW,
-      maxTokenAge: MAX_TOKEN_LIFETIME + CLOCK_SKEW,
-      requiredClaims: ["sub", "exp", "iat", "jti", "nonce"],
-      currentDate: new Date(now),
-      ...(host.issuer ? { issuer: host.issuer } : {}),
-    });
-
-  let payload: JWTPayload;
-  try {
-    try {
-      ({ payload } = await verify(false));
-    } catch (error) {
-      // A key ID the cached set doesn't have: the host may have rotated keys. Reload once.
-      if (!(error instanceof errors.JWKSNoMatchingKey)) throw error;
-      ({ payload } = await verify(true));
-    }
-  } catch (error) {
-    if (error instanceof SignInUnavailable) throw error;
-    throw new InvalidHandoff(error instanceof Error ? error.message : "invalid token", { cause: error });
-  }
+  const payload = await verifyToken(token, options, now, { requiredClaims: ["sub", "exp", "iat", "jti", "nonce"] });
 
   const { sub, jti, iat, exp, name, nonce } = payload;
   if (!isId(sub) || !isId(jti) || !isId(nonce)) throw new InvalidHandoff("sub, jti and nonce must be short strings");
@@ -69,31 +139,37 @@ export async function verifyHandoff(token: string, options: JwtAuthOptions & { n
 
 /**
  * Options for `jwtAuth`: the board's origin (the token audience), its resolved `host` config, and
- * optionally `keys`, the host's public key set given in-process instead of fetched from
- * `host.jwksUrl`. Without `keys`, `host.jwksUrl` must be set.
+ * what verifies tokens: `secret`, the shared secret the app signs HS256 tokens with (the board's
+ * `CHERAMI_SECRET`), and the host's public keys, from `keys` given in-process or fetched from
+ * `host.jwksUrl`. At least one is needed. With both, each verifies only its own algorithms.
  */
 export interface JwtAuthOptions {
   origin: string;
   host: ResolvedHost;
   keys?: () => Promise<JSONWebKeySet>;
+  /** The shared secret, at least 32 bytes, used as it is (never decoded). Never put it in the config. */
+  secret?: string;
 }
 
-function keySource({ origin, host, keys }: JwtAuthOptions): KeySource {
+function keySourceOrNull({ origin, host, keys }: JwtAuthOptions): KeySource | null {
   if (keys) return { id: origin, keys };
-  if (host.jwksUrl) return host.jwksUrl;
-  throw new Error(
-    "cherami: `host.jwksUrl` is missing. Set it, or pass an auth adapter that gives the keys in-process: `jwtAuth({ origin, host, keys })`",
-  );
+  return host.jwksUrl ?? null;
 }
 
 /**
  * The built-in auth adapter: the host's server signs a short-lived JWT for a signed-in user, and
- * the board verifies it against the host's published keys. Admins are listed by host user ID.
- * A host that runs the board in its own Worker passes `keys` so the board never fetches its own
- * domain; they're cached and reloaded for an unknown key ID like fetched keys.
+ * the board verifies it with the shared secret (HS256) or against the host's public keys. Admins
+ * are listed by host user ID. A host that runs the board in its own Worker either shares the
+ * secret, or passes `keys` so the board never fetches its own domain; keys are cached and reloaded
+ * for an unknown key ID like fetched keys. A secret under 32 bytes is refused here, at start-up.
  */
 export function jwtAuth(options: JwtAuthOptions): AuthAdapter {
-  keySource(options);
+  if (options.secret !== undefined) checkSecret(options.secret);
+  else if (!keySourceOrNull(options)) {
+    throw new Error(
+      "cherami: `host.jwksUrl` is missing and CHERAMI_SECRET isn't set. Set the CHERAMI_SECRET secret (see Connect sign-in), or set `host.jwksUrl`, or pass the keys in-process: `jwtAuth({ origin, host, keys })`",
+    );
+  }
   return {
     verifyHandoff: (token, now) => verifyHandoff(token, { ...options, now }),
     isAdmin: (user) => options.host.adminUserIds.includes(user.hostUserId),

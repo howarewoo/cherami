@@ -2,7 +2,7 @@ import { env } from "cloudflare:test";
 import { exports } from "cloudflare:workers";
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey, type JWK } from "jose";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import example from "../../../../examples/demo-host/cherami.config";
+import example from "../fixtures/key-pair-config";
 import { clearJwksCache } from "../../src/worker/jwks";
 import type { PostDetail, PostPage } from "../../src/worker/posts";
 import { SESSION_COOKIE } from "../../src/worker/session";

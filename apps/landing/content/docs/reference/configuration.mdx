@@ -27,9 +27,6 @@ export default defineConfig({
   labels: { statuses: { done: "Shipped" } },
   host: {
     name: "Lantern",
-    jwksUrl: "https://lantern.example/.well-known/jwks.json",
-    issuer: "https://lantern.example",
-    algorithms: ["RS256", "ES256"],
     signInUrl: "https://lantern.example/feedback/sign-in?return_to={returnTo}",
     adminUserIds: ["user_123"],
   },
@@ -83,15 +80,30 @@ Local paths are relative to `cherami.config.ts`. Each local file is served from 
 
 `host` connects sign-in through your app. Without it the board is read-only: anyone can read it, and nobody can post or vote. [Connect sign-in](/docs/guides/sign-in/) explains what your app's server does.
 
-| Field               | Type       | Default              | Effect                                                                                                                                                                                                                                                                   |
-| ------------------- | ---------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `host`              | object     | none                 | Turns on sign-in. Needs `origin`.                                                                                                                                                                                                                                        |
-| `host.name`         | `string`   | the board's `name`   | The app name in "Sign in with \{app\}" and the other sign-in messages.                                                                                                                                                                                                   |
-| `host.jwksUrl`      | `string`   | required             | Where your app publishes its public signing keys (a JSON Web Key Set). Must be a valid URL. Leave it out only when an auth adapter gives the board its keys, such as [`jwtAuth({ keys })` in your own Worker](/docs/guides/sign-in/#mount-the-board-in-your-own-worker). |
-| `host.issuer`       | `string`   | none                 | The `iss` claim tokens must carry. Recommended. Without it, any issuer is accepted.                                                                                                                                                                                      |
-| `host.algorithms`   | `string[]` | `["RS256", "ES256"]` | The signing algorithms the board accepts. Public-key algorithms only (`RS*`, `PS*`, `ES*`, `EdDSA`, `Ed25519`); shared-secret `HS*` and `none` are refused.                                                                                                              |
-| `host.signInUrl`    | `string`   | required             | Your app's sign-in address. Must contain `{returnTo}`, which the board replaces with the encoded URL to come back to.                                                                                                                                                    |
-| `host.adminUserIds` | `string[]` | `[]`                 | Your app's user IDs (the token's `sub`) for the people who may moderate the board. See [Moderate the board](/docs/guides/moderation/).                                                                                                                                   |
+The board checks sign-in tokens with the secret it shares with your app, `CHERAMI_SECRET`, or with your app's key pair (`host.jwksUrl`), or both. The secret is never in this file: see [CHERAMI_SECRET](#cherami_secret) below.
+
+| Field               | Type       | Default              | Effect                                                                                                                                                                                                                                                                                                                                                             |
+| ------------------- | ---------- | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `host`              | object     | none                 | Turns on sign-in. Needs `origin`.                                                                                                                                                                                                                                                                                                                                  |
+| `host.name`         | `string`   | the board's `name`   | The app name in "Sign in with \{app\}" and the other sign-in messages.                                                                                                                                                                                                                                                                                             |
+| `host.jwksUrl`      | `string`   | none                 | For a [key pair](/docs/guides/sign-in/#use-a-key-pair): where your app publishes its public signing keys (a JSON Web Key Set). Must be a valid URL. Needed unless `CHERAMI_SECRET` is set or an auth adapter gives the board its keys, such as [`jwtAuth({ keys })` in your own Worker](/docs/guides/sign-in/#mount-the-board-in-your-own-worker-with-a-key-pair). |
+| `host.issuer`       | `string`   | none                 | The `iss` claim tokens must carry. Optional; recommended with a key pair. Without it, any issuer is accepted.                                                                                                                                                                                                                                                      |
+| `host.algorithms`   | `string[]` | `["RS256", "ES256"]` | The algorithms the board accepts for tokens signed with a key pair. Public-key algorithms only (`RS*`, `PS*`, `ES*`, `EdDSA`, `Ed25519`); `HS*` and `none` are refused here. HS256 is accepted only with `CHERAMI_SECRET`.                                                                                                                                         |
+| `host.signInUrl`    | `string`   | required             | Your app's sign-in address. Must contain `{returnTo}`, which the board replaces with the encoded URL to come back to.                                                                                                                                                                                                                                              |
+| `host.adminUserIds` | `string[]` | `[]`                 | Your app's user IDs (the token's `sub`) for the people who may moderate the board. See [Moderate the board](/docs/guides/moderation/).                                                                                                                                                                                                                             |
+
+### CHERAMI_SECRET
+
+The secret the board shares with your app, for sign-in. It's an environment variable or Worker secret, never a config field, so it stays out of your repository.
+
+| Where the board runs  | How to set it                                                                                                  |
+| --------------------- | -------------------------------------------------------------------------------------------------------------- |
+| Cloudflare Workers    | `pnpm exec wrangler secret put CHERAMI_SECRET`. For `wrangler dev`, the `CHERAMI_SECRET=` line in `.dev.vars`. |
+| A Node server         | The `CHERAMI_SECRET` environment variable, which `serve` reads. Or pass `secret` to `serve`.                   |
+| Vercel                | `vercel env add CHERAMI_SECRET production`. `createFunction` reads it. Or pass `secret` to `createFunction`.   |
+| Your app's own Worker | The same `CHERAMI_SECRET` binding: `createWorker(config)` reads it from the env, as your sign-in route does.   |
+
+It must be at least 32 bytes, and it's used as it is: its characters are the key, never decoded from base64 or hex. `cherami init` makes 32 random bytes, written as 43 base64url characters. With it set and `host` in the config, the board accepts HS256 tokens signed with it. With `host.jwksUrl` (or `keys`) as well, it accepts both, each checked only its own way. The board never logs it or returns it from any route.
 
 ## Labels
 
@@ -126,4 +138,7 @@ These messages stop `cherami build` or the Worker's start. A Worker gets its bin
 | cherami: `images` is on, but the board has no file storage. On Cloudflare, bind an R2 bucket as IMAGES in wrangler.jsonc; Node and Vercel hosts can't store images yet. Or turn `images` off. | Bind a bucket as `IMAGES`, or set `images: false`. See [Turn on image uploads](/docs/guides/images/). |
 | cherami: `images` is on, but the database adapter doesn't store images (it has no `images`).                                                                                                  | Give your database adapter `images`, or set `images: false`.                                          |
 
-Without `host.jwksUrl` and without an auth adapter, every request fails with "cherami: `host.jwksUrl` is missing. Set it, or pass an auth adapter that gives the keys in-process: `jwtAuth({ origin, host, keys })`". Set `host.jwksUrl`, or pass the keys as in [Mount the board in your own Worker](/docs/guides/sign-in/#mount-the-board-in-your-own-worker).
+Two sign-in messages stop a Node server or Vercel Function when it starts; on a Worker, which gets its secrets with each request, every request fails (500) with them in its log:
+
+- "cherami: CHERAMI_SECRET is \{n\} bytes; it needs at least 32." The secret is too short. Make a new one with `node -e "console.log(crypto.randomBytes(32).toString('base64url'))"` and set it on the board and in your app.
+- "cherami: `host.jwksUrl` is missing and CHERAMI_SECRET isn't set." With `host` in the config, the board needs something to check tokens with. Set `CHERAMI_SECRET`, set `host.jwksUrl`, or pass the keys as in [Mount the board in your own Worker with a key pair](/docs/guides/sign-in/#mount-the-board-in-your-own-worker-with-a-key-pair).

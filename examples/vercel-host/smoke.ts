@@ -5,13 +5,14 @@
 // board's files and migrates the database), checks the built function applies no migrations when
 // it starts, serves the build output locally (serve-output.ts) and then: compares the static files
 // with Workers static assets (Miniflare), loads the themed board, signs people in through a
-// handoff token, posts, votes, moderates, asks /mcp for the post, and checks pruning went through
+// stand-in Lantern's signInHandler with the shared secret, posts, votes, moderates, asks /mcp for
+// the post, and checks pruning went through
 // waitUntil, and that the API and /mcp keep their own cache headers. Turso is stood in for by
 // libSQL's own server (sqld) in Docker, over HTTP; with a Postgres DATABASE_URL, the board runs on
 // that database and the start-up check on a new database beside it.
 //
-// Against a real deployment of this example, built here after `pnpm stage` (so public/ and
-// .keys/handoff.json match what was deployed):
+// Against a real deployment of this example, built here after `pnpm stage` (so public/ matches
+// what was deployed, and its CHERAMI_SECRET is .keys/secret):
 //   pnpm --filter cherami-vercel-host smoke --url https://<the deployment's BOARD_ORIGIN>
 // runs the same checks against it, except the build, the start-up check and the waitUntil count.
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
@@ -67,12 +68,15 @@ async function until(ready: () => Promise<boolean>, what: string) {
   throw new Error(`smoke: ${what} didn't start`);
 }
 
-/** serve-output.ts over the build, with the function's database; its output is kept. */
+/** The secret the board and the stand-in Lantern share (stage.ts makes it). */
+const secret = () => readFileSync(join(here, ".keys/secret"), "utf8").trim();
+
+/** serve-output.ts over the build, with the function's database and secret; its output is kept. */
 async function serveOutput(databaseUrl: string, extraEnv: NodeJS.ProcessEnv = {}) {
   let log = "";
   const server = spawn(process.execPath, ["serve-output.ts", "8792"], {
     cwd: here,
-    env: { ...process.env, DATABASE_URL: databaseUrl, ...extraEnv },
+    env: { ...process.env, DATABASE_URL: databaseUrl, CHERAMI_SECRET: secret(), ...extraEnv },
     stdio: ["ignore", "pipe", "pipe"],
   });
   servers.push(server);
@@ -286,38 +290,53 @@ try {
   const fallback = await board("/assets/missing.js");
   check(fallback.headers.get("cache-control") === "no-cache", "a missing UI file's fallback page isn't cached either");
 
-  // Sign-in through a handoff token from the stand-in Lantern (its key from stage.ts).
-  const { mintHandoffToken } = await import("cherami/host");
-  const privateKey = JSON.parse(readFileSync(join(here, ".keys/handoff.json"), "utf8"));
-  const key = { privateKey, kid: "lantern-smoke-1", alg: "ES256" };
+  // Sign-in end to end through the stand-in Lantern's sign-in route, signInHandler with the secret.
+  const { signInHandler } = await import("cherami/host");
+  const NAMES: Record<string, string> = { maya: "Maya R.", jonas: "Jonas P.", admin: "Ada Admin" };
+  const feedbackSignIn = signInHandler({
+    boardOrigin: ORIGIN,
+    secret: secret(),
+    getUser: (request) => {
+      const who = /lantern_user=(\w+)/.exec(request.headers.get("cookie") ?? "")?.[1];
+      return who && NAMES[who] ? { id: `lantern-${who}`, name: NAMES[who] } : null;
+    },
+    signIn: (_request, returnHere) =>
+      Response.redirect(`https://lantern.example/login?next=${encodeURIComponent(returnHere)}`, 303),
+  });
+  const signInUrl = (state: string) =>
+    "https://lantern.example/sign-in?return_to=" + encodeURIComponent(`${ORIGIN}/?cherami_state=${state}`);
+  const signedOut = await feedbackSignIn(new Request(signInUrl("s0")));
+  check(
+    signedOut.status === 303 && signedOut.headers.get("location")!.startsWith("https://lantern.example/login?next="),
+    "someone signed out goes through Lantern's own sign-in first",
+  );
   const api = (cookie: string, method: string, path: string, body?: unknown) =>
     board(path, {
       method,
       headers: { origin: ORIGIN, cookie, ...(body ? { "content-type": "application/json" } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
-  async function signIn(id: string, name: string) {
+  async function signIn(who: string) {
     const state = randomUUID();
-    const token = await mintHandoffToken({
-      boardOrigin: ORIGIN,
-      user: { id, name },
-      state,
-      key,
-      issuer: "lantern-smoke",
-    });
+    const redirect = await feedbackSignIn(
+      new Request(signInUrl(state), { headers: { cookie: `lantern_user=${who}` } }),
+    );
+    const back = new URL(redirect.headers.get("location") ?? "about:blank");
+    const token = back.hash.slice("#token=".length);
+    check(redirect.status === 303 && back.origin === ORIGIN && token, `Lantern sends ${NAMES[who]} back with a token`);
     const response = await api("", "POST", "/api/session", { token, state });
     const cookie = response.headers.get("set-cookie")?.split(";")[0] ?? "";
-    check(response.ok && cookie.startsWith("__Host-"), `${name} signs in through a handoff token`);
+    check(response.ok && cookie.startsWith("__Host-"), `${NAMES[who]} signs in with the shared secret`);
     return cookie;
   }
-  const maya = await signIn("lantern-maya", "Maya R.");
+  const maya = await signIn("maya");
   const session = await api(maya, "GET", "/api/session");
   check(
     session.ok && session.headers.get("cache-control") === "no-store",
     "the API keeps its no-store on a signed-in response",
   );
-  const jonas = await signIn("lantern-jonas", "Jonas P.");
-  const admin = await signIn("lantern-admin", "Ada Admin");
+  const jonas = await signIn("jonas");
+  const admin = await signIn("admin");
 
   // Posting, voting and moderating.
   const title = `Dark mode for reports ${randomUUID().slice(0, 8)}`;
