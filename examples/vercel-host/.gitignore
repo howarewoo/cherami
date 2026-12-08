@@ -2,5 +2,4 @@
 .cherami/
 .keys/
 .vercel/
-jwks.json
 public/

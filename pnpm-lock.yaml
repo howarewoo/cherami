@@ -130,9 +130,6 @@ importers:
       cherami:
         specifier: workspace:*
         version: link:../../packages/cherami
-      jose:
-        specifier: ^6.3.0
-        version: 6.3.0
 
   examples/node-host:
     dependencies:

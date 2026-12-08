@@ -1,16 +1,33 @@
 ---
 title: Connect sign-in
-description: Let people who are signed in to your app post and vote on the board, using the cherami/host helpers on your app's server.
+description: Let people who are signed in to your app post and vote on the board, with one shared secret and one route on your app's server.
 ---
 
-The board has no accounts of its own. When someone selects **Sign in**, the board sends them to your app. Your app's server signs a short-lived token for them and sends them back, and the board checks it against your app's public key. This guide adds your app's side. [How sign-in works](/docs/explanation/sign-in/) explains the exchange in detail.
+The board has no accounts of its own. When someone selects **Sign in**, the board sends them to your app. Your app's server signs a short-lived token for them with a secret it shares with the board, and sends them back. The board checks the token with the same secret. This guide adds your app's side: one secret and one route. [How sign-in works](/docs/explanation/sign-in/) explains the exchange in detail.
 
 You need:
 
 - A board with `origin` set to its public address, such as `https://feedback.lantern.example`.
-- A server for your app that can add two routes. `cherami/host` runs in Workers and in Node 22.18 or later.
+- A server for your app that can add a route. `cherami/host` runs in Workers, in Node 22.18 or later and on Vercel.
 
-## 1. Install the helpers in your app
+## 1. Make the secret
+
+The secret is a random string of at least 32 bytes. If you set up the board with `cherami init`, it's in the board's `.dev.vars` already, as `CHERAMI_SECRET`. Otherwise make one:
+
+```sh
+node -e "console.log(crypto.randomBytes(32).toString('base64url'))"
+```
+
+The board and your app both use it exactly as written: its characters are the key, and nothing decodes it. `cherami init` makes 32 random bytes, written as 43 base64url characters. A secret under 32 bytes is refused when the board starts.
+
+Keep it out of git and out of `cherami.config.ts`. Give the same value to both sides, as `CHERAMI_SECRET`:
+
+- **The board.** On Cloudflare, `pnpm exec wrangler secret put CHERAMI_SECRET` in the board's folder; for local runs, `wrangler dev` reads it from `.dev.vars`. On a Node server or Vercel, set the `CHERAMI_SECRET` environment variable, which `serve` and `createFunction` read.
+- **Your app's server.** As a secret or environment variable, the same way. The rest of this guide reads it from `env.CHERAMI_SECRET`.
+
+`cherami init` prints a command that copies the secret from `.dev.vars` to the board without showing it: `grep '^CHERAMI_SECRET=' .dev.vars | cut -d= -f2- | pnpm exec wrangler secret put CHERAMI_SECRET`.
+
+## 2. Install the helpers in your app
 
 In your app's package (not the board's), install the same release tag as the board:
 
@@ -18,7 +35,155 @@ In your app's package (not the board's), install the same release tag as the boa
 pnpm add github:howarewoo/cherami#v0.3.0
 ```
 
-## 2. Create a signing key
+## 3. Add the sign-in route
+
+`signInHandler` is the whole route. Mount it at the address you'll put in `host.signInUrl`. The board opens it with `return_to` set to the board page to come back to:
+
+```ts
+import { signInHandler } from "cherami/host";
+
+// GET /feedback/sign-in?return_to=…
+const feedbackSignIn = signInHandler({
+  boardOrigin: "https://feedback.lantern.example", // the board's origin
+  secret: env.CHERAMI_SECRET,
+  // The person signed in to your app, as { id, name }, or null when nobody is.
+  getUser: async (request) => {
+    const user = await currentUser(request);
+    return user ? { id: user.id, name: user.displayName } : null;
+  },
+  // Someone signed out: through your app's own sign-in, then back to returnHere.
+  signIn: (request, returnHere) =>
+    Response.redirect(new URL(`/login?next=${encodeURIComponent(returnHere)}`, request.url).href, 303),
+});
+```
+
+`feedbackSignIn` takes a `Request` and returns a `Promise<Response>`, so it's a plain fetch handler:
+
+- In a Worker or on Vercel, return `feedbackSignIn(request)` from your route.
+- In Hono, `app.get("/feedback/sign-in", (c) => feedbackSignIn(c.req.raw))`.
+- On a Node server, turn the request into a `Request` first, as frameworks with Web-standard handlers do.
+
+For each request, it:
+
+1. Checks that `return_to` is a page on exactly the board's origin and carries the board's sign-in state. If it isn't, it answers 400 "Not a sign-in from the feedback board" and redirects nowhere.
+2. Asks `getUser` who's signed in. If nobody is, it returns what `signIn` returns. `returnHere` is this route's full URL, `return_to` included, so after signing in your app sends the person back here and the sign-in carries on.
+3. Mints a token for the person and redirects (303) to the board page with the token in its fragment.
+
+Only `id` and `name` reach the board. `id` is your app's stable user ID, up to 255 characters, and `name` is shown on the person's posts.
+
+`returnHere` comes from the request's URL. Behind a proxy that rewrites the host, check that your server sees the public address, or the person comes back to the wrong place after signing in.
+
+`signInHandler` checks its options when you call it, so a missing or short secret fails when your app starts, not on someone's first sign-in.
+
+## 4. Point the board at your app
+
+In the board's `cherami.config.ts`, set `host.signInUrl` to the route:
+
+```ts title="cherami.config.ts"
+origin: "https://feedback.lantern.example",
+host: {
+  signInUrl: "https://lantern.example/feedback/sign-in?return_to={returnTo}",
+},
+```
+
+Deploy the board and your app, then select **Sign in** on the board.
+
+**Check:** you come back to the same page, the header shows your name, and a message says "Signed in as" and your name.
+
+`host.issuer` is optional. If you set it, pass the same value to `signInHandler` as `issuer`, and the board refuses tokens without it.
+
+## Build the route yourself
+
+If your sign-in can't fit one handler, for example because the route shows a form first, use the parts `signInHandler` is made of. They all take `secret` (or `key`, below).
+
+`handoffRedirect` checks `return_to`, mints the token and returns the URL to redirect to:
+
+```ts
+import { handoffRedirect } from "cherami/host";
+
+// GET /feedback/sign-in?return_to=…, once the person is signed in
+const location = await handoffRedirect({
+  returnTo: url.searchParams.get("return_to"),
+  boardOrigin: "https://feedback.lantern.example",
+  user: { id: user.id, name: user.displayName },
+  secret: env.CHERAMI_SECRET,
+});
+if (!location) return new Response("Not a sign-in from the feedback board", { status: 400 });
+return Response.redirect(location, 303);
+```
+
+For anything that isn't a board page with a sign-in state, it returns null: answer with an error and redirect nowhere.
+
+`checkReturnTo` and `mintHandoffToken` are the two halves. Check `return_to` when the request arrives, and mint after the person signs in:
+
+```ts
+import { checkReturnTo, mintHandoffToken } from "cherami/host";
+
+const back = checkReturnTo(url.searchParams.get("return_to"), "https://feedback.lantern.example");
+if (!back) return new Response("Not a sign-in from the feedback board", { status: 400 });
+// Keep back.returnTo and back.state through your sign-in, then:
+const token = await mintHandoffToken({
+  boardOrigin: "https://feedback.lantern.example",
+  user: { id: user.id, name: user.displayName },
+  state: back.state,
+  secret: env.CHERAMI_SECRET,
+});
+const target = new URL(back.returnTo);
+target.hash = `token=${token}`;
+return Response.redirect(target.href, 303);
+```
+
+`checkReturnTo` returns null unless the URL's origin (scheme, host and port) is exactly the board's. A prefix check isn't enough: `https://feedback.lantern.example.evil.example` starts with the board's address. Never mint a token for a URL that fails this check, or anyone could collect a token for a signed-in person.
+
+`state` is the board's `cherami_state` from `return_to`. `mintHandoffToken` signs it into the token as the `nonce` claim, and the board only accepts the token in the browser tab that started that sign-in. Pass the state through unchanged.
+
+## Mount the board in your own Worker
+
+If your app is a Worker, you can serve the board from that same Worker, sending requests for the board's hostname to it. With the shared secret there's nothing else to wire up: the board reads `CHERAMI_SECRET` from the Worker's env, and so does your sign-in route.
+
+```ts title="src/worker.ts"
+import { createWorker, type Env } from "cherami";
+import { signInHandler } from "cherami/host";
+import config from "../cherami.config"; // origin: "https://feedback.lantern.example"
+import lantern from "./app"; // your app's own fetch handler
+
+type LanternEnv = Env & { CHERAMI_SECRET: string };
+
+const board = createWorker(config);
+const boardHost = new URL(config.origin!).hostname;
+
+export default {
+  fetch(request, env, ctx) {
+    const url = new URL(request.url);
+    if (url.hostname === boardHost) return board.fetch!(request, env, ctx);
+    if (url.pathname === "/feedback/sign-in") {
+      return signInHandler({
+        boardOrigin: config.origin!,
+        secret: env.CHERAMI_SECRET,
+        getUser: (request) => lantern.currentUser(request),
+        signIn: (request, returnHere) =>
+          Response.redirect(new URL(`/login?next=${encodeURIComponent(returnHere)}`, request.url).href, 303),
+      })(request);
+    }
+    return lantern.fetch(request, env, ctx);
+  },
+} satisfies ExportedHandler<LanternEnv>;
+```
+
+Add both hostnames to `routes` in `wrangler.jsonc`, each as a Custom Domain, and set the secret once with `pnpm exec wrangler secret put CHERAMI_SECRET`. The board reads its `DB` and `ASSETS` bindings from the env it's passed, as a board in its own Worker does.
+
+## Rotate the secret
+
+Changing the secret signs nobody out: sessions don't depend on it. Tokens live at most 2 minutes, so a sign-in in progress while you switch may need a second try.
+
+1. Make a new secret.
+2. Set it on the board and in your app, then deploy both.
+
+## Use a key pair
+
+Instead of a shared secret, your app can sign tokens with the private half of a key pair and publish the public half, so the board can check tokens but never mint them. Boards set up before the shared secret work this way, and keep working unchanged. It takes more setup: a key to create and store, a key set to publish and `host.jwksUrl` to set.
+
+### 1. Create a signing key
 
 Create an ES256 key pair and print the private key as a JSON Web Key:
 
@@ -29,11 +194,11 @@ console.log(JSON.stringify(await crypto.subtle.exportKey("jwk", privateKey)));
 '
 ```
 
-Store the output as a secret in your app, never in git. In a Worker, that's `pnpm exec wrangler secret put FEEDBACK_SIGNING_KEY`. The rest of this guide reads it from `env.FEEDBACK_SIGNING_KEY`.
+Store the output as a secret in your app, never in git. In a Worker, that's `pnpm exec wrangler secret put FEEDBACK_SIGNING_KEY`. The steps below read it from `env.FEEDBACK_SIGNING_KEY`.
 
-An RSA key works too: use `alg: "RS256"`. The key can be a private JWK, a Web Crypto `CryptoKey` or a Node `KeyObject`. `publicJwks` publishes RSA, EC and OKP (Ed25519) keys only; other key types, such as shared secrets (`oct`) and ML-DSA (`AKP`), are refused. The key's algorithm must also be in the board's `host.algorithms`.
+An RSA key works too: use `alg: "RS256"`. The key can be a private JWK, a Web Crypto `CryptoKey` or a Node `KeyObject`. `publicJwks` publishes RSA, EC and OKP (Ed25519) keys only; other key types, such as shared secrets (`oct`) and ML-DSA (`AKP`), are refused, so a secret is never published. The key's algorithm must also be in the board's `host.algorithms`.
 
-## 3. Publish the public key
+### 2. Publish the public key
 
 Serve your key set at the address you'll put in `host.jwksUrl`, such as `/.well-known/jwks.json`:
 
@@ -49,60 +214,21 @@ return jwksResponse(jwks);
 
 `publicJwks` copies only the public members of each key (`n` and `e` for RSA, `crv`, `x` and `y` for EC, `crv` and `x` for OKP), so the private half, `key_ops` and `ext` are never published. Each key gets its `kid`, `alg` and `use`. `jwksResponse` lets the board cache it for 10 minutes; pass `{ maxAge }` in seconds to change that (the board keeps it 5 to 60 minutes).
 
-## 4. Add the sign-in route
+### 3. Sign with the key
 
-Add the route you'll put in `host.signInUrl`. The board opens it with `return_to` set to the board page to come back to:
-
-```ts
-import { handoffRedirect } from "cherami/host";
-
-// GET /feedback/sign-in?return_to=…
-// First make sure the person is signed in to your app. If they aren't, send them through your
-// own sign-in and back to this same URL, keeping return_to.
-const location = await handoffRedirect({
-  returnTo: url.searchParams.get("return_to"),
-  boardOrigin: "https://feedback.lantern.example", // the board's origin
-  issuer: "https://lantern.example", // the board's host.issuer
-  user: { id: user.id, name: user.displayName },
-  key,
-});
-if (!location) return new Response("Not a sign-in from the feedback board", { status: 400 });
-return Response.redirect(location, 303);
-```
-
-`handoffRedirect` checks that `return_to` is a page on exactly the board's origin and carries the board's sign-in state, mints a token for `user`, and returns the board URL with the token in its fragment. For anything else it returns null: answer with an error and redirect nowhere.
-
-Only `user.id` and `user.name` reach the board. `id` is your app's stable user ID, up to 255 characters, and `name` is shown on the person's posts.
-
-### Check and mint separately
-
-If your sign-in page can't do both at once, for example because it shows a form first, use the two halves. Check `return_to` when the request arrives, and mint after the person signs in:
+Pass `key` instead of `secret` to `signInHandler`, `handoffRedirect` or `mintHandoffToken`:
 
 ```ts
-import { checkReturnTo, mintHandoffToken } from "cherami/host";
-
-const back = checkReturnTo(url.searchParams.get("return_to"), "https://feedback.lantern.example");
-if (!back) return new Response("Not a sign-in from the feedback board", { status: 400 });
-// Keep back.returnTo and back.state through your sign-in, then:
-const token = await mintHandoffToken({
+const feedbackSignIn = signInHandler({
   boardOrigin: "https://feedback.lantern.example",
-  issuer: "https://lantern.example",
-  user: { id: user.id, name: user.displayName },
-  state: back.state,
+  issuer: "https://lantern.example", // the board's host.issuer
   key,
+  getUser,
+  signIn,
 });
-const target = new URL(back.returnTo);
-target.hash = `token=${token}`;
-return Response.redirect(target.href, 303);
 ```
 
-`checkReturnTo` returns null unless the URL's origin (scheme, host and port) is exactly the board's. A prefix check isn't enough: `https://feedback.lantern.example.evil.example` starts with the board's address. Never mint a token for a URL that fails this check, or anyone could collect a token for a signed-in person.
-
-`state` is the board's `cherami_state` from `return_to`. `mintHandoffToken` signs it into the token as the `nonce` claim, and the board only accepts the token in the browser tab that started that sign-in. Pass the state through unchanged.
-
-## 5. Point the board at your app
-
-In the board's `cherami.config.ts`, fill in `host` with the two routes and the issuer you used:
+### 4. Point the board at your key set
 
 ```ts title="cherami.config.ts"
 origin: "https://feedback.lantern.example",
@@ -113,19 +239,16 @@ host: {
 },
 ```
 
-Deploy the board and your app, then select **Sign in** on the board.
+`host.issuer` is optional, but recommended with a key pair: the board then refuses tokens with another issuer.
 
-**Check:** you come back to the same page, the header shows your name, and a message says "Signed in as" and your name.
+### Mount the board in your own Worker with a key pair
 
-## Mount the board in your own Worker
-
-If your app is a Worker, you can serve the board from that same Worker, sending requests for the board's hostname to it. Then the board mustn't fetch `host.jwksUrl`: that would be your Worker fetching its own domain, which a Worker shouldn't do and which can't work in local dev. Give `jwtAuth` your public keys in-process with `keys`, and leave `host.jwksUrl` out of the config:
+A board in your app's own Worker mustn't fetch `host.jwksUrl`: that would be your Worker fetching its own domain, which a Worker shouldn't do and which can't work in local dev. Give `jwtAuth` your public keys in-process with `keys`, and leave `host.jwksUrl` out of the config:
 
 ```ts title="src/worker.ts"
 import { createWorker, jwtAuth, type Env } from "cherami";
 import { publicJwks } from "cherami/host";
-import config from "../cherami.config"; // origin: "https://feedback.lantern.example", host without jwksUrl
-import lantern from "./app"; // your app's own fetch handler
+import config from "../cherami.config"; // host without jwksUrl
 
 type LanternEnv = Env & { FEEDBACK_SIGNING_KEY: string };
 
@@ -138,56 +261,64 @@ const board = createWorker(config, {
         publicJwks([{ key: JSON.parse((env as LanternEnv).FEEDBACK_SIGNING_KEY), kid: "feedback-1", alg: "ES256" }]),
     }),
 });
-const boardHost = new URL(config.origin!).hostname;
-
-export default {
-  fetch(request, env, ctx) {
-    if (new URL(request.url).hostname === boardHost) return board.fetch!(request, env, ctx);
-    return lantern.fetch(request, env, ctx);
-  },
-} satisfies ExportedHandler<LanternEnv>;
 ```
 
-Add both hostnames to `routes` in `wrangler.jsonc`, each as a Custom Domain. The board reads its `DB` and `ASSETS` bindings from the env it's passed, as a board in its own Worker does.
+Dispatch by hostname as in [Mount the board in your own Worker](#mount-the-board-in-your-own-worker). The board caches the keys for 10 minutes and calls `keys` again when a token names a `kid` it doesn't know, so key rotation works as below. If `keys` throws, sign-in says to try again in a moment. The [adapters reference](/docs/reference/adapters/#jwtauth) has the details.
 
-The board caches the keys for 10 minutes and calls `keys` again when a token names a `kid` it doesn't know, so key rotation works as below. If `keys` throws, sign-in says to try again in a moment. The [adapters reference](/docs/reference/adapters/#jwtauth) has the details.
-
-## Rotate the signing key
+### Rotate the signing key
 
 1. Create a new key with a new `kid`, such as `feedback-2`.
 2. Publish both keys: pass both to `publicJwks`.
 3. Sign new tokens with the new key. The board fetches your key set again when it sees a `kid` it doesn't know.
 4. After a few minutes, remove the old key from the set. Tokens live at most 2 minutes, so none signed with it are still waiting.
 
+### Move from a key pair to the secret
+
+A board can have both: with `CHERAMI_SECRET` set and `host.jwksUrl` (or `keys`) kept, it accepts HS256 tokens signed with the secret and tokens signed with your key pair, each checked only its own way. Set the secret on the board, switch your app to `secret`, then remove `host.jwksUrl` and your key set route.
+
 ## Troubleshooting
 
-The board's Worker logs why it refused a token. Read them with `pnpm exec wrangler tail` in the board's folder, or in the `wrangler dev` output.
+The board's Worker logs why it refused a token. Read them with `pnpm exec wrangler tail` in the board's folder, or in the `wrangler dev` output. A Node server or Vercel Function writes them to its own log.
 
 ### "Please sign in again"
 
 The full message is "Please sign in again. That sign-in link expired or was already used." The board refused the token or the session. Find the log line that starts with `cherami: rejected handoff token:`.
 
-| Log message ends with                                      | Cause and fix                                                                                                                          |
-| ---------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `no applicable key found in the JSON Web Key Set`          | The token's `kid` isn't in the key set at `host.jwksUrl`. Publish the key you sign with, under the same `kid`.                         |
-| `unexpected "aud" claim value`                             | `boardOrigin` in your app isn't the board's `origin`. Use exactly the same origin.                                                     |
-| `unexpected "iss" claim value`                             | `issuer` in your app isn't the board's `host.issuer`.                                                                                  |
-| `"exp" claim timestamp check failed`                       | The token expired. Tokens live at most 2 minutes; check that your server's clock is right (the board allows 30 seconds of difference). |
-| `"iat" claim timestamp check failed (too far in the past)` | The token was issued more than 2½ minutes ago, or your server's clock is behind.                                                       |
-| `missing required "nonce" claim`                           | The token has no sign-in state. Mint it with `handoffRedirect`, or pass `state` from `checkReturnTo` to `mintHandoffToken`.            |
-| `tokens may live at most 120 seconds`                      | The token's lifetime is over 2 minutes. `mintHandoffToken` never does this; check any other code that mints tokens.                    |
-| `the token has no display name (name claim)`               | `user.name` was blank after trimming.                                                                                                  |
-| `sub, jti and nonce must be short strings`                 | The user ID, token ID or state is empty or over 255 characters.                                                                        |
-| `it answers a different sign-in`                           | The token's `nonce` isn't the state of the sign-in this tab started. Pass the state from `return_to` through unchanged.                |
-| `an ID has a NUL character`                                | The user ID or token ID contains a NUL character (U+0000), which the board never stores. Send IDs without it.                          |
-| `already used`                                             | Each token works once. This happens when the same token URL is opened twice, for example by reloading it.                              |
-| `"alg" (Algorithm) Header Parameter value not allowed`     | The key's algorithm isn't in the board's `host.algorithms`, which defaults to `["RS256", "ES256"]`. Add it there.                      |
+| Log message ends with                                                                                | Cause and fix                                                                                                                                                                                                    |
+| ---------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `signature verification failed: the token isn't signed with the board's CHERAMI_SECRET`              | Wrong secret: your app's `CHERAMI_SECRET` isn't the board's. Set the same value on both and deploy both. Check for a stray space or newline.                                                                     |
+| `the token is signed with HS256, but CHERAMI_SECRET isn't set on the board`                          | Your app signs with the secret, but the board has none. Set `CHERAMI_SECRET` on the board. A board with only a key pair refuses every HS256 token, so a forged header can't switch it to a secret.               |
+| `the token is signed with ES256, but the board only has CHERAMI_SECRET, which verifies HS256 tokens` | Your app signs with a key pair (the algorithm is named), but the board has only the secret. Pass `secret` instead of `key` in your app, or set `host.jwksUrl` on the board. `none` and `HS384` are refused too.  |
+| `no applicable key found in the JSON Web Key Set`                                                    | Key pair: the token's `kid` isn't in the key set at `host.jwksUrl`. Publish the key you sign with, under the same `kid`.                                                                                         |
+| `signature verification failed`                                                                      | Key pair: the token's `kid` is published, but with another key. Publish the public half of the key you sign with.                                                                                                |
+| `unexpected "aud" claim value`                                                                       | Wrong audience: `boardOrigin` in your app isn't the board's `origin`. Use exactly the same origin.                                                                                                               |
+| `unexpected "iss" claim value`                                                                       | `issuer` in your app isn't the board's `host.issuer`.                                                                                                                                                            |
+| `missing required "iss" claim`                                                                       | The board sets `host.issuer`, and your app passes no `issuer`. Pass the same value, or remove `host.issuer`.                                                                                                     |
+| `"exp" claim timestamp check failed`                                                                 | The token expired. Tokens live at most 2 minutes; check that your server's clock is right (the board allows 30 seconds of difference).                                                                           |
+| `"iat" claim timestamp check failed (too far in the past)`                                           | The token was issued more than 2½ minutes ago, or your server's clock is behind.                                                                                                                                 |
+| `missing required "nonce" claim`                                                                     | The token has no sign-in state. Use `signInHandler` or `handoffRedirect`, or pass `state` from `checkReturnTo` to `mintHandoffToken`.                                                                            |
+| `tokens may live at most 120 seconds`                                                                | The token's lifetime is over 2 minutes. `mintHandoffToken` never does this; check any other code that mints tokens.                                                                                              |
+| `the token has no display name (name claim)`                                                         | `user.name` was blank after trimming.                                                                                                                                                                            |
+| `sub, jti and nonce must be short strings`                                                           | The user ID, token ID or state is empty or over 255 characters.                                                                                                                                                  |
+| `it answers a different sign-in`                                                                     | The token's `nonce` isn't the state of the sign-in this tab started. Pass the state from `return_to` through unchanged.                                                                                          |
+| `an ID has a NUL character`                                                                          | The user ID or token ID contains a NUL character (U+0000), which the board never stores. Send IDs without it.                                                                                                    |
+| `already used`                                                                                       | Reused: each token works once. This happens when the same token URL is opened twice, for example by reloading it.                                                                                                |
+| `"alg" (Algorithm) Header Parameter value not allowed`                                               | Key pair: the token's algorithm isn't in the board's `host.algorithms`, which defaults to `["RS256", "ES256"]`. Add it there. HS256 is only ever checked with `CHERAMI_SECRET`, never through `host.algorithms`. |
 
 "Please sign in again" also appears when someone's session ends while they use the board, for example after they signed out in another tab, and when one address exchanges more than 20 tokens in a minute. Selecting **Sign in with \{app\}** starts a fresh sign-in.
 
+### The board doesn't start
+
+| Message                                                          | Fix                                                                                                                                                             |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| cherami: CHERAMI_SECRET is \{n\} bytes; it needs at least 32.    | Short secret: make a new one with `node -e "console.log(crypto.randomBytes(32).toString('base64url'))"` and set it on the board and in your app.                |
+| cherami: `host.jwksUrl` is missing and CHERAMI_SECRET isn't set. | The board has nothing to check tokens with. Set `CHERAMI_SECRET`, or [use a key pair](#use-a-key-pair). On Cloudflare, check the secret is set for this Worker. |
+
+A Node server or Vercel Function refuses to start with these. A Worker gets its secrets with each request, so every request answers 500 and the message is in its log.
+
 ### "Sign-in isn't available right now"
 
-The full message is "Sign-in isn't available right now. You can keep reading. Try again in a moment." The board couldn't fetch your key set, so it couldn't check the token. The log says `cherami: sign-in unavailable`.
+The full message is "Sign-in isn't available right now. You can keep reading. Try again in a moment." This only happens with a key pair: the board couldn't fetch your key set, so it couldn't check the token. The log says `cherami: sign-in unavailable`.
 
 Check that `host.jwksUrl` answers a `GET` with status 200 and a JSON key set within 3 seconds, and that the board's Worker can reach it (a `localhost` address only works while the board also runs locally). Once it does, **Try again** uses the same token if it's still valid. A board that fetched your keys recently can keep using them for up to 24 hours while your app is unreachable.
 
@@ -199,7 +330,7 @@ The browser dropped the token without sending it to the board, because it didn't
 - the sign-in started in another tab or browser, or more than 10 minutes ago;
 - the browser blocks session storage for the board.
 
-Start the sign-in from the board, in the same tab, and pass `return_to` through unchanged.
+Start the sign-in from the board, in the same tab, and pass `return_to` through unchanged. If your app's own sign-in sits in between, check it sends the person back to `returnHere` exactly.
 
 ### Signed in, then signed out after a reload on localhost
 
@@ -207,19 +338,22 @@ The session cookie is `Secure`. Chrome and Firefox keep Secure cookies on `http:
 
 ### Your app answers "Not a sign-in from the feedback board"
 
-`handoffRedirect` or `checkReturnTo` returned null: `return_to` isn't on the board's origin or has no `cherami_state`. Check that the board's `origin` and your app's `boardOrigin` are the same, and that your sign-in flow keeps the full `return_to` value.
+`signInHandler` answered 400, or `handoffRedirect` or `checkReturnTo` returned null: `return_to` isn't on the board's origin or has no `cherami_state`. Check that the board's `origin` and your app's `boardOrigin` are the same, and that your sign-in flow keeps the full `return_to` value.
 
 ### Errors from cherami/host
 
-`mintHandoffToken`, `handoffRedirect` and `publicJwks` throw for a mistake in your app's code:
+`signInHandler`, `mintHandoffToken`, `handoffRedirect` and `publicJwks` throw for a mistake in your app's code:
 
-| Message                                                                        | Fix                                                                              |
-| ------------------------------------------------------------------------------ | -------------------------------------------------------------------------------- |
-| cherami/host: boardOrigin is not a URL                                         | Pass the board's full origin, such as `https://feedback.lantern.example`.        |
-| cherami/host: \{alg\} isn't accepted; use a public-key algorithm such as ES256 | Use a public-key algorithm such as `ES256` or `RS256`.                           |
-| cherami/host: the signing key needs a kid                                      | Give the key a `kid`, the same one you publish.                                  |
-| cherami/host: expiresIn must be 1 to 120 seconds                               | Leave `expiresIn` out, or set 1 to 120.                                          |
-| cherami/host: user.id must be 1 to 255 characters                              | Pass your app's user ID.                                                         |
-| cherami/host: user.name is empty                                               | Pass the name to show on posts.                                                  |
-| cherami/host: state must be 1 to 255 characters                                | Pass `state` from `checkReturnTo`.                                               |
-| cherami/host: \{kty\} keys can't be published; use an RSA, EC or OKP key       | Publish an RSA, EC or OKP (Ed25519) key pair, not a shared secret or ML-DSA key. |
+| Message                                                                                                                      | Fix                                                                                                    |
+| ---------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| cherami/host: boardOrigin is not a URL                                                                                       | Pass the board's full origin, such as `https://feedback.lantern.example`.                              |
+| cherami/host: the secret is missing: pass secret, the board's CHERAMI_SECRET (is it set in your app?), or key for a key pair | `secret` was undefined: set `CHERAMI_SECRET` in your app's environment, the same value as the board's. |
+| cherami/host: pass either secret or key, not both                                                                            | Pass `secret`, or `key` for a key pair.                                                                |
+| cherami/host: the secret is \{n\} bytes; it needs at least 32                                                                | Use the board's secret: at least 32 bytes, such as the one `cherami init` made.                        |
+| cherami/host: \{alg\} isn't accepted; use a public-key algorithm such as ES256                                               | Use a public-key algorithm such as `ES256` or `RS256`.                                                 |
+| cherami/host: the signing key needs a kid                                                                                    | Give the key a `kid`, the same one you publish.                                                        |
+| cherami/host: expiresIn must be 1 to 120 seconds                                                                             | Leave `expiresIn` out, or set 1 to 120.                                                                |
+| cherami/host: user.id must be 1 to 255 characters                                                                            | Pass your app's user ID.                                                                               |
+| cherami/host: user.name is empty                                                                                             | Pass the name to show on posts.                                                                        |
+| cherami/host: state must be 1 to 255 characters                                                                              | Pass `state` from `checkReturnTo`.                                                                     |
+| cherami/host: \{kty\} keys can't be published; use an RSA, EC or OKP key                                                     | Publish an RSA, EC or OKP (Ed25519) key pair, not a shared secret or ML-DSA key.                       |

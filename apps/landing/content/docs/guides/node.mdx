@@ -40,14 +40,12 @@ export default defineConfig({
   backLink: { label: "Back to Lantern", href: "http://localhost:8788" },
   theme: "./theme.css",
   host: {
-    jwksUrl: "http://localhost:8788/.well-known/jwks.json",
-    issuer: "http://localhost:8788",
     signInUrl: "http://localhost:8788/feedback/sign-in?return_to={returnTo}",
   },
 });
 ```
 
-`origin` is the board's public address, the one people type. Behind a proxy, it's the proxy's address, not the server's. Add `logo.svg` and `theme.css` beside it, or remove those lines. [Connect sign-in](/docs/guides/sign-in/) explains `host`; leave it out for a read-only board.
+`origin` is the board's public address, the one people type. Behind a proxy, it's the proxy's address, not the server's. Add `logo.svg` and `theme.css` beside it, or remove those lines. [Connect sign-in](/docs/guides/sign-in/) explains `host`; leave it out for a read-only board. With `host`, the board checks sign-in with the secret it shares with your app, which `serve` reads from the `CHERAMI_SECRET` environment variable: at least 32 random bytes, such as `node -e "console.log(crypto.randomBytes(32).toString('base64url'))"` prints. Keep it out of the config and out of git.
 
 ## 3. Write the server
 
@@ -115,8 +113,11 @@ Add the scripts to `package.json`:
 ```sh
 pnpm run build
 DATABASE_URL=file:board.db pnpm run migrate
+export CHERAMI_SECRET="$(node -e "console.log(crypto.randomBytes(32).toString('base64url'))")"
 pnpm start
 ```
+
+The `export` line makes the secret for sign-in in this shell only; give Lantern's server the same value, and keep it in your platform's secret settings once you deploy.
 
 `cherami build` copies the prebuilt board UI and your brand files into `dist/client`. [`cherami migrate`](/docs/reference/cli/#cherami-migrate) creates the board's tables in `board.db`. For Postgres, set `DATABASE_URL` to the database's `postgres://` URL for both `migrate` and `start`; it needs an empty database, or one the board already uses.
 
@@ -166,10 +167,10 @@ Add `node_modules` and `dist` to a `.dockerignore`. Build the image, apply the m
 ```sh
 docker build -t lantern-feedback .
 docker run --rm -v feedback-data:/data lantern-feedback pnpm run migrate
-docker run -d -p 3000:3000 -v feedback-data:/data lantern-feedback
+docker run -d -p 3000:3000 -v feedback-data:/data -e CHERAMI_SECRET lantern-feedback
 ```
 
-With Postgres, leave out the volume and pass the database's URL instead, as `-e DATABASE_URL` or your platform's secret settings, to both the migrate step and the server. Your deploy script runs the second line before every new version starts. On Fly, that's `release_command = "pnpm run migrate"` in `fly.toml`; Railway and Render have a pre-deploy command for it.
+`-e CHERAMI_SECRET` passes the secret from your shell's environment; on a platform, set it in its secret settings. The server refuses to start without it when the config has `host`, or with one under 32 bytes. With Postgres, leave out the volume and pass the database's URL instead, as `-e DATABASE_URL` or your platform's secret settings, to both the migrate step and the server. Your deploy script runs the second line before every new version starts. On Fly, that's `release_command = "pnpm run migrate"` in `fly.toml`; Railway and Render have a pre-deploy command for it.
 
 **Check:** the migrate step lists the migrations, and the board answers on port 3000.
 

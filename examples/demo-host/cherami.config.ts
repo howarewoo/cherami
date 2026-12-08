@@ -11,10 +11,9 @@ export default defineConfig({
   backLink: { label: "Back to Lantern", href: "http://localhost:5173/" },
   theme: "./theme.css",
   customCss: "./custom.css",
-  // Sign-in through the host app. `pnpm dev` also runs a stand-in Lantern (dev-host.mjs) that signs anyone in.
+  // Sign-in through the host app. `pnpm dev` also runs a stand-in Lantern (dev-host.mjs) that signs anyone in,
+  // with the secret it shares with the board: CHERAMI_SECRET in apps/app/.dev.vars, made on the first `pnpm dev`.
   host: {
-    jwksUrl: "http://localhost:5174/.well-known/jwks.json",
-    issuer: "http://localhost:5174",
     signInUrl: "http://localhost:5174/sign-in?return_to={returnTo}",
     adminUserIds: ["lantern-admin"],
   },

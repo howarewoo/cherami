@@ -6,7 +6,6 @@
     "dev": "node dev-host.mjs"
   },
   "dependencies": {
-    "cherami": "workspace:*",
-    "jose": "^6.3.0"
+    "cherami": "workspace:*"
   }
 }

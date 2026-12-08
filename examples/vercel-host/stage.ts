@@ -2,10 +2,11 @@
 // `vercel build` can run here (pnpm build:package first):
 //   - .cherami/: the built package from ../../dist with its release package.json, which the
 //     `cherami` dependency links to, and the `cherami` command;
-//   - a stand-in Lantern's signing key in .keys/handoff.json (kept, never committed) and its public
-//     key set in jwks.json, which the board serves under /brand/ for the tests to sign in.
-// In your own project, leave this out: install cherami and publish your app's JWKS from your app.
-import { generateKeyPairSync } from "node:crypto";
+//   - the secret a stand-in Lantern shares with the board, in .keys/secret (kept, never committed),
+//     which the smoke test gives the function as CHERAMI_SECRET and signs in with.
+// In your own project, leave this out: install cherami and set CHERAMI_SECRET in the project's
+// environment variables, as `cherami init` prints.
+import { randomBytes } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { releaseManifest } from "../../packages/cherami/scripts/dist-manifest.ts";
@@ -29,15 +30,9 @@ rmSync(bin, { force: true });
 mkdirSync(join(here, "node_modules/.bin"), { recursive: true });
 symlinkSync("../cherami/dist/lib/cli.js", bin);
 
-const keyFile = join(here, ".keys/handoff.json");
-if (!existsSync(keyFile)) {
-  const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+const secretFile = join(here, ".keys/secret");
+if (!existsSync(secretFile)) {
   mkdirSync(join(here, ".keys"), { recursive: true });
-  writeFileSync(keyFile, `${JSON.stringify(privateKey.export({ format: "jwk" }))}\n`, { mode: 0o600 });
+  writeFileSync(secretFile, `${randomBytes(32).toString("base64url")}\n`, { mode: 0o600 });
 }
-// Imported once staged: cherami is the package just staged.
-const { publicJwks } = await import("cherami/host");
-const privateJwk = JSON.parse(readFileSync(keyFile, "utf8"));
-const jwks = await publicJwks([{ key: privateJwk, kid: "lantern-smoke-1", alg: "ES256" }]);
-writeFileSync(join(here, "jwks.json"), `${JSON.stringify(jwks)}\n`);
-console.log("stage: .cherami/ from ../../dist, and jwks.json for .keys/handoff.json");
+console.log("stage: .cherami/ from ../../dist, and the shared secret in .keys/secret");

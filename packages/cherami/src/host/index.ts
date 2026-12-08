@@ -1,12 +1,16 @@
-// `cherami/host`: what a host app's server needs to sign its users in to a board. It checks the
-// board's return URL, mints the handoff token the board verifies (src/worker/handoff.ts), and
-// publishes the host's public keys. Built on jose and Web APIs, so it runs in Workers and Node.
+// `cherami/host`: what a host app's server needs to sign its users in to a board. `signInHandler`
+// is the whole sign-in route. Under it: checking the board's return URL, minting the handoff token
+// the board verifies (src/worker/handoff.ts) with the shared secret or a private key, and
+// publishing a key pair's public keys. Built on jose and Web APIs, so it runs in Workers and Node.
 import { exportJWK, importJWK, SignJWT, type CryptoKey, type JSONWebKeySet, type JWK, type KeyObject } from "jose";
 
 /** Longest lifetime a handoff token may have, in seconds. The board rejects longer ones. */
 export const MAX_TOKEN_LIFETIME = 120;
 /** The query parameter carrying the board's sign-in state in the return URL. */
 export const STATE_PARAM = "cherami_state";
+
+/** The fewest bytes the shared secret may have, as on the board. */
+export const MIN_SECRET_BYTES = 32;
 
 const MAX_ID_LENGTH = 255;
 // Public-key algorithms only, the same list the board accepts.
@@ -33,18 +37,32 @@ export interface HostUser {
   name: string;
 }
 
-export interface MintOptions {
+/**
+ * What signs the token: `secret`, the secret shared with the board (its `CHERAMI_SECRET`, at least
+ * 32 bytes, used as it is), signing HS256; or `key`, a key pair's private key, whose public half
+ * the board reads from `host.jwksUrl` or `keys`. Exactly one.
+ */
+export type Signer = { secret: string; key?: never } | { key: SigningKey; secret?: never };
+
+interface HandoffOptions {
   /** The board's `origin` from its config, for example "https://feedback.example.com". */
   boardOrigin: string;
   user: HostUser;
-  /** The sign-in state from the return URL (`checkReturnTo` reads it). It becomes the `nonce` claim. */
-  state: string;
-  key: SigningKey;
   /** The board's `host.issuer`, when it sets one. */
   issuer?: string;
   /** Seconds until the token expires: 1 to 120, 120 by default. */
   expiresIn?: number;
 }
+
+export type MintOptions = HandoffOptions & {
+  /** The sign-in state from the return URL (`checkReturnTo` reads it). It becomes the `nonce` claim. */
+  state: string;
+} & Signer;
+
+export type HandoffRedirectOptions = HandoffOptions & {
+  /** The `return_to` the board opened the sign-in route with. */
+  returnTo: string | null | undefined;
+} & Signer;
 
 // CryptoKeys and Node KeyObjects have a `type`; a JWK has `kty`.
 const isJwk = (key: CryptoKey | KeyObject | JWK): key is JWK => "kty" in key && !("type" in key);
@@ -68,7 +86,8 @@ export function checkReturnTo(
 ): { returnTo: string; state: string } | null {
   if (typeof returnTo !== "string" || !URL.canParse(returnTo)) return null;
   const url = new URL(returnTo);
-  if (url.origin !== originOf(boardOrigin)) return null;
+  // User info (`https://u:p@board/`) is the board's origin too, but no board link has it.
+  if (url.origin !== originOf(boardOrigin) || url.username || url.password) return null;
   const state = url.searchParams.get(STATE_PARAM);
   if (!isId(state)) return null;
   url.hash = "";
@@ -81,10 +100,37 @@ function checkAlg(alg: string) {
   }
 }
 
-async function signingKey(key: SigningKey) {
-  checkAlg(key.alg);
-  if (!isId(key.kid)) throw new TypeError("cherami/host: the signing key needs a kid");
-  return isJwk(key.privateKey) ? importJWK(key.privateKey, key.alg) : key.privateKey;
+function checkSigner(signer: { secret?: string | undefined; key?: SigningKey | undefined }) {
+  const { secret, key } = signer;
+  if (secret === undefined && key === undefined) {
+    throw new TypeError(
+      "cherami/host: the secret is missing: pass secret, the board's CHERAMI_SECRET (is it set in your app?), or key for a key pair",
+    );
+  }
+  if (secret !== undefined && key !== undefined) {
+    throw new TypeError("cherami/host: pass either secret or key, not both");
+  }
+  if (secret !== undefined) {
+    const bytes = typeof secret === "string" ? new TextEncoder().encode(secret).length : 0;
+    if (bytes < MIN_SECRET_BYTES) {
+      throw new TypeError(`cherami/host: the secret is ${bytes} bytes; it needs at least ${MIN_SECRET_BYTES}`);
+    }
+  } else {
+    checkAlg(key!.alg);
+    if (!isId(key!.kid)) throw new TypeError("cherami/host: the signing key needs a kid");
+  }
+}
+
+// The secret signs HS256 with its UTF-8 bytes, as the board verifies it; a key signs with its own
+// algorithm and names its kid.
+async function signWith(jwt: SignJWT, signer: Signer) {
+  checkSigner(signer);
+  if (signer.secret !== undefined) {
+    return jwt.setProtectedHeader({ alg: "HS256", typ: "JWT" }).sign(new TextEncoder().encode(signer.secret));
+  }
+  const { privateKey, kid, alg } = signer.key;
+  jwt.setProtectedHeader({ alg, kid, typ: "JWT" });
+  return jwt.sign(isJwk(privateKey) ? await importJWK(privateKey, alg) : privateKey);
 }
 
 /**
@@ -93,7 +139,7 @@ async function signingKey(key: SigningKey) {
  * sign-in state. Check the return URL with `checkReturnTo` first, or use `handoffRedirect`.
  */
 export async function mintHandoffToken(options: MintOptions): Promise<string> {
-  const { user, state, key, issuer } = options;
+  const { user, state, issuer } = options;
   const expiresIn = options.expiresIn ?? MAX_TOKEN_LIFETIME;
   if (!Number.isInteger(expiresIn) || expiresIn < 1 || expiresIn > MAX_TOKEN_LIFETIME) {
     throw new RangeError(`cherami/host: expiresIn must be 1 to ${MAX_TOKEN_LIFETIME} seconds`);
@@ -104,14 +150,13 @@ export async function mintHandoffToken(options: MintOptions): Promise<string> {
   const audience = originOf(options.boardOrigin);
   const now = Math.floor(Date.now() / 1000);
   const jwt = new SignJWT({ name: user.name, nonce: state })
-    .setProtectedHeader({ alg: key.alg, kid: key.kid, typ: "JWT" })
     .setSubject(user.id)
     .setAudience(audience)
     .setIssuedAt(now)
     .setExpirationTime(now + expiresIn)
     .setJti(crypto.randomUUID());
   if (issuer) jwt.setIssuer(issuer);
-  return jwt.sign(await signingKey(key));
+  return signWith(jwt, options);
 }
 
 /**
@@ -119,9 +164,7 @@ export async function mintHandoffToken(options: MintOptions): Promise<string> {
  * redirect the user to (`<returnTo>#token=<jwt>`), or null when `returnTo` isn't a board URL
  * with a sign-in state. On null, answer with an error and redirect nowhere.
  */
-export async function handoffRedirect(
-  options: Omit<MintOptions, "state"> & { returnTo: string | null | undefined },
-): Promise<string | null> {
+export async function handoffRedirect(options: HandoffRedirectOptions): Promise<string | null> {
   const { returnTo, ...mint } = options;
   const back = checkReturnTo(returnTo, mint.boardOrigin);
   if (!back) return null;
@@ -129,6 +172,54 @@ export async function handoffRedirect(
   const url = new URL(back.returnTo);
   url.hash = `token=${token}`;
   return url.href;
+}
+
+/** The sign-in route's options: `handoffRedirect`'s, with how to find and sign in the person. */
+export type SignInHandlerOptions = Omit<HandoffOptions, "user"> & {
+  /**
+   * The person signed in to your app for this request, or null when nobody is. Only `id` and
+   * `name` reach the board.
+   */
+  getUser(request: Request): HostUser | null | undefined | Promise<HostUser | null | undefined>;
+  /**
+   * Sends someone who isn't signed in through your app's own sign-in, and back to `returnHere`
+   * (this route's full URL, `return_to` included) afterwards. Usually a redirect to your sign-in
+   * page with `returnHere` as its "next" address.
+   */
+  signIn(request: Request, returnHere: string): Response | Promise<Response>;
+} & Signer;
+
+const NO_STORE = { "cache-control": "no-store" };
+
+/**
+ * The whole sign-in route (the board's `host.signInUrl`) as a fetch handler: `(request) =>
+ * Promise<Response>`, for Workers, Node, Vercel, or Hono as `(c) => handler(c.req.raw)`. It checks
+ * `return_to` (exactly the board's origin, with the sign-in state) and answers 400 for anything
+ * else, never redirecting there. Someone signed out goes through `signIn` and comes back to this
+ * same URL; someone signed in gets a fresh token and a 303 back to the board. The options are
+ * checked now, so a short secret fails when the app starts.
+ */
+export function signInHandler(options: SignInHandlerOptions): (request: Request) => Promise<Response> {
+  const { getUser, signIn, ...mint } = options;
+  originOf(mint.boardOrigin);
+  checkSigner(mint);
+  return async (request) => {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return new Response("Method not allowed", { status: 405, headers: { allow: "GET, HEAD", ...NO_STORE } });
+    }
+    const url = new URL(request.url);
+    const back = checkReturnTo(url.searchParams.get("return_to"), mint.boardOrigin);
+    if (!back) return new Response("Not a sign-in from the feedback board", { status: 400, headers: NO_STORE });
+    const user = await getUser(request);
+    if (!user) return signIn(request, url.href);
+    const token = await mintHandoffToken({ ...mint, user, state: back.state });
+    const target = new URL(back.returnTo);
+    target.hash = `token=${token}`;
+    return new Response(null, {
+      status: 303,
+      headers: { location: target.href, "referrer-policy": "no-referrer", ...NO_STORE },
+    });
+  };
 }
 
 /**

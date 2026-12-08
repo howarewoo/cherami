@@ -12,6 +12,11 @@ export interface Env {
   ASSETS: Fetcher;
   /** Optional: the R2 bucket for image uploads (`images` in the config). */
   IMAGES?: R2Bucket;
+  /**
+   * Optional: the secret shared with the host app, which signs sign-in tokens with it (HS256). At
+   * least 32 bytes, used as it is. Set it with `wrangler secret put CHERAMI_SECRET`, never in the config.
+   */
+  CHERAMI_SECRET?: string;
 }
 
 /** Serves the files `cherami build` wrote: the prebuilt UI and the brand files under /brand/. */
@@ -31,6 +36,11 @@ export interface BoardInputs {
   assets: Assets;
   /** Where uploaded images are kept. Needed when `images` is on; without it, posts show no images. */
   storage?: FileStorage | null;
+  /**
+   * The secret shared with the host app (`CHERAMI_SECRET`), for the built-in sign-in: with it, the
+   * board accepts HS256 tokens signed with it. Unused when `auth` is given.
+   */
+  secret?: string | undefined;
 }
 
 /** A board's inputs, made for its config. */
@@ -53,9 +63,9 @@ export interface Adapters {
   storage?: (env: Env, config: BoardConfig) => FileStorage | null;
 }
 
-// Throws when the config has `host` but no `host.jwksUrl` (see `jwtAuth`).
-function defaultAuth({ host, origin }: BoardConfig): AuthAdapter | null {
-  return host && origin ? jwtAuth({ origin, host }) : null;
+// Throws when the config has `host` but neither a secret nor `host.jwksUrl`, or a short secret (see `jwtAuth`).
+function defaultAuth({ host, origin }: BoardConfig, secret: string | undefined): AuthAdapter | null {
+  return host && origin ? jwtAuth({ origin, host, ...(secret !== undefined ? { secret } : {}) }) : null;
 }
 
 /** The Cloudflare entry's inputs: the host's adapters with `env`, or D1, R2 and the assets binding. */
@@ -65,16 +75,21 @@ export function workerInputs(env: Env, adapters: Adapters): InputsFor {
     ...(adapters.auth ? { auth: adapters.auth(env, config) } : {}),
     assets: env.ASSETS,
     storage: adapters.storage ? adapters.storage(env, config) : env.IMAGES ? r2Storage(env.IMAGES) : null,
+    // An empty value counts as unset, so a stray `CHERAMI_SECRET=` never stops a key-pair board.
+    secret: env.CHERAMI_SECRET || undefined,
   });
 }
 
 /**
- * Refuses a board that has `images` on without the means to keep them, so it fails when it
+ * Makes the board's sign-in and refuses a board that can't run as configured, so it fails when it
  * starts (a Node server) or on its first request (a Worker, whose bindings come with requests),
- * not on someone's first upload.
+ * not on someone's first sign-in or upload: built-in sign-in with nothing to verify tokens with or
+ * a short secret, or `images` on without the means to keep them. Returns the sign-in.
  */
-export function checkInputs(config: BoardConfig, inputs: BoardInputs) {
-  if (!config.images) return;
+export function checkInputs(config: BoardConfig, inputs: BoardInputs): AuthAdapter | null {
+  // Sign-in is checked first, so a board missing both its keys and its storage names the keys.
+  const auth = inputs.auth === undefined ? defaultAuth(config, inputs.secret) : inputs.auth;
+  if (!config.images) return auth;
   if (!inputs.storage) {
     throw new Error(
       "cherami: `images` is on, but the board has no file storage. On Cloudflare, bind an R2 bucket as IMAGES in wrangler.jsonc; Node and Vercel hosts can't store images yet. Or turn `images` off.",
@@ -83,6 +98,7 @@ export function checkInputs(config: BoardConfig, inputs: BoardInputs) {
   if (!inputs.database.images) {
     throw new Error("cherami: `images` is on, but the database adapter doesn't store images (it has no `images`).");
   }
+  return auth;
 }
 
 /**
@@ -118,9 +134,7 @@ export function loadBoard(inputs: InputsFor, _request: Request, hostConfig?: Boa
   const config = hostConfig ?? bundledConfig;
   if (!config) throw new Error("cherami: no board config; pass your cherami.config to createWorker");
   const board = inputs(config);
-  const { database, auth, assets, storage = null } = board;
-  // Sign-in is checked first, so a board missing both its keys and its storage names the keys.
-  const signIn = auth === undefined ? defaultAuth(config) : auth;
-  checkInputs(config, board);
+  const { database, assets, storage = null } = board;
+  const signIn = checkInputs(config, board);
   return { config, db: storage ? database : withoutImages(database), auth: signIn, assets, storage };
 }

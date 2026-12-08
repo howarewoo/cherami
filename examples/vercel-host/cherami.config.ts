@@ -14,13 +14,9 @@ export default defineConfig({
   backLink: { label: "Back to Lantern", href: "https://lantern.example/" },
   theme: "../demo-host/theme.css",
   customCss: "../demo-host/custom.css",
-  // Only for this example's tests: a stand-in Lantern's public keys (from `pnpm stage`), served by
-  // the board itself so a test can sign people in on any deployment. A real host publishes its
-  // JWKS from its own app, as in the sign-in guide.
-  files: ["jwks.json"],
+  // Sign-in with the secret Lantern shares with the board: CHERAMI_SECRET in the project's
+  // environment variables (and in Lantern's), never in this file.
   host: {
-    jwksUrl: `${origin}/brand/jwks.json`,
-    issuer: "lantern-smoke",
     signInUrl: "https://lantern.example/sign-in?return_to={returnTo}",
     adminUserIds: ["lantern-admin"],
   },

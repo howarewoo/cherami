@@ -29,14 +29,15 @@ const USAGE = `Usage:
   cherami init [options]
       Writes a board's files into this folder: src/worker.ts, wrangler.jsonc, .gitignore,
       cherami.config.ts, theme.css and logo.svg, and dev and deploy scripts in package.json.
+      With sign-in, it puts a new shared secret, CHERAMI_SECRET, in .dev.vars (kept out of git).
       Asks for each answer not given as a flag:
         --name <name>            your app's name, shown in the board's header
         --origin <url>           the board's address (default http://localhost:8787)
         --app-url <url>          your app's address, for the back link and sign-in
         --sign-in, --no-sign-in  whether people sign in through your app (default yes)
-        --jwks-url <url>         host.jwksUrl (default <app-url>/.well-known/jwks.json)
-        --issuer <issuer>        host.issuer, any string (default <app-url>)
         --sign-in-url <url>      host.signInUrl (default <app-url>/feedback/sign-in?return_to={returnTo})
+        --jwks-url <url>         host.jwksUrl: sign in with a key pair instead of a secret (never asked)
+        --issuer <issuer>        host.issuer, any string (optional; never asked)
         --admin <id>             a host user ID that may moderate; repeat it or separate with commas
         --yes, -y                take the defaults and ask nothing
         --force                  replace files that already exist

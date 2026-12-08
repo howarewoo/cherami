@@ -1,7 +1,7 @@
 import { generateKeyPairSync } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { JWK } from "jose";
-import { handoffRedirect, jwksResponse, mintHandoffToken, publicJwks } from "../../src/host";
+import { decodeJwt, decodeProtectedHeader, type JWK } from "jose";
+import { handoffRedirect, jwksResponse, mintHandoffToken, publicJwks, signInHandler } from "../../src/host";
 import { verifyHandoff } from "../../src/worker/handoff";
 import { clearJwksCache } from "../../src/worker/jwks";
 
@@ -97,5 +97,149 @@ describe("cherami/host in Node", () => {
       key: { privateKey: jwk, kid: "rsa-2", alg: "RS256" },
     });
     await expect(verifyHandoff(token, { origin: ORIGIN, host })).resolves.toMatchObject({ state: "s2" });
+  });
+});
+
+describe("cherami/host with the shared secret", () => {
+  const BOARD = "https://feedback.lantern.example";
+  const SECRET = "lantern-test-secret-0123456789-abcdefghij";
+  const secretHost = { jwksUrl: null, issuer: null, algorithms: ["ES256"], adminUserIds: [] };
+  const maya = { id: "lantern-maya", name: "Maya R." };
+
+  it("mints an HS256 token with no kid, which a board with the same secret accepts", async () => {
+    const token = await mintHandoffToken({ boardOrigin: BOARD, user: maya, state: "s1", secret: SECRET });
+    expect(decodeProtectedHeader(token)).toEqual({ alg: "HS256", typ: "JWT" });
+    const claims = decodeJwt(token);
+    expect(claims.exp! - claims.iat!).toBe(120);
+    expect(claims).toMatchObject({ aud: BOARD, nonce: "s1", sub: "lantern-maya", name: "Maya R." });
+    await expect(verifyHandoff(token, { origin: BOARD, host: secretHost, secret: SECRET })).resolves.toMatchObject({
+      state: "s1",
+    });
+    await expect(
+      verifyHandoff(token, { origin: BOARD, host: secretHost, secret: "another-secret-0123456789-abcdefghijk" }),
+    ).rejects.toThrow("signature verification failed");
+  });
+
+  it("refuses a short secret, both a secret and a key, or neither", async () => {
+    const base = { boardOrigin: BOARD, user: maya, state: "s1" };
+    await expect(mintHandoffToken({ ...base, secret: "short" })).rejects.toThrow(
+      "cherami/host: the secret is 5 bytes; it needs at least 32",
+    );
+    const { privateKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+    const both = { ...base, secret: SECRET, key: { privateKey, kid: "k", alg: "ES256" } } as never;
+    await expect(mintHandoffToken(both)).rejects.toThrow("cherami/host: pass either secret or key, not both");
+    // The likeliest mistake: `secret: env.CHERAMI_SECRET` with the app's variable unset.
+    const unset = { ...base, secret: undefined } as never;
+    await expect(mintHandoffToken(unset)).rejects.toThrow(
+      "cherami/host: the secret is missing: pass secret, the board's CHERAMI_SECRET (is it set in your app?), or key for a key pair",
+    );
+    expect(() =>
+      signInHandler({
+        boardOrigin: BOARD,
+        secret: undefined as never,
+        getUser: () => maya,
+        signIn: () => new Response(),
+      }),
+    ).toThrow("cherami/host: the secret is missing");
+    await expect(
+      handoffRedirect({ ...base, returnTo: `${BOARD}/?cherami_state=s1`, key: undefined } as never),
+    ).rejects.toThrow("cherami/host: the secret is missing");
+    expect(() =>
+      signInHandler({ boardOrigin: BOARD, secret: "short", getUser: () => maya, signIn: () => new Response() }),
+    ).toThrow("at least 32");
+  });
+
+  describe("signInHandler", () => {
+    const signIn = vi.fn<(request: Request, returnHere: string) => Response>((_request, returnHere) =>
+      Response.redirect(`https://lantern.example/login?next=${encodeURIComponent(returnHere)}`, 303),
+    );
+    let signedIn: boolean;
+    const getUser = vi.fn<() => typeof maya | null>(() => (signedIn ? maya : null));
+    const handler = signInHandler({ boardOrigin: BOARD, secret: SECRET, getUser, signIn });
+    const route = (returnTo: string) =>
+      `https://lantern.example/feedback/sign-in?return_to=${encodeURIComponent(returnTo)}`;
+    afterEach(() => {
+      signIn.mockClear();
+      getUser.mockClear();
+    });
+
+    it("mints and redirects back to the board for someone signed in", async () => {
+      signedIn = true;
+      const returnTo = `${BOARD}/posts/7?cherami_state=s9#ignored`;
+      const response = await handler(new Request(route(returnTo)));
+      expect(response.status).toBe(303);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("referrer-policy")).toBe("no-referrer");
+      const location = new URL(response.headers.get("location")!);
+      expect(`${location.origin}${location.pathname}${location.search}`).toBe(`${BOARD}/posts/7?cherami_state=s9`);
+      const token = location.hash.slice("#token=".length);
+      const handoff = await verifyHandoff(token, { origin: BOARD, host: secretHost, secret: SECRET });
+      expect(handoff).toMatchObject({ user: { hostUserId: "lantern-maya", displayName: "Maya R." }, state: "s9" });
+      expect(signIn).not.toHaveBeenCalled();
+    });
+
+    it("sends someone signed out through the app's sign-in, back to this same URL", async () => {
+      signedIn = false;
+      const url = route(`${BOARD}/?cherami_state=s1`);
+      const response = await handler(new Request(url));
+      expect(signIn).toHaveBeenCalledWith(expect.any(Request), url);
+      expect(new URL(response.headers.get("location")!).searchParams.get("next")).toBe(url);
+    });
+
+    // Each one is refused with a 400 and no redirect, before asking who the person is.
+    it.each([
+      ["another origin", "https://evil.example/?cherami_state=s1"],
+      ["a suffix of the board's host", "https://feedback.lantern.example.evil.example/?cherami_state=s1"],
+      ["a prefix of the board's host", "https://evilfeedback.lantern.example/?cherami_state=s1"],
+      ["a parent domain", "https://lantern.example/?cherami_state=s1"],
+      ["the board's host as user info", "https://feedback.lantern.example@evil.example/?cherami_state=s1"],
+      ["another scheme", "http://feedback.lantern.example/?cherami_state=s1"],
+      ["another port", "https://feedback.lantern.example:8443/?cherami_state=s1"],
+      ["user info on the board's own origin", "https://u:p@feedback.lantern.example/?cherami_state=s1"],
+      ["a scheme-relative URL", "//evil.example/?cherami_state=s1"],
+      ["a scheme-relative URL with backslashes", "\\\\evil.example/?cherami_state=s1"],
+      ["backslashes after the scheme", "https:\\\\evil.example/?cherami_state=s1"],
+      ["a mix of slashes", "https:/\\evil.example/?cherami_state=s1"],
+      ["a path only", "/posts/1?cherami_state=s1"],
+      ["a javascript: URL", "javascript:alert(1)//?cherami_state=s1"],
+      ["a data: URL", "data:text/html,<script>alert(1)</script>"],
+      ["a board URL with no state", `${BOARD}/posts/1`],
+      ["a board URL with an empty state", `${BOARD}/posts/1?cherami_state=`],
+      ["a board URL with a state too long", `${BOARD}/?cherami_state=${"x".repeat(256)}`],
+      ["nothing", ""],
+    ])("answers 400 for %s", async (_, returnTo) => {
+      signedIn = true;
+      const response = await handler(new Request(route(returnTo)));
+      expect(response.status).toBe(400);
+      expect(response.headers.get("location")).toBeNull();
+      expect(await response.text()).toBe("Not a sign-in from the feedback board");
+      expect(getUser).not.toHaveBeenCalled();
+    });
+
+    it("answers 400 with no return_to at all, and 405 to anything but GET and HEAD", async () => {
+      expect((await handler(new Request("https://lantern.example/feedback/sign-in"))).status).toBe(400);
+      const post = await handler(new Request(route(`${BOARD}/?cherami_state=s1`), { method: "POST" }));
+      expect(post.status).toBe(405);
+      expect(post.headers.get("allow")).toBe("GET, HEAD");
+    });
+
+    it("signs with a key pair too", async () => {
+      signedIn = true;
+      const { privateKey, publicKey } = generateKeyPairSync("ec", { namedCurve: "P-256" });
+      const jwks = await publicJwks([{ key: publicKey, kid: "ec-1", alg: "ES256" }]);
+      vi.spyOn(globalThis, "fetch").mockImplementation(async () => jwksResponse(jwks));
+      const keyHost = { ...secretHost, jwksUrl: "https://lantern.example/.well-known/jwks.json", issuer: "lantern" };
+      await clearJwksCache(keyHost.jwksUrl);
+      const keyed = signInHandler({
+        boardOrigin: BOARD,
+        issuer: "lantern",
+        key: { privateKey, kid: "ec-1", alg: "ES256" },
+        getUser,
+        signIn,
+      });
+      const response = await keyed(new Request(route(`${BOARD}/?cherami_state=s2`)));
+      const token = new URL(response.headers.get("location")!).hash.slice("#token=".length);
+      await expect(verifyHandoff(token, { origin: BOARD, host: keyHost })).resolves.toMatchObject({ state: "s2" });
+    });
   });
 });

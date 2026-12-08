@@ -41,14 +41,12 @@ export default defineConfig({
   backLink: { label: "Back to Lantern", href: "https://lantern.example" },
   theme: "./theme.css",
   host: {
-    jwksUrl: "https://lantern.example/.well-known/jwks.json",
-    issuer: "https://lantern.example",
     signInUrl: "https://lantern.example/feedback/sign-in?return_to={returnTo}",
   },
 });
 ```
 
-`origin` is the board's public address, the custom domain you give it in step 7. Add `logo.svg` and `theme.css` beside it, or remove those lines. [Connect sign-in](/docs/guides/sign-in/) explains `host`; leave it out for a read-only board.
+`origin` is the board's public address, the custom domain you give it in step 7. Add `logo.svg` and `theme.css` beside it, or remove those lines. [Connect sign-in](/docs/guides/sign-in/) explains `host`; leave it out for a read-only board. With `host`, the function checks sign-in with the secret it shares with your app, the `CHERAMI_SECRET` environment variable you add in step 6.
 
 ## 3. Write the function
 
@@ -199,7 +197,10 @@ vercel link
 vercel env add DATABASE_URL production
 vercel env add DATABASE_AUTH_TOKEN production   # Turso only
 vercel env add DATABASE_CA_CERT production < prod-ca-2021.crt   # Supabase only
+vercel env add CHERAMI_SECRET production   # the secret your app signs sign-ins with
 ```
+
+`CHERAMI_SECRET` is the secret your app shares with the board, at least 32 random bytes; give your app the same value. With `host` in the config and no secret, or one under 32 bytes, every request fails and the log says why ([troubleshooting](/docs/guides/sign-in/#the-board-doesnt-start)).
 
 In a monorepo, set the project's **Root Directory** to `apps/feedback` in its settings. `vercel.json` sets the framework to none and the build and output settings, so leave those as they are. The Node.js version can be 22.x or later.
 

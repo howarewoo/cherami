@@ -4,6 +4,7 @@
 //   DATABASE_URL         file:board.db (the default), libsql://<your-db>.turso.io or postgres://…
 //   DATABASE_AUTH_TOKEN  Turso's token, when the database is remote
 //   PORT                 8790 by default
+//   CHERAMI_SECRET       the secret shared with the app for sign-in, at least 32 bytes (serve reads it)
 import { createClient } from "@libsql/client";
 import { libsqlDatabase, postgresDatabase } from "cherami";
 import { serve } from "cherami/node";

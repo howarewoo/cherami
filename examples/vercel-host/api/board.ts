@@ -5,6 +5,7 @@
 //   DATABASE_AUTH_TOKEN  Turso's token
 //   DATABASE_CA_CERT     a Postgres server's CA certificate (PEM), such as Supabase's
 //   BOARD_ORIGIN         the board's public URL, https://feedback.<your-domain> (cherami.config.ts)
+//   CHERAMI_SECRET       the secret shared with your app for sign-in, at least 32 bytes (read by createFunction)
 // Migrations run in the build command (`cherami migrate`), never here.
 import { createClient } from "@libsql/client/web";
 import { attachDatabasePool } from "@vercel/functions";

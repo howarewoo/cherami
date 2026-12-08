@@ -321,7 +321,7 @@ describe("storage", () => {
     expect(() =>
       createHandler(
         { ...example, images: true },
-        { database: {} as never, assets: { fetch: async () => new Response() } },
+        { database: {} as never, auth: null, assets: { fetch: async () => new Response() } },
       ),
     ).toThrow(/`images` is on, but the board has no file storage/);
   });

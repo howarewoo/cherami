@@ -28,24 +28,26 @@ pnpm exec cherami init --name Lantern --origin https://feedback.lantern.example 
   --app-url https://lantern.example --sign-in --admin user_123 --yes
 ```
 
-| Option                      | Answer                                                                                       | Default                                           |
-| --------------------------- | -------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| `--name <name>`             | Your app's name, shown in the board's header and its back link.                              | none                                              |
-| `--origin <url>`            | The board's address, `origin` in the config.                                                 | `http://localhost:8787`                           |
-| `--app-url <url>`           | Your app's address: the back link, and the start of the sign-in addresses.                   | none                                              |
-| `--sign-in`, `--no-sign-in` | Whether people sign in through your app to post and vote. Without it the board is read-only. | `--sign-in`                                       |
-| `--jwks-url <url>`          | `host.jwksUrl`, where your app publishes its public keys.                                    | `<app-url>/.well-known/jwks.json`                 |
-| `--issuer <issuer>`         | `host.issuer`, the issuer your app signs into its tokens. Any string, usually a URL.         | `<app-url>`                                       |
-| `--sign-in-url <url>`       | `host.signInUrl`, your app's sign-in route, with `{returnTo}`.                               | `<app-url>/feedback/sign-in?return_to={returnTo}` |
-| `--admin <id>`              | A host user ID that may moderate the board. Repeat it, or separate IDs with commas.          | none                                              |
-| `--yes`, `-y`               | Take the default for every answer you didn't pass, and ask nothing.                          |                                                   |
-| `--force`                   | Replace files that already exist.                                                            |                                                   |
+| Option                      | Answer                                                                                            | Default                                           |
+| --------------------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `--name <name>`             | Your app's name, shown in the board's header and its back link.                                   | none                                              |
+| `--origin <url>`            | The board's address, `origin` in the config.                                                      | `http://localhost:8787`                           |
+| `--app-url <url>`           | Your app's address: the back link, and the start of the sign-in addresses.                        | none                                              |
+| `--sign-in`, `--no-sign-in` | Whether people sign in through your app to post and vote. Without it the board is read-only.      | `--sign-in`                                       |
+| `--sign-in-url <url>`       | `host.signInUrl`, your app's sign-in route, with `{returnTo}`.                                    | `<app-url>/feedback/sign-in?return_to={returnTo}` |
+| `--jwks-url <url>`          | `host.jwksUrl`: sign in with a key pair instead of the shared secret. Never asked.                | none: the shared secret                           |
+| `--issuer <issuer>`         | `host.issuer`, the issuer your app signs into its tokens. Any string, usually a URL. Never asked. | none                                              |
+| `--admin <id>`              | A host user ID that may moderate the board. Repeat it, or separate IDs with commas.               | none                                              |
+| `--yes`, `-y`               | Take the default for every answer you didn't pass, and ask nothing.                               |                                                   |
+| `--force`                   | Replace files that already exist.                                                                 |                                                   |
 
 `--name` and `--app-url` have no default. Without a terminal to ask in, such as in CI, `init` names the answers it's missing and stops rather than wait; pass them, or `--yes` for the ones with defaults.
 
 `init` never changes a file that's already there. If any file it writes exists, or `package.json` already has a different `dev` or `deploy` script or a `type` other than `module`, it lists them, writes nothing and exits with 1. Add `--force` to replace them.
 
-It doesn't change your app either. With sign-in, it prints the two routes your app's server needs, with the `cherami/host` code for them; [Connect sign-in](/docs/guides/sign-in/) explains them. Then it prints the next steps: run the board with `pnpm dev`, and before you deploy, create the D1 database, put its `database_id` in `wrangler.jsonc` and add the Custom Domain route.
+With sign-in, it makes the secret the board and your app share: 32 random bytes, written as 43 base64url characters, in `.dev.vars` as `CHERAMI_SECRET`. `wrangler dev` reads that file, and the `.gitignore` it writes keeps it out of git. If `.dev.vars` already has a `CHERAMI_SECRET`, `init` keeps it; any other lines in the file stay. The secret is never printed and never written to another file. `init` prints the command that sets it on the board (`wrangler secret put CHERAMI_SECRET`, reading it from `.dev.vars`) as a step before the deploy, since a board with only the secret answers 500 to every request until it has one, and what your app needs. With `--jwks-url`, the board signs in with a [key pair](/docs/guides/sign-in/#use-a-key-pair) instead and `init` makes no secret.
+
+It doesn't change your app either. With sign-in, it prints the route your app's server needs, with the `cherami/host` code for it (`signInHandler`, or the key set and sign-in routes for a key pair); [Connect sign-in](/docs/guides/sign-in/) explains it. Then it prints the next steps: run the board with `pnpm dev`, and before you deploy, create the D1 database, put its `database_id` in `wrangler.jsonc` and add the Custom Domain route.
 
 ### What init writes
 
@@ -89,7 +91,7 @@ The Worker and the database are named after `--name`. `migrations_dir` is where 
 node_modules/
 dist/
 .wrangler/
-.signing-key.json
+.dev.vars*
 ```
 
 ```ts title="cherami.config.ts"
@@ -103,14 +105,17 @@ export default defineConfig({
   backLink: { label: "Back to Lantern", href: "http://localhost:8788" },
   theme: "./theme.css",
   host: {
-    jwksUrl: "http://localhost:8788/.well-known/jwks.json",
-    issuer: "http://localhost:8788",
+    // Your app signs people in with the secret it shares with the board, CHERAMI_SECRET (in .dev.vars).
     signInUrl: "http://localhost:8788/feedback/sign-in?return_to={returnTo}",
   },
 });
 ```
 
-With `--admin`, `host` also gets `adminUserIds`. With `--no-sign-in`, the board is read-only and the config has no `host`:
+```text title=".dev.vars"
+CHERAMI_SECRET=<43 random base64url characters>
+```
+
+With `--admin`, `host` also gets `adminUserIds`. With `--jwks-url`, it gets `jwksUrl` in place of the comment, and `issuer` with `--issuer`. With `--no-sign-in`, the board is read-only and the config has no `host`:
 
 ```ts title="cherami.config.ts (--no-sign-in)"
 import { defineConfig } from "cherami/config";

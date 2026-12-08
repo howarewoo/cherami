@@ -48,13 +48,14 @@ It writes:
 
 - `src/worker.ts`, the whole Worker: `createWorker(config)`.
 - `wrangler.jsonc`, Cloudflare's config for the Worker. It runs `cherami build` before every dev and deploy, and points the D1 database's migrations at `node_modules/cherami/dist/migrations`.
-- `.gitignore`, so build output, local data and the signing key from step 5 stay out of git.
+- `.gitignore`, so build output, local data and `.dev.vars` stay out of git.
+- `.dev.vars`, with a new random `CHERAMI_SECRET`: the secret the board and Lantern share for sign-in. `wrangler dev` reads it. It's never printed, and never goes in a file git keeps.
 - `cherami.config.ts`, `theme.css` and `logo.svg`: the board's settings and brand, next.
 - A `dev` and a `deploy` script in `package.json`, which apply the database migrations before the board runs.
 
 It never replaces a file that's already there: it lists them and stops, unless you add `--force`. [What init writes](/docs/reference/cli/#what-init-writes) shows each file.
 
-**Check:** `init` prints the files it wrote and the next steps.
+**Check:** `init` prints the files it wrote, `cherami: wrote a new CHERAMI_SECRET to .dev.vars`, and the next steps.
 
 ## 3. Look at the config and theme
 
@@ -71,14 +72,13 @@ export default defineConfig({
   backLink: { label: "Back to Lantern", href: "http://localhost:8788" },
   theme: "./theme.css",
   host: {
-    jwksUrl: "http://localhost:8788/.well-known/jwks.json",
-    issuer: "http://localhost:8788",
+    // Your app signs people in with the secret it shares with the board, CHERAMI_SECRET (in .dev.vars).
     signInUrl: "http://localhost:8788/feedback/sign-in?return_to={returnTo}",
   },
 });
 ```
 
-`origin` is the board's own address. `host` tells the board where Lantern publishes its signing keys and where to send people to sign in. Every field is in the [configuration reference](/docs/reference/configuration/).
+`origin` is the board's own address. `host` tells the board where to send people to sign in. The secret isn't in the config, which git keeps: the board reads it from `.dev.vars` locally, and from a Worker secret once deployed. Every field is in the [configuration reference](/docs/reference/configuration/).
 
 Open `theme.css`. A theme sets any of the board's `--ca-*` variables; this one changes the accent colour, the heading font and the corners:
 
@@ -107,62 +107,44 @@ pnpm dev
 
 Don't sign in yet: Lantern's side isn't running, so the button leads nowhere.
 
-## 5. Mint tokens in the host
+## 5. Add Lantern's sign-in route
 
-People sign in to the board through Lantern. Lantern's server signs a short-lived token for the person and sends them back with it, and the board checks the signature against Lantern's public key. The `cherami/host` helpers do Lantern's part.
+People sign in to the board through Lantern. Lantern's server signs a short-lived token for the person with the secret it shares with the board, and sends them back with it. `signInHandler` from `cherami/host` is the whole route.
 
-Open a second terminal in `apps/feedback`. Create a signing key pair and save the private key as a JSON Web Key:
-
-```sh
-node --input-type=module -e '
-const { privateKey } = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
-console.log(JSON.stringify(await crypto.subtle.exportKey("jwk", privateKey)));
-' > .signing-key.json
-```
-
-Create `dev-host.mjs`, a stand-in for Lantern's server. It treats everyone as signed in as Maya R.:
+Open a second terminal in `apps/feedback`. Create `dev-host.mjs`, a stand-in for Lantern's server. It treats everyone as signed in as Maya R.:
 
 ```js title="apps/feedback/dev-host.mjs"
 // A stand-in for Lantern's server, to try sign-in locally. Everyone who visits is "Maya R.".
 import { createServer } from "node:http";
-import { handoffRedirect, jwksResponse, publicJwks } from "cherami/host";
+import { signInHandler } from "cherami/host";
 
-const key = { privateKey: JSON.parse(process.env.FEEDBACK_SIGNING_KEY), kid: "feedback-1", alg: "ES256" };
-const jwks = await publicJwks([{ key: key.privateKey, kid: key.kid, alg: key.alg }]);
+// host.signInUrl: in a real app, getUser returns whoever is signed in, and signIn sends
+// everyone else through Lantern's sign-in and back to returnHere.
+const feedbackSignIn = signInHandler({
+  boardOrigin: "http://localhost:8787",
+  secret: process.env.CHERAMI_SECRET,
+  getUser: () => ({ id: "user_maya", name: "Maya R." }),
+  signIn: () => new Response("Sign in to Lantern first", { status: 401 }),
+});
 
 createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost:8788");
-  let response;
-  if (url.pathname === "/.well-known/jwks.json") {
-    // host.jwksUrl: the public half of the key, never the private one.
-    response = jwksResponse(jwks);
-  } else if (url.pathname === "/feedback/sign-in") {
-    // host.signInUrl: in a real app, sign the person in first.
-    const location = await handoffRedirect({
-      returnTo: url.searchParams.get("return_to"),
-      boardOrigin: "http://localhost:8787",
-      issuer: "http://localhost:8788",
-      user: { id: "user_maya", name: "Maya R." },
-      key,
-    });
-    response = location
-      ? Response.redirect(location, 303)
-      : new Response("Not a sign-in from the feedback board", { status: 400 });
-  } else {
-    response = new Response("Lantern", { status: 404 });
-  }
+  const response =
+    url.pathname === "/feedback/sign-in"
+      ? await feedbackSignIn(new Request(url))
+      : new Response("Lantern", { status: 404 });
   res.writeHead(response.status, Object.fromEntries(response.headers));
   res.end(Buffer.from(await response.arrayBuffer()));
 }).listen(8788, () => console.log("Lantern stand-in on http://localhost:8788"));
 ```
 
-Start it with the key:
+Start it with the secret from `.dev.vars`, the same one the board uses:
 
 ```sh
-FEEDBACK_SIGNING_KEY="$(cat .signing-key.json)" node dev-host.mjs
+node --env-file=.dev.vars dev-host.mjs
 ```
 
-**Check:** [http://localhost:8788/.well-known/jwks.json](http://localhost:8788/.well-known/jwks.json) shows one key with `"kid":"feedback-1"` and no `"d"` member (the private part).
+**Check:** it prints `Lantern stand-in on http://localhost:8788`, and [http://localhost:8788/feedback/sign-in](http://localhost:8788/feedback/sign-in) answers "Not a sign-in from the feedback board": it only signs people in for a sign-in the board started.
 
 ## 6. Sign in and post
 
@@ -193,8 +175,14 @@ When you're ready to put the board online, give it its own hostname, a real data
    ```
 
 3. In `cherami.config.ts`, set `origin` to `https://feedback.lantern.example` (the route's hostname), and point `host` and `backLink` at Lantern's real URLs.
-4. Move the two routes from `dev-host.mjs` into Lantern's server, keep the private key in a secret, and use the person who's really signed in. [Connect sign-in](/docs/guides/sign-in/) shows how.
-5. Deploy. The `deploy` script applies the migrations to the real database, then deploys:
+4. Give the deployed board the secret. This reads it from `.dev.vars` without showing it:
+
+   ```sh
+   grep '^CHERAMI_SECRET=' .dev.vars | cut -d= -f2- | pnpm exec wrangler secret put CHERAMI_SECRET
+   ```
+
+5. Move the route from `dev-host.mjs` into Lantern's server, give Lantern the same `CHERAMI_SECRET` as a secret or environment variable, and use the person who's really signed in. [Connect sign-in](/docs/guides/sign-in/) shows how.
+6. Deploy. The `deploy` script applies the migrations to the real database, then deploys:
 
    ```sh
    pnpm run deploy

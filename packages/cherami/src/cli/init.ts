@@ -1,5 +1,6 @@
 // `cherami init`: writes a board's files into the current folder from a few answers. The files are
 // the ones the docs' Quick start shows (its "what init writes" reference); a test keeps them equal.
+import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
@@ -10,8 +11,11 @@ export interface InitAnswers {
   name: string;
   /** The host app's address: the back link, and the default for the sign-in addresses. */
   appUrl: string;
-  /** The sign-in addresses, or null for a read-only board. */
-  signIn: { jwksUrl: string; issuer: string; signInUrl: string; adminUserIds: string[] } | null;
+  /**
+   * Sign-in, or null for a read-only board. Without `jwksUrl`, the board and the app share a secret
+   * (CHERAMI_SECRET); with it, the app signs with a key pair and publishes its public keys there.
+   */
+  signIn: { signInUrl: string; adminUserIds: string[]; jwksUrl: string | null; issuer: string | null } | null;
 }
 
 /** The scripts init adds to package.json: migrations always run before the board does. */
@@ -35,15 +39,18 @@ export const workerName = (name: string) =>
 const str = (value: string) => JSON.stringify(value);
 const trimSlash = (url: string) => url.replace(/\/+$/, "");
 
-/** The defaults for the sign-in addresses, from the host app's address. */
-export function signInDefaults(appUrl: string) {
-  const app = trimSlash(appUrl);
-  return {
-    jwksUrl: `${app}/.well-known/jwks.json`,
-    issuer: app,
-    signInUrl: `${app}/feedback/sign-in?return_to={returnTo}`,
-  };
-}
+/** The default sign-in route, from the host app's address. */
+export const defaultSignInUrl = (appUrl: string) => `${trimSlash(appUrl)}/feedback/sign-in?return_to={returnTo}`;
+
+/** The local dev vars file Wrangler reads, where init keeps the shared secret. Never committed. */
+export const DEV_VARS = ".dev.vars";
+const SECRET_LINE = /^CHERAMI_SECRET=/m;
+
+/** Copies the secret from .dev.vars to the deployed board without printing it. */
+const SECRET_COPY = `grep '^CHERAMI_SECRET=' ${DEV_VARS} | cut -d= -f2- | pnpm exec wrangler secret put CHERAMI_SECRET`;
+
+/** A new shared secret: 32 random bytes, base64url (43 characters), used as it is. */
+export const newSecret = () => randomBytes(32).toString("base64url");
 
 /** The files init writes. */
 export const INIT_PATHS = [
@@ -58,17 +65,19 @@ export const INIT_PATHS = [
 /** Every file init writes, by path (INIT_PATHS), with its contents. */
 export function initFiles(answers: InitAnswers): Record<string, string> {
   const worker = workerName(answers.name);
-  const host = answers.signIn
-    ? `  host: {
-    jwksUrl: ${str(answers.signIn.jwksUrl)},
-    issuer: ${str(answers.signIn.issuer)},
-    signInUrl: ${str(answers.signIn.signInUrl)},${
-      answers.signIn.adminUserIds.length > 0
-        ? `\n    adminUserIds: [${answers.signIn.adminUserIds.map(str).join(", ")}],`
-        : ""
-    }
-  },
-`
+  const { signIn } = answers;
+  const host = signIn
+    ? [
+        "  host: {",
+        signIn.jwksUrl
+          ? `    jwksUrl: ${str(signIn.jwksUrl)},`
+          : "    // Your app signs people in with the secret it shares with the board, CHERAMI_SECRET (in .dev.vars).",
+        ...(signIn.issuer ? [`    issuer: ${str(signIn.issuer)},`] : []),
+        `    signInUrl: ${str(signIn.signInUrl)},`,
+        ...(signIn.adminUserIds.length > 0 ? [`    adminUserIds: [${signIn.adminUserIds.map(str).join(", ")}],`] : []),
+        "  },",
+        "",
+      ].join("\n")
     : `  // No host: a read-only board. Add one to let people sign in and post (see "Connect sign-in").
 `;
   return {
@@ -103,7 +112,7 @@ export default createWorker(config);
     ".gitignore": `node_modules/
 dist/
 .wrangler/
-.signing-key.json
+.dev.vars*
 `,
     "cherami.config.ts": `import { defineConfig } from "cherami/config";
 
@@ -147,19 +156,13 @@ const QUESTIONS: Question[] = [
     prompt: "Do people sign in through your app to post and vote? (yes/no)",
     fallback: () => "yes",
   },
-  ...(
-    [
-      ["jwksUrl", "--jwks-url", "Where your app publishes its signing keys (host.jwksUrl)"],
-      ["issuer", "--issuer", "Your app's token issuer (host.issuer)"],
-      ["signInUrl", "--sign-in-url", "Your app's sign-in route, with {returnTo} (host.signInUrl)"],
-    ] as const
-  ).map(([key, flag, prompt]) => ({
-    key,
-    flag,
-    prompt,
-    fallback: (answers: Record<string, string>) => signInDefaults(answers.appUrl!)[key],
-    when: (answers: Record<string, string>) => isYes(answers.signIn!),
-  })),
+  {
+    key: "signInUrl",
+    flag: "--sign-in-url",
+    prompt: "Your app's sign-in route, with {returnTo} (host.signInUrl)",
+    fallback: (answers) => defaultSignInUrl(answers.appUrl!),
+    when: (answers) => isYes(answers.signIn!),
+  },
   {
     key: "admins",
     flag: "--admin",
@@ -225,10 +228,11 @@ export async function collectAnswers(options: InitOptions): Promise<InitAnswers>
         : `cherami init: no terminal to ask in, so pass the answers as flags: ${flags.join(", ")} (or --yes to take the defaults where there are some)`,
     );
   }
+  // --jwks-url and --issuer are never asked: a key pair is the advanced option ("Use a key pair").
   const signIn = isYes(answers.signIn!)
     ? {
-        jwksUrl: answers.jwksUrl!,
-        issuer: answers.issuer!,
+        jwksUrl: answers.jwksUrl ?? null,
+        issuer: answers.issuer ?? null,
         signInUrl: answers.signInUrl!,
         adminUserIds: (answers.admins ?? "")
           .split(",")
@@ -252,9 +256,11 @@ function validate(answers: InitAnswers): InitAnswers {
   }
   url("--app-url", answers.appUrl);
   if (answers.signIn) {
-    url("--jwks-url", answers.signIn.jwksUrl);
+    if (answers.signIn.jwksUrl !== null) url("--jwks-url", answers.signIn.jwksUrl);
     // Any string can be the issuer (JWT's StringOrURI), as in host.issuer.
-    if (!answers.signIn.issuer.trim()) throw new Error("cherami init: --issuer can't be empty");
+    if (answers.signIn.issuer !== null && !answers.signIn.issuer.trim()) {
+      throw new Error("cherami init: --issuer can't be empty");
+    }
     url("--sign-in-url", answers.signIn.signInUrl.replace("{returnTo}", "x"));
     if (!answers.signIn.signInUrl.includes("{returnTo}")) {
       throw new Error("cherami init: --sign-in-url must contain {returnTo}, where the board puts its return URL");
@@ -296,8 +302,22 @@ export async function init(options: InitOptions) {
   pkg.scripts = { ...pkg.scripts, ...INIT_SCRIPTS };
   writeFileSync(packagePath, `${JSON.stringify(pkg, null, 2)}\n`);
   log(`cherami: wrote ${Object.keys(files).join(", ")}, and the dev and deploy scripts in package.json`);
+  if (answers.signIn && !answers.signIn.jwksUrl) log(writeSecret(cwd));
   log(nextSteps(answers, options.version));
   return { answers, files: Object.keys(files) };
+}
+
+/**
+ * Puts a new shared secret in .dev.vars for local runs (wrangler dev reads it), keeping any other
+ * lines, or keeps the one already there. It's never printed or written anywhere else.
+ */
+function writeSecret(cwd: string) {
+  const path = join(cwd, DEV_VARS);
+  const current = existsSync(path) ? readFileSync(path, "utf8") : "";
+  if (SECRET_LINE.test(current)) return `cherami: kept the CHERAMI_SECRET already in ${DEV_VARS}`;
+  const separator = current && !current.endsWith("\n") ? "\n" : "";
+  writeFileSync(path, `${current}${separator}CHERAMI_SECRET=${newSecret()}\n`, { mode: 0o600 });
+  return `cherami: wrote a new CHERAMI_SECRET to ${DEV_VARS}, which .gitignore keeps out of git`;
 }
 
 function nextSteps(answers: InitAnswers, version: string) {
@@ -315,36 +335,79 @@ function nextSteps(answers: InitAnswers, version: string) {
     `     - Add the board's hostname to wrangler.jsonc as a Custom Domain route:`,
     `         "routes": [{ "pattern": "${local ? "feedback.example.com" : hostname}", "custom_domain": true }],`,
     ...(local ? ["     - Set origin in cherami.config.ts to that hostname's https:// address."] : []),
+    // A secret-only board can't start without its secret, so it's set before the first deploy.
+    ...(answers.signIn && !answers.signIn.jwksUrl
+      ? [
+          `     - Give the board its sign-in secret. This reads it from ${DEV_VARS} without printing it:`,
+          `         ${SECRET_COPY}`,
+          `       Without it, the deployed board answers 500 to every request and logs that CHERAMI_SECRET isn't set.`,
+        ]
+      : []),
     "     - Then deploy. This applies the migrations to the real database first:",
     "         pnpm run deploy",
   ];
-  if (answers.signIn) {
-    const { jwksUrl, issuer, signInUrl } = answers.signIn;
-    lines.push(
-      "",
-      `Sign-in needs two routes on ${answers.name}'s server. cherami init doesn't change your app; add them with cherami/host,`,
-      `installed there at the same tag (pnpm add github:howarewoo/cherami#v${version}):`,
-      "",
-      `  import { handoffRedirect, jwksResponse, publicJwks } from "cherami/host";`,
-      "",
-      `  const key = { privateKey: JSON.parse(env.FEEDBACK_SIGNING_KEY), kid: "feedback-1", alg: "ES256" };`,
-      "",
-      `  // GET ${new URL(jwksUrl).pathname}`,
-      `  return jwksResponse(await publicJwks([{ key: key.privateKey, kid: key.kid, alg: key.alg }]));`,
-      "",
-      `  // GET ${new URL(signInUrl.replace("{returnTo}", "")).pathname}, once the person is signed in to ${answers.name}`,
-      `  const location = await handoffRedirect({`,
-      `    returnTo: url.searchParams.get("return_to"),`,
-      `    boardOrigin: ${str(trimSlash(answers.origin))},`,
-      `    issuer: ${str(issuer)},`,
-      `    user: { id: user.id, name: user.displayName },`,
-      `    key,`,
-      `  });`,
-      `  if (!location) return new Response("Not a sign-in from the feedback board", { status: 400 });`,
-      `  return Response.redirect(location, 303);`,
-      "",
-      `Connect sign-in explains each step, including the signing key: ${SIGN_IN_GUIDE}`,
-    );
-  }
+  if (answers.signIn?.jwksUrl) lines.push(...keyPairSteps(answers, version));
+  else if (answers.signIn) lines.push(...secretSteps(answers, version));
   return lines.join("\n");
+}
+
+/** The app's side of sign-in with the shared secret: the secret in both places, and one route. */
+function secretSteps(answers: InitAnswers, version: string) {
+  const { signInUrl, issuer } = answers.signIn!;
+  return [
+    "",
+    `Sign-in: the board and ${answers.name}'s server share the secret in ${DEV_VARS}. Never commit it. The board gets it`,
+    `in step 2 above; give ${answers.name}'s server the same value as its CHERAMI_SECRET environment variable or secret,`,
+    `before it deploys the route below. For a Worker, run the step 2 command in its folder with this folder's ${DEV_VARS};`,
+    `locally, copy the line into its own ${DEV_VARS} or .env.`,
+    "",
+    `Then add one route to ${answers.name}'s server with cherami/host, installed there at the same tag`,
+    `(pnpm add github:howarewoo/cherami#v${version}). cherami init doesn't change your app:`,
+    "",
+    `  import { signInHandler } from "cherami/host";`,
+    "",
+    `  // GET ${new URL(signInUrl.replace("{returnTo}", "")).pathname}`,
+    `  const feedbackSignIn = signInHandler({`,
+    `    boardOrigin: ${str(trimSlash(answers.origin))},`,
+    `    secret: env.CHERAMI_SECRET,`,
+    ...(issuer ? [`    issuer: ${str(issuer)},`] : []),
+    `    // The person signed in to ${answers.name}, as { id, name }, or null.`,
+    `    getUser: async (request) => currentUser(request),`,
+    `    // Someone signed out: through ${answers.name}'s sign-in, then back to returnHere.`,
+    `    signIn: (request, returnHere) =>`,
+    `      Response.redirect(new URL(\`/login?next=\${encodeURIComponent(returnHere)}\`, request.url).href, 303),`,
+    `  });`,
+    "",
+    `Connect sign-in explains each step: ${SIGN_IN_GUIDE}`,
+  ];
+}
+
+/** The app's side of sign-in with a key pair: publish the public key, and mint in the route. */
+function keyPairSteps(answers: InitAnswers, version: string) {
+  const { jwksUrl, issuer, signInUrl } = answers.signIn!;
+  return [
+    "",
+    `Sign-in needs two routes on ${answers.name}'s server. cherami init doesn't change your app; add them with cherami/host,`,
+    `installed there at the same tag (pnpm add github:howarewoo/cherami#v${version}):`,
+    "",
+    `  import { handoffRedirect, jwksResponse, publicJwks } from "cherami/host";`,
+    "",
+    `  const key = { privateKey: JSON.parse(env.FEEDBACK_SIGNING_KEY), kid: "feedback-1", alg: "ES256" };`,
+    "",
+    `  // GET ${new URL(jwksUrl!).pathname}`,
+    `  return jwksResponse(await publicJwks([{ key: key.privateKey, kid: key.kid, alg: key.alg }]));`,
+    "",
+    `  // GET ${new URL(signInUrl.replace("{returnTo}", "")).pathname}, once the person is signed in to ${answers.name}`,
+    `  const location = await handoffRedirect({`,
+    `    returnTo: url.searchParams.get("return_to"),`,
+    `    boardOrigin: ${str(trimSlash(answers.origin))},`,
+    ...(issuer ? [`    issuer: ${str(issuer)},`] : []),
+    `    user: { id: user.id, name: user.displayName },`,
+    `    key,`,
+    `  });`,
+    `  if (!location) return new Response("Not a sign-in from the feedback board", { status: 400 });`,
+    `  return Response.redirect(location, 303);`,
+    "",
+    `Use a key pair, in Connect sign-in, explains each step, including the signing key: ${SIGN_IN_GUIDE}#use-a-key-pair`,
+  ];
 }

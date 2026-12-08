@@ -19,6 +19,11 @@ export interface ServeOptions {
   database: Database;
   /** Sign-in. Left out: the built-in signed-token sign-in from `host` in the config. Null: read-only. */
   auth?: AuthAdapter | null;
+  /**
+   * The secret shared with your app for the built-in sign-in, at least 32 bytes. Default: the
+   * CHERAMI_SECRET environment variable. Never put it in the config.
+   */
+  secret?: string;
   /** Where `cherami build` wrote the board's files. Default: dist/client. */
   assets?: string;
   /** Default: 3000. */
@@ -50,6 +55,7 @@ export async function serve(options: ServeOptions): Promise<BoardServer> {
   const handler = createHandler(config, {
     database: options.database,
     ...(options.auth !== undefined ? { auth: options.auth } : {}),
+    secret: options.secret ?? (process.env.CHERAMI_SECRET || undefined),
     assets: nodeAssets(options.assets ?? "dist/client"),
   });
   const origin = config.origin?.replace(/\/+$/, "");

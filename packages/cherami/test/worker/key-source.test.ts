@@ -10,6 +10,7 @@ import { loadBoard, type Adapters } from "../../src/worker/board";
 import { createWorker } from "../../src/worker/factory";
 import { jwtAuth, verifyHandoff } from "../../src/worker/handoff";
 import { clearJwksCache } from "../../src/worker/jwks";
+import keyPair from "../fixtures/key-pair-config";
 
 // The example host, Lantern, running the board inside its own Worker: the board on
 // feedback.lantern.test and the app on lantern.test, one Worker dispatching by hostname. The app
@@ -108,9 +109,9 @@ describe("jwtAuth with an in-process key source", () => {
 
   it("keeps the call shape hosts used before `keys`", () => {
     // Type-level: an adapter factory that passes the resolved config, with no `keys`, compiles unchanged.
-    expectTypeOf(jwtAuth).toBeCallableWith({ origin: ORIGIN, host: resolveConfig(example).host! });
+    expectTypeOf(jwtAuth).toBeCallableWith({ origin: ORIGIN, host: resolveConfig(keyPair).host! });
     const factory: Adapters["auth"] = (_env, resolved) => jwtAuth({ origin: resolved.origin!, host: resolved.host! });
-    expect(factory({} as never, resolveConfig(example))).toMatchObject({ isAdmin: expect.any(Function) });
+    expect(factory({} as never, resolveConfig(keyPair))).toMatchObject({ isAdmin: expect.any(Function) });
   });
 });
 
