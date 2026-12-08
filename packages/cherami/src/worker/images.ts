@@ -73,13 +73,16 @@ function concat(parts: Uint8Array[]) {
 
 type Parsed = { width: number; height: number; bytes: Uint8Array };
 
+const ascii4 = (b: Uint8Array, at: number) => String.fromCharCode(...b.subarray(at, at + 4));
+const startsWith = (b: Uint8Array, at: number, text: string) => ascii(b, at, text);
+
 /**
- * JPEG: keeps the image data, JFIF (APP0), the colour profile (APP2) and Adobe's colour marker
- * (APP14). Every other APPn segment (EXIF and XMP are APP1, IPTC is APP13) and comments are
- * dropped, and so is anything after the end marker.
+ * JPEG, by an allow-list of segments: the frame, Huffman, arithmetic-coding, quantization and
+ * restart-interval tables and the scans, plus JFIF (APP0), the colour profile (an APP2 that is
+ * ICC_PROFILE) and Adobe's colour marker (APP14). Everything else goes: EXIF and XMP (APP1), MPF
+ * (APP2), C2PA (APP11), IPTC (APP13), comments, and anything after the end marker.
  */
 function jpeg(b: Uint8Array): Parsed | null {
-  const keep = new Set([0xe0, 0xe2, 0xee]);
   const parts: Uint8Array[] = [b.subarray(0, 2)];
   const d = view(b);
   let width = 0;
@@ -98,7 +101,6 @@ function jpeg(b: Uint8Array): Parsed | null {
       return width && height ? { width, height, bytes: concat(parts) } : null;
     }
     if (marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
-      parts.push(b.subarray(at, at + 2));
       at += 2;
       continue;
     }
@@ -113,8 +115,14 @@ function jpeg(b: Uint8Array): Parsed | null {
       height = d.getUint16(at + 5);
       width = d.getUint16(at + 7);
     }
-    const isApp = marker >= 0xe0 && marker <= 0xef;
-    if (!(isApp && !keep.has(marker)) && marker !== 0xfe) parts.push(b.subarray(at, end));
+    const body = at + 4;
+    const keep =
+      isSof ||
+      [0xc4, 0xcc, 0xdb, 0xdd, 0xda, 0xdc].includes(marker) ||
+      (marker === 0xe0 && startsWith(b, body, "JFIF\0")) ||
+      (marker === 0xe2 && startsWith(b, body, "ICC_PROFILE\0")) ||
+      (marker === 0xee && startsWith(b, body, "Adobe"));
+    if (keep) parts.push(b.subarray(at, end));
     at = end;
     if (marker === 0xda) {
       // Entropy-coded data runs to the next marker that isn't a stuffed 0xFF00 or a restart.
@@ -128,9 +136,16 @@ function jpeg(b: Uint8Array): Parsed | null {
   throw new Truncated();
 }
 
-/** PNG: drops the EXIF chunk, the text chunks (tEXt, zTXt, iTXt) and the time chunk. */
+/**
+ * PNG, by an allow-list of chunks: the critical ones, colour (gAMA, cHRM, sRGB, iCCP, sBIT, cICP),
+ * transparency (tRNS), pixel size (pHYs) and animation (acTL, fcTL, fdAT). Everything else goes:
+ * EXIF, text, time, C2PA (caBX) and any private chunk.
+ */
+const PNG_CHUNKS = new Set([
+  ...["IHDR", "PLTE", "IDAT", "IEND", "tRNS", "gAMA", "cHRM", "sRGB", "iCCP", "sBIT", "cICP", "pHYs"],
+  ...["acTL", "fcTL", "fdAT"],
+]);
 function png(b: Uint8Array): Parsed | null {
-  const drop = new Set(["eXIf", "tEXt", "zTXt", "iTXt", "tIME"]);
   const d = view(b);
   const parts: Uint8Array[] = [b.subarray(0, 8)];
   let width = 0;
@@ -139,7 +154,7 @@ function png(b: Uint8Array): Parsed | null {
   while (true) {
     need(b, at + 12);
     const length = d.getUint32(at);
-    const type = String.fromCharCode(...b.subarray(at + 4, at + 8));
+    const type = ascii4(b, at + 4);
     const end = at + 12 + length;
     need(b, end);
     if (at === 8) {
@@ -147,13 +162,18 @@ function png(b: Uint8Array): Parsed | null {
       width = d.getUint32(at + 8);
       height = d.getUint32(at + 12);
     }
-    if (!drop.has(type)) parts.push(b.subarray(at, end));
+    if (PNG_CHUNKS.has(type)) parts.push(b.subarray(at, end));
     at = end;
     if (type === "IEND") return { width, height, bytes: concat(parts) };
   }
 }
 
-/** WebP: drops the EXIF and XMP chunks and clears their flags in the extended header. */
+/**
+ * WebP, by an allow-list of chunks: the image (VP8, VP8L, ALPH), animation (ANIM, ANMF), the
+ * colour profile (ICCP) and the extended header (VP8X), whose EXIF and XMP flags are cleared.
+ * Everything else goes: EXIF, XMP, C2PA and any unknown chunk.
+ */
+const WEBP_CHUNKS = new Set(["VP8 ", "VP8L", "VP8X", "ALPH", "ANIM", "ANMF", "ICCP"]);
 function webp(b: Uint8Array): Parsed | null {
   const d = view(b);
   const riffEnd = Math.min(b.length, 8 + d.getUint32(4, true));
@@ -162,7 +182,7 @@ function webp(b: Uint8Array): Parsed | null {
   let height = 0;
   let at = 12;
   while (at + 8 <= riffEnd) {
-    const type = String.fromCharCode(...b.subarray(at, at + 4));
+    const type = ascii4(b, at);
     const size = d.getUint32(at + 4, true);
     const end = at + 8 + size + (size % 2);
     need(b, at + 8 + size);
@@ -173,9 +193,7 @@ function webp(b: Uint8Array): Parsed | null {
       const chunk = b.slice(at, Math.min(end, b.length));
       chunk[8] = chunk[8]! & ~0x0c; // the EXIF and XMP flags
       chunks.push(chunk);
-    } else if (type === "EXIF" || type === "XMP ") {
-      // dropped
-    } else {
+    } else if (WEBP_CHUNKS.has(type)) {
       if (
         !width &&
         type === "VP8 " &&
@@ -203,11 +221,51 @@ function webp(b: Uint8Array): Parsed | null {
   return { width, height, bytes: concat([header, body]) };
 }
 
-/** GIF: kept as it is (it has no EXIF), for its size. */
+/**
+ * GIF, by an allow-list of blocks: the screen and its colour table, each image with its colour
+ * table and data, graphic control (timing and transparency) and the NETSCAPE2.0 loop count.
+ * Everything else goes: comments, plain text and other application extensions such as XMP.
+ */
 function gif(b: Uint8Array): Parsed | null {
-  need(b, 10);
+  need(b, 13);
   const d = view(b);
-  return { width: d.getUint16(6, true), height: d.getUint16(8, true), bytes: b };
+  const colours = (flags: number) => (flags & 0x80 ? 3 * 2 ** ((flags & 0x07) + 1) : 0);
+  let at = 13 + colours(b[10]!);
+  need(b, at);
+  const parts: Uint8Array[] = [b.subarray(0, at)];
+  // Data sub-blocks: a length byte, that many bytes, until a zero length.
+  const subBlocks = (from: number) => {
+    let i = from;
+    while (true) {
+      need(b, i + 1);
+      const n = b[i]!;
+      i += 1 + n;
+      if (n === 0) return i;
+    }
+  };
+  while (true) {
+    need(b, at + 1);
+    const block = b[at]!;
+    if (block === 0x3b) {
+      parts.push(b.subarray(at, at + 1));
+      return { width: d.getUint16(6, true), height: d.getUint16(8, true), bytes: concat(parts) };
+    }
+    if (block === 0x2c) {
+      need(b, at + 10);
+      const end = subBlocks(at + 10 + colours(b[at + 9]!) + 1);
+      parts.push(b.subarray(at, end));
+      at = end;
+    } else if (block === 0x21) {
+      need(b, at + 2);
+      const label = b[at + 1]!;
+      const end = subBlocks(at + 2);
+      const loop = label === 0xff && b[at + 2] === 11 && startsWith(b, at + 3, "NETSCAPE2.0");
+      if (label === 0xf9 || loop) parts.push(b.subarray(at, end));
+      at = end;
+    } else {
+      throw new Truncated();
+    }
+  }
 }
 
 /** A new image ID: 128 random bits, URL-safe. It's the image's storage key and the end of its URL. */

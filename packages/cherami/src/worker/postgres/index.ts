@@ -286,14 +286,14 @@ export function postgresDatabase(pool: PostgresPool): Database {
         return removed.length ? getPost(pool, postId, actorId, true) : null;
       },
 
-      async restore(postId, imageId, now) {
+      async restore(postId, imageId, actorId, now) {
         const restored = await query(
           pool,
           `UPDATE post_images SET removed_at = NULL, removed_by = NULL
            WHERE id = ? AND post_id = ? AND removed_at > ? AND claimed_at IS NULL AND deleted_at IS NULL RETURNING id`,
           [imageId, postId, now - IMAGE_UNDO_WINDOW],
         );
-        return restored.length ? getPost(pool, postId, null, true) : null;
+        return restored.length ? getPost(pool, postId, actorId, true) : null;
       },
 
       async claimFiles(now) {

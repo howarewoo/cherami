@@ -1,6 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { checkImage, isImageId, newImageId } from "../../src/worker/images";
-import { contains, GIF, JPEG, jpegWithGps, PNG, WEBP, WEBP_LOSSLESS } from "../fixtures/images";
+import {
+  contains,
+  GIF,
+  gifWithLoop,
+  gifWithMetadata,
+  JPEG,
+  jpegWithGps,
+  jpegWithOtherMetadata,
+  PNG,
+  pngWithMetadata,
+  WEBP,
+  WEBP_ICC,
+  WEBP_LOSSLESS,
+  webpWithMetadata,
+} from "../fixtures/images";
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 
@@ -84,6 +98,41 @@ describe("checking an image from its bytes", () => {
     expect(contains(checked.bytes, "GPS")).toBe(false);
     expect(checked.bytes[20]).toBe(0);
     expect(new DataView(checked.bytes.buffer).getUint32(4, true)).toBe(checked.bytes.length - 8);
+  });
+
+  // Each file below is a real image with metadata added; stripping must give back exactly the
+  // original image, so it still decodes, with none of the metadata left.
+  it("keeps only the JPEG segments it needs: no C2PA, MPF or JFXX thumbnail", () => {
+    const checked = checkImage(jpegWithOtherMetadata())!;
+    for (const marker of ["c2pa", "MPF", "JFXX", "GPS"]) expect(contains(checked.bytes, marker)).toBe(false);
+    expect(checked.bytes).toEqual(JPEG);
+  });
+
+  it("keeps only the PNG chunks it needs: no C2PA, private or text chunks", () => {
+    const tagged = pngWithMetadata();
+    expect(contains(tagged, "caBX") && contains(tagged, "zxIf")).toBe(true);
+    const checked = checkImage(tagged)!;
+    for (const marker of ["caBX", "zxIf", "tEXt", "GPS"]) expect(contains(checked.bytes, marker)).toBe(false);
+    expect(checked.bytes).toEqual(PNG);
+  });
+
+  it("keeps only the WebP chunks it needs: the colour profile stays, EXIF, XMP and C2PA go", () => {
+    const tagged = webpWithMetadata();
+    expect(checkImage(WEBP_ICC)!.bytes).toEqual(WEBP_ICC);
+    const checked = checkImage(tagged)!;
+    expect(checked).toMatchObject({ type: "image/webp", width: 3, height: 2 });
+    for (const marker of ["EXIF", "XMP ", "C2PA", "GPS"]) expect(contains(checked.bytes, marker)).toBe(false);
+    expect(checked.bytes).toEqual(WEBP_ICC);
+  });
+
+  it("keeps only the GIF blocks it needs: the loop count stays, comments, text and XMP go", () => {
+    const tagged = gifWithMetadata();
+    expect(contains(tagged, "XMP DataXMP")).toBe(true);
+    const checked = checkImage(tagged)!;
+    expect(checked).toMatchObject({ type: "image/gif", width: 3, height: 2 });
+    for (const marker of ["XMP", "Taken at home", "GPS"]) expect(contains(checked.bytes, marker)).toBe(false);
+    expect(checked.bytes).toEqual(gifWithLoop());
+    expect(checkImage(GIF)!.bytes).toEqual(GIF);
   });
 
   it("makes random, URL-safe image IDs", () => {

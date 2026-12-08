@@ -123,15 +123,16 @@ export function sqlDatabase(db: SqlDatabase): Database {
     async createPost(authorId, input, now) {
       const images = input.images ?? [];
       if (images.length > IMAGES_PER_POST) throw new InvalidImages();
-      if (images.length) {
+      const allAttachable = async () => {
         const row = await db
           .prepare(
             `SELECT COUNT(*) AS n FROM post_images WHERE id IN (SELECT value FROM json_each(?)) AND ${ATTACHABLE}`,
           )
           .bind(JSON.stringify(images), authorId, now - IMAGE_UPLOAD_TTL)
           .first<{ n: number }>();
-        if (row?.n !== images.length) throw new InvalidImages();
-      }
+        return row?.n === images.length;
+      };
+      if (images.length && !(await allAttachable())) throw new InvalidImages();
       // One batch is one transaction: the post, its images and its author's vote are written
       // together or not at all. UPDATE leaves last_insert_rowid() alone, so it stays the post's id
       // until the vote is inserted.
@@ -152,7 +153,7 @@ export function sqlDatabase(db: SqlDatabase): Database {
               .bind(images.length),
           ]
         : [];
-      const [inserted] = await db.batch<{ id: number }>([
+      const statements = [
         db
           .prepare(
             "INSERT INTO posts (title, details, author_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?) RETURNING id",
@@ -163,7 +164,16 @@ export function sqlDatabase(db: SqlDatabase): Database {
         db
           .prepare("INSERT INTO votes (post_id, user_id, created_at) VALUES (last_insert_rowid(), ?, ?)")
           .bind(authorId, now),
-      ]);
+      ];
+      let inserted;
+      try {
+        [inserted] = await db.batch<{ id: number }>(statements);
+      } catch (error) {
+        // The batch rolled back. If an image stopped being attachable meanwhile (a prune claimed
+        // it), that was the guard: the post loses the race like any refused image.
+        if (images.length && !(await allAttachable())) throw new InvalidImages();
+        throw error;
+      }
       const id = inserted?.results[0]?.id;
       if (id === undefined) throw new Error("post insert returned no row");
       const post = await getPost(db, id, authorId, false);
@@ -292,7 +302,7 @@ export function sqlDatabase(db: SqlDatabase): Database {
         return result.meta.changes === 1 ? getPost(db, postId, actorId, true) : null;
       },
 
-      async restore(postId, imageId, now) {
+      async restore(postId, imageId, actorId, now) {
         const result = await db
           .prepare(
             `UPDATE post_images SET removed_at = NULL, removed_by = NULL
@@ -300,7 +310,7 @@ export function sqlDatabase(db: SqlDatabase): Database {
           )
           .bind(imageId, postId, now - IMAGE_UNDO_WINDOW)
           .run();
-        return result.meta.changes === 1 ? getPost(db, postId, null, true) : null;
+        return result.meta.changes === 1 ? getPost(db, postId, actorId, true) : null;
       },
 
       async claimFiles(now) {

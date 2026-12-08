@@ -10,6 +10,10 @@ export const PNG = decode(
 );
 export const WEBP = decode("UklGRjoAAABXRUJQVlA4IC4AAADQAQCdASoDAAIAAUAmJaACdLoB+AADsAD+6Di/+YJX5Bu1D/7B384D84D+igAA");
 export const WEBP_LOSSLESS = decode("UklGRh4AAABXRUJQVlA4TBEAAAAvBMAAEAdQqCIXpYCBiOh/AAA=");
+/** An extended WebP (VP8X) with a colour profile (ICCP), as Pillow writes one with `icc_profile`. */
+export const WEBP_ICC = decode(
+  "UklGRqACAABXRUJQVlA4WAoAAAAgAAAAAgAAAQAASUNDUEwCAAAAAAJMbGNtcwRAAABtbnRyUkdCIFhZWiAH6gAMAAgAAgAkAClhY3NwQVBQTAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA9tYAAQAAAADTLWxjbXMAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAtkZXNjAAABCAAAADZjcHJ0AAABQAAAAEx3dHB0AAABjAAAABRjaGFkAAABoAAAACxyWFlaAAABzAAAABRiWFlaAAAB4AAAABRnWFlaAAAB9AAAABRyVFJDAAACCAAAACBnVFJDAAACCAAAACBiVFJDAAACCAAAACBjaHJtAAACKAAAACRtbHVjAAAAAAAAAAEAAAAMZW5VUwAAABoAAAAcAHMAUgBHAEIAIABiAHUAaQBsAHQALQBpAG4AAG1sdWMAAAAAAAAAAQAAAAxlblVTAAAAMAAAABwATgBvACAAYwBvAHAAeQByAGkAZwBoAHQALAAgAHUAcwBlACAAZgByAGUAZQBsAHlYWVogAAAAAAAA9tYAAQAAAADTLXNmMzIAAAAAAAEMQgAABd7///MlAAAHkwAA/ZD///uh///9ogAAA9wAAMBuWFlaIAAAAAAAAG+gAAA49QAAA5BYWVogAAAAAAAAJJ8AAA+EAAC2w1hZWiAAAAAAAABilwAAt4cAABjZcGFyYQAAAAAAAwAAAAJmZgAA8qcAAA1ZAAAT0AAACltjaHJtAAAAAAADAAAAAKPXAABUewAATM0AAJmaAAAmZgAAD1xWUDggLgAAANABAJ0BKgMAAgABQCYloAJ0ugH4AAOwAP7oOL/5glfkG7UP/sHfzgPzgP6KAAA=",
+);
 export const GIF = decode("R0lGODdhAwACAIEAAMhQKAAAAAAAAAAAACwAAAAAAwACAAAIBgABCBwYEAA7");
 
 const text = (value: string) => [...value].map((char) => char.charCodeAt(0));
@@ -58,3 +62,78 @@ export function jpegWithGps() {
 
 /** Whether `bytes` contains `needle` as ASCII. */
 export const contains = (bytes: Uint8Array, needle: string) => new TextDecoder("latin1").decode(bytes).includes(needle);
+
+const u32be = (n: number) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
+const u32le = (n: number) => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
+
+/** A PNG chunk (its CRC isn't checked by the board, so it's left as zero here). */
+const pngChunk = (type: string, data: number[]) => [...u32be(data.length), ...text(type), ...data, 0, 0, 0, 0];
+
+/** PNG with C2PA (caBX), a private chunk (zxIf, as ImageMagick writes EXIF) and a text chunk before IEND. */
+export function pngWithMetadata() {
+  const iend = PNG.length - 12;
+  return concat(
+    PNG.subarray(0, iend),
+    pngChunk("caBX", text("jumb c2pa.assertions stds.exif GPSLatitude")),
+    pngChunk("zxIf", text("MM\0*GPSLatitude")),
+    pngChunk("tEXt", text("Comment\0Taken at home")),
+    PNG.subarray(iend),
+  );
+}
+
+/** WEBP_ICC with EXIF, XMP and C2PA chunks added, and the EXIF and XMP flags set. */
+export function webpWithMetadata() {
+  const chunk = (type: string, data: number[]) => [
+    ...text(type),
+    ...u32le(data.length),
+    ...data,
+    ...(data.length % 2 ? [0] : []),
+  ];
+  const file = concat(
+    WEBP_ICC,
+    chunk("EXIF", text("MM\0*GPSLatitude")),
+    chunk("XMP ", text("<exif:GPSLatitude>40,26.7N</exif:GPSLatitude>")),
+    chunk("C2PA", text("jumb c2pa stds.exif GPSLatitude")),
+  );
+  file[20] = file[20]! | 0x0c;
+  file.set(u32le(file.length - 8), 4);
+  return file;
+}
+
+/** The NETSCAPE2.0 application extension: loop forever. */
+export const GIF_LOOP = [0x21, 0xff, 11, ...text("NETSCAPE2.0"), 3, 1, 0, 0, 0];
+
+/** Where a GIF's blocks start: after the header, the screen descriptor and its colour table. */
+const gifBlocks = (gif: Uint8Array) => 13 + (gif[10]! & 0x80 ? 3 * 2 ** ((gif[10]! & 7) + 1) : 0);
+
+/** GIF with the loop extension inserted (kept by the board) and nothing else. */
+export function gifWithLoop() {
+  const at = gifBlocks(GIF);
+  return concat(GIF.subarray(0, at), GIF_LOOP, GIF.subarray(at));
+}
+
+/** gifWithLoop plus a comment, an XMP application extension and a plain-text extension. */
+export function gifWithMetadata() {
+  const at = gifBlocks(GIF);
+  const xmp = text("<x:xmpmeta><exif:GPSLatitude>40,26.7N</exif:GPSLatitude></x:xmpmeta>");
+  return concat(
+    GIF.subarray(0, at),
+    [0x21, 0xfe, 13, ...text("Taken at home"), 0],
+    [0x21, 0xff, 11, ...text("XMP DataXMP"), xmp.length, ...xmp, 0],
+    GIF_LOOP,
+    [0x21, 0x01, 12, ...new Array(12).fill(0), 3, ...text("GPS"), 0],
+    GIF.subarray(at),
+  );
+}
+
+/** JPEG with C2PA (APP11), a second picture's index (MPF in APP2) and a JFXX thumbnail (APP0). */
+export function jpegWithOtherMetadata() {
+  const jfifEnd = 4 + ((JPEG[4]! << 8) | JPEG[5]!);
+  return concat(
+    JPEG.subarray(0, jfifEnd),
+    segment(0xeb, [...text("JP\0\0"), ...text("jumb c2pa GPSLatitude")]),
+    segment(0xe2, [...text("MPF\0"), ...text("MM\0*GPS")]),
+    segment(0xe0, [...text("JFXX\0"), 0x10, 1, 2, 3]),
+    JPEG.subarray(jfifEnd),
+  );
+}

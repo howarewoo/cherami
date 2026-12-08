@@ -95,10 +95,10 @@ export interface ImageRecords {
   remove(postId: number, imageId: string, actorId: number, now: number): Promise<PostDetail | null>;
   /**
    * Undoes a removal made less than `IMAGE_UNDO_WINDOW` ago whose file isn't claimed for
-   * deletion, and drops its history event. Returns the admin view of the post, or null when it
-   * can't be undone.
+   * deletion, and drops its history event. Returns the admin view of the post, with the admin's
+   * own vote as `remove` gives it, or null when it can't be undone.
    */
-  restore(postId: number, imageId: string, now: number): Promise<PostDetail | null>;
+  restore(postId: number, imageId: string, actorId: number, now: number): Promise<PostDetail | null>;
   /**
    * Marks a bounded batch of images whose files should be deleted, and returns their IDs: uploads
    * unattached for `IMAGE_UPLOAD_TTL`, removed images past `IMAGE_DELETE_AFTER`, and claims older

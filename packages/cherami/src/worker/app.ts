@@ -371,7 +371,7 @@ export function boardRoutes(boardConfig?: BoardConfig) {
       const post =
         method === "delete"
           ? await db.images.remove(id, image, viewer.userId, now)
-          : await db.images.restore(id, image, now);
+          : await db.images.restore(id, image, viewer.userId, now);
       if (!post) return c.json({ error: "not found" }, 404, noStore);
       pruneAfterWrite(c);
       return c.json({ post }, 200, noStore);

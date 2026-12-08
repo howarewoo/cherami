@@ -565,14 +565,22 @@ export function databaseContract(name: string, setup: () => Promise<ContractSubj
         const [a, admin] = [await user("a"), await user("admin")];
         const id = await upload(a);
         const created = await withImages(a, [id]);
-        await images.remove(created.id, id, admin, T0);
-        const back = await images.restore(created.id, id, T0 + IMAGE_UNDO_WINDOW - 1);
+        await db.setVote(created.id, admin, true, T0);
+        const removed = await images.remove(created.id, id, admin, T0);
+        const back = await images.restore(created.id, id, admin, T0 + IMAGE_UNDO_WINDOW - 1);
         expect(back?.images?.map((i) => i.id)).toEqual([id]);
         expect(back?.history).toEqual([]);
+        // The same admin view as the removal gave: the admin's own vote, hidden flag and record.
+        expect(back).toMatchObject({ voted: true, voteCount: 2, hidden: false });
+        const shape = (post: object | null) =>
+          Object.keys(post ?? {})
+            .filter((key) => key !== "images" && key !== "imageCount")
+            .sort();
+        expect(shape(back)).toEqual(shape(removed));
         expect(await images.find(id)).toMatchObject({ removed: false });
-        expect(await images.restore(created.id, id, T0)).toBeNull();
+        expect(await images.restore(created.id, id, admin, T0)).toBeNull();
         await images.remove(created.id, id, admin, T0);
-        expect(await images.restore(created.id, id, T0 + IMAGE_UNDO_WINDOW)).toBeNull();
+        expect(await images.restore(created.id, id, admin, T0 + IMAGE_UNDO_WINDOW)).toBeNull();
       });
 
       it("claims expired uploads and removed images for deletion once, and never a live one", async () => {
@@ -589,7 +597,7 @@ export function databaseContract(name: string, setup: () => Promise<ContractSubj
         expect(await images.claimFiles(now)).toEqual([gone]);
         expect(await images.claimFiles(now)).toEqual([]);
         // Claimed: it can't be restored any more, even inside the window it was claimed in.
-        expect(await images.restore(created.id, gone, removedAt + 1)).toBeNull();
+        expect(await images.restore(created.id, gone, admin, removedAt + 1)).toBeNull();
         // A claim whose delete never finished is claimed again later.
         const retry = now + IMAGE_CLAIM_RETRY + 1;
         expect((await images.claimFiles(retry)).sort()).toEqual([gone, stale].sort());
@@ -622,8 +630,25 @@ export function databaseContract(name: string, setup: () => Promise<ContractSubj
           images.claimFiles(T0 + IMAGE_UPLOAD_TTL),
         ]);
         const won = attached.status === "fulfilled";
+        expect(claimed.status).toBe("fulfilled");
         expect(won).toBe(claimed.status === "fulfilled" && claimed.value.length === 0);
+        // The loser is refused like any unusable image, never with another error.
+        expect(attached.status === "fulfilled" || attached.reason instanceof InvalidImages).toBe(true);
         expect((await list()).counts.all).toBe(won ? 1 : 0);
+      });
+
+      it("refuses every post racing a claim of its upload with InvalidImages, never another error", async () => {
+        const a = await user("a");
+        for (let round = 0; round < 5; round++) {
+          const ids = [await upload(a, T0 + round), await upload(a, T0 + round)];
+          const at = T0 + round + IMAGE_UPLOAD_TTL;
+          const [attached] = await Promise.allSettled([
+            withImages(a, ids, at - 1),
+            images.claimFiles(at),
+            images.claimFiles(at),
+          ]);
+          expect(attached.status === "fulfilled" || attached.reason instanceof InvalidImages).toBe(true);
+        }
       });
     });
 
