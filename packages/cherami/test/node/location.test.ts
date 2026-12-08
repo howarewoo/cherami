@@ -165,6 +165,14 @@ describe("return_to at a path", () => {
     expect(checkReturnTo(back(`${AT_HOST}/`), AT_HOST)).not.toBeNull();
     const token = await mintHandoffToken({ boardOrigin: AT_HOST, user, state: "s1", secret: SECRET });
     expect(decodeJwt(token).aud).toBe(AT_HOST);
+    // As before boardUrl, only boardOrigin's origin counts.
+    const trimmed = await mintHandoffToken({
+      boardOrigin: `${AT_HOST}/sign-in?x=1`,
+      user,
+      state: "s1",
+      secret: SECRET,
+    });
+    expect(decodeJwt(trimmed).aud).toBe(AT_HOST);
     await expect(
       mintHandoffToken({ boardOrigin: AT_HOST, boardUrl: AT_HOST, user, state: "s1", secret: SECRET } as never),
     ).rejects.toThrow("cherami/host: pass boardUrl or boardOrigin, not both");

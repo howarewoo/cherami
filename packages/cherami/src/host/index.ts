@@ -47,7 +47,8 @@ export type Signer = { secret: string; key?: never } | { key: SigningKey; secret
 
 /**
  * The board's address: `boardUrl`, its `url` from its config, such as "https://feedback.example.com"
- * or "https://example.com/feedback". `boardOrigin` is the earlier name, still accepted. Exactly one.
+ * or "https://example.com/feedback". `boardOrigin` is the earlier name, for a board at the root of its
+ * host: only its origin counts, as before. Exactly one.
  */
 export type BoardAddress = { boardUrl: string; boardOrigin?: never } | { boardOrigin: string; boardUrl?: never };
 
@@ -91,7 +92,11 @@ function boardOf(options: { boardUrl?: string | undefined; boardOrigin?: string 
     throw new TypeError("cherami/host: pass boardUrl or boardOrigin, not both");
   }
   if (options.boardUrl !== undefined) return locationOf(options.boardUrl);
-  if (options.boardOrigin !== undefined) return locationOf(options.boardOrigin, "boardOrigin");
+  if (options.boardOrigin !== undefined) {
+    // As before `boardUrl`, only its origin counts: it's for a board at the root of its host.
+    const origin = options.boardOrigin;
+    return locationOf(URL.canParse(origin) ? new URL(origin).origin : origin, "boardOrigin");
+  }
   throw new TypeError("cherami/host: boardUrl is missing: pass the board's url from its config");
 }
 

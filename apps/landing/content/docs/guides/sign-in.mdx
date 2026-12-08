@@ -75,7 +75,7 @@ Only `id` and `name` reach the board. `id` is your app's stable user ID, up to 2
 
 `signInHandler` checks its options when you call it, so a missing or short secret fails when your app starts, not on someone's first sign-in.
 
-`boardUrl` is the board's `url`, exactly: `https://feedback.lantern.example` for a board on its own host, or `https://lantern.example/feedback` for one on a path. It's also the token's audience, so a token minted for one board is refused by any other, including another path on the same site. `boardOrigin` is its earlier name and still works.
+`boardUrl` is the board's `url`, exactly: `https://feedback.lantern.example` for a board on its own host, or `https://lantern.example/feedback` for one on a path. It's also the token's audience, so a token minted for one board is refused by any other, including another path on the same site. `boardOrigin` is its earlier name and still works for a board at the root of its host: only its origin counts, as before.
 
 ## 4. Point the board at your app
 

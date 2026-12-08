@@ -153,8 +153,9 @@ jobs:
       # examples/vercel-host on the built package: stage it, check its types, then `vercel build`
       # (no account: a local project stub and no token), the built function served locally over a
       # Turso stand-in (libSQL's sqld in Docker) or Postgres, compared with Workers static assets,
-      # signed in through a test handoff, posting, voting, moderating, answering /mcp and loaded in
-      # the runner's Chrome, at its own host (vercel.json) and at a path (vercel-path.json).
+      # signed in through a stand-in host's signInHandler, posting, voting, moderating, answering
+      # /mcp and loaded in the runner's Chrome, at its own host (vercel.json) and at a path
+      # (vercel-path.json).
       - run: pnpm --filter cherami-vercel-host stage
       - run: pnpm --filter cherami-vercel-host typecheck:dist
       - run: pnpm --filter cherami-vercel-host smoke

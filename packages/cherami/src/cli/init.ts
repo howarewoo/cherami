@@ -71,12 +71,13 @@ const zoneName = (hostname: string) => hostname.split(".").slice(-2).join(".");
  * everything under it (the board redirects the bare path to the path with a trailing slash).
  */
 function workerRoutes(location: BoardLocation) {
-  const { hostname, host } = new URL(location.origin);
+  // Route patterns have no port: Cloudflare serves them on the standard ones.
+  const { hostname } = new URL(location.origin);
   if (!location.basePath) return [{ pattern: hostname, custom_domain: true }];
   const zone = zoneName(hostname);
   return [
-    { pattern: `${host}${location.basePath}`, zone_name: zone },
-    { pattern: `${host}${location.basePath}/*`, zone_name: zone },
+    { pattern: `${hostname}${location.basePath}`, zone_name: zone },
+    { pattern: `${hostname}${location.basePath}/*`, zone_name: zone },
   ];
 }
 
@@ -108,7 +109,7 @@ export function initFiles(answers: InitAnswers): Record<string, string> {
     ? ""
     : [
         location.basePath
-          ? `  // The board under ${location.basePath} on ${new URL(location.origin).host}: zone routes for the path and everything under it.`
+          ? `  // The board under ${location.basePath} on ${new URL(location.origin).hostname}: zone routes for the path and everything under it.`
           : "  // The board on its own hostname, as a Custom Domain.",
         `  "routes": [`,
         ...routeLines(location, "    "),
@@ -403,7 +404,7 @@ function nextSteps(answers: InitAnswers, version: string) {
         ]
       : location.basePath
         ? [
-            `     - wrangler.jsonc routes ${new URL(location.origin).host}${location.basePath} and everything under it to the board.`,
+            `     - wrangler.jsonc routes ${new URL(location.origin).hostname}${location.basePath} and everything under it to the board.`,
             `       The zone, ${zoneName(new URL(location.origin).hostname)}, must be on this Cloudflare account and its hostname proxied.`,
           ]
         : [`     - wrangler.jsonc gives the board ${new URL(location.origin).hostname} as a Custom Domain.`]),
