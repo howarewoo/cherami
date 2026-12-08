@@ -32,7 +32,7 @@ Keep it out of git and out of `cherami.config.ts`. Give the same value to both s
 In your app's package (not the board's), install the same release tag as the board:
 
 ```sh
-pnpm add github:howarewoo/cherami#v0.3.0
+pnpm add github:howarewoo/cherami#v0.4.0
 ```
 
 ## 3. Add the sign-in route
@@ -313,7 +313,11 @@ Dispatch by hostname as in [Mount the board in your own Worker](#mount-the-board
 
 ### Move from a key pair to the secret
 
-A board can have both: with `CHERAMI_SECRET` set and `host.jwksUrl` (or `keys`) kept, it accepts HS256 tokens signed with the secret and tokens signed with your key pair, each checked only its own way. Set the secret on the board, switch your app to `secret`, then remove `host.jwksUrl` and your key set route.
+A board can have both: with `CHERAMI_SECRET` set and `host.jwksUrl` (or `keys`) kept, it accepts HS256 tokens signed with the secret and tokens signed with your key pair, each checked only its own way, so the move has no gap:
+
+1. Set the secret on the board and deploy it. A board that passes its own `jwtAuth({ url, host, keys })`, as in [Mount the board in your own Worker with a key pair](#mount-the-board-in-your-own-worker-with-a-key-pair), reads no secret by itself: add `secret: env.CHERAMI_SECRET` to that call.
+2. Switch your app to `secret`, or to `signInHandler`, and deploy it.
+3. Then remove `host.jwksUrl` (or the `keys` and the `auth` adapter) and your key set route.
 
 ## Troubleshooting
 

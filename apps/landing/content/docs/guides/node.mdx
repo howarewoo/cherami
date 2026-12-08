@@ -20,10 +20,10 @@ You need:
 mkdir -p apps/feedback && cd apps/feedback
 pnpm init
 pnpm pkg set type=module
-pnpm add github:howarewoo/cherami#v0.3.0 @libsql/client
+pnpm add github:howarewoo/cherami#v0.4.0 @libsql/client
 ```
 
-`@libsql/client` is the libSQL driver. For Postgres, install `pg` instead of it: `pnpm add github:howarewoo/cherami#v0.3.0 pg`. A Worker needs neither, so the package leaves the driver to you.
+`@libsql/client` is the libSQL driver. For Postgres, install `pg` instead of it: `pnpm add github:howarewoo/cherami#v0.4.0 pg`. A Worker needs neither, so the package leaves the driver to you.
 
 ## 2. Write the config
 
@@ -121,7 +121,7 @@ The `export` line makes the secret for sign-in in this shell only; give Lantern'
 
 `cherami build` copies the prebuilt board UI and your brand files into `dist/client`. [`cherami migrate`](/docs/reference/cli/#cherami-migrate) creates the board's tables in `board.db`. For Postgres, set `DATABASE_URL` to the database's `postgres://` URL for both `migrate` and `start`; it needs an empty database, or one the board already uses.
 
-**Check:** `cherami migrate` lists `0001_initial.sql` to `0004_trending.sql`, and running it again says `cherami: no migrations to apply`. Then [http://localhost:3000](http://localhost:3000) shows Lantern's board with "No feedback yet".
+**Check:** `cherami migrate` lists `0001_initial.sql` to `0005_images.sql`, and running it again says `cherami: no migrations to apply`. Then [http://localhost:3000](http://localhost:3000) shows Lantern's board with "No feedback yet".
 
 The server never applies migrations itself, not even on its first start. Run `cherami migrate` before you start a new version, every time; a migration that's already applied is skipped.
 
