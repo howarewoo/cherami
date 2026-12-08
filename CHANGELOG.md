@@ -4,12 +4,17 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
-A Trending sort sits between Top and New: the posts with the most votes in the last 7 days. Top stays the default.
+A Trending sort sits between Top and New: the posts with the most votes in the last 7 days. Top stays the default. And a board can now run on a plain Node server with a libSQL database (a SQLite file or Turso), in Docker, on Fly, Railway, Render or any VPS. Cloudflare stays the default, and Workers hosts change nothing.
 
 To upgrade, apply the new migration (`0004_trending.sql`, an index on votes) before you deploy. A custom database adapter must handle `sort: "trending"` and the new `now` field in `listPosts` (below).
 
 ### Added
 
+- `cherami/node`: `serve({ config, database })` runs the board on a Node 22 server. It serves the files `cherami build` writes with the same content types and cache headers as Workers static assets, and answers every request as the configured `origin`, so sign-in and cookies work behind a proxy or TLS terminator. `clientIpHeader` names the header a proxy puts the client's address in, for the per-address rate limits. `nodeAssets(directory)` is its static file server on its own: it lists the build output once when it starts (and says to run `cherami build` when it's missing), serves only those files, keeps one copy of each, and redirects other spellings of a path (`//`, `%2f`) to the plain one, as Workers does.
+- `libsqlDatabase(client)`, exported from `cherami`: a database adapter for a `@libsql/client` client, on a local `file:` database or Turso. It runs the D1 adapter's SQL on the same migrations (a batch is one transaction in both) and passes the contract suite. Install `@libsql/client` beside `cherami` to use it; Workers hosts don't need it.
+- `cherami migrate [--database <url>]` applies the board's pending migrations to a Node host's libSQL database (`DATABASE_URL` by default, with `DATABASE_AUTH_TOKEN` for Turso), each in a transaction, and records them in `cherami_migrations`, so a second run changes nothing. Run it from your deploy script: the server never applies migrations, and `init` and `upgrade` don't run it.
+- `createHandler(config, { database, auth, assets })`, exported from `cherami`: the board as a function from a standard `Request` to a `Response`, with no Cloudflare types, for other platforms. Each request can pass a `waitUntil` and the client's IP address. `createWorker` is now the Cloudflare entry built on the same routes, with the same call, `adapters` and `wrangler.jsonc` as before.
+- New guide, "Deploy on a Node server", with a Dockerfile, a libSQL file or Turso, and a custom domain behind a proxy; the adapter and CLI references cover `createHandler`, `serve`, `libsqlDatabase` and `cherami migrate`. `examples/node-host` is a working Node host.
 - `cherami init` writes a new board's files into the current folder: `src/worker.ts`, `wrangler.jsonc`, `.gitignore`, `cherami.config.ts`, a starter `theme.css` and `logo.svg`, and `dev` and `deploy` scripts in `package.json` that apply the D1 migrations (`--local`, then `--remote`) before `wrangler dev` and `wrangler deploy`. It asks for the board's address, your app's name and address and whether people sign in through it, or takes every answer as a flag (`--origin`, `--name`, `--app-url`, `--sign-in`/`--no-sign-in`, `--jwks-url`, `--issuer`, `--sign-in-url`, `--admin` and `--yes`), so a script or agent can run it. It never overwrites an existing file without `--force`, doesn't change your app (with sign-in, it prints the `cherami/host` code your app's server needs) and ends with the next steps. The docs' Quick start now uses it, and the new "The cherami command" reference shows what it writes.
 - `cherami upgrade` moves a board to the newest release tag, or `--to vX.Y.Z`. It finds the tags with `git ls-remote` (no token), installs with the folder's package manager (pnpm, npm, Yarn or Bun, from the lockfile) and prints the changelog sections in between, with breaking changes and new migrations called out. `--check` only reports, with exit code 0 when current and 2 when a newer release exists, for a scheduled CI job. It never applies migrations or deploys.
 - Trending, between Top and New: posts ranked by the votes they received in the last 7 days, then by total votes, then the newer post. `?sort=trending` opens it, and it survives a reload and Back; `/` still opens on Top. On phones the sort is now a compact menu beside the status menu, and each option says what it means. Desktop keeps the segmented control, now Top / Trending / New.
@@ -17,6 +22,11 @@ To upgrade, apply the new migration (`0004_trending.sql`, an index on votes) bef
 - `GET /api/posts?sort=trending`, with status filters, the admin's Hidden view and cursors, and `sort: "trending"` in the MCP's `list_posts`. An unknown sort's 400 now says `sort must be top, trending or new`.
 - Migration `0004_trending.sql`: an index on `votes (post_id, created_at)` that keeps the count of a post's recent votes cheap.
 - **Custom database adapters must handle `trending`.** `PostQuery.sort` can be `"trending"`, and `PostQuery.now` (required) is the time the 7-day window (`TRENDING_WINDOW`, exported from `cherami`) counts back from. A trending cursor must pin that window, so later pages count the same votes whatever `now` they get. The contract suite in `cherami/testing` checks all of it, including paging while the clock moves on.
+
+### Changed
+
+- Background clean-up after a write (expired sessions, sign-in tokens and rate-limit counters) runs on platforms without `waitUntil` too, unawaited: a failure is logged as `cherami: pruning expired rows failed` and never delays or fails the response.
+- The board's page is branded with plain string edits of the prebuilt `index.html` instead of Workers' `HTMLRewriter`, so every platform serves the same page. On Workers the page is unchanged.
 
 ### Fixed
 
@@ -27,6 +37,7 @@ To upgrade, apply the new migration (`0004_trending.sql`, an index on votes) bef
 These change only how the repository is developed. What hosts install is unchanged.
 
 - CI runs on GitHub-hosted runners for every pull request and push to main: `pnpm check`, the landing page build, `pnpm build:package` and the `dist/` manifest check. A pull request's CI run, not local checks, is now the merge gate. The release workflow runs on a GitHub-hosted runner too and creates the GitHub release only when `pnpm release` hasn't.
+- CI has a second job, "Node host smoke test": it builds the package and runs `examples/node-host` on a libSQL file, signing in through a stand-in host, posting, voting, moderating and reading `/mcp`. The `dist/` manifest check also requires every entry point, and refuses a build whose Workers entry imports Node-only code.
 - The landing page and docs deploy as the `cherami` Worker, at https://cherami.adam-nathaniel-woo.workers.dev, once Workers Builds is connected as `apps/landing/README.md` describes.
 - The docs header's "Docs" label now sits on the Cher Ami name's baseline, like the board's brand label. The landing and docs headers share one wordmark rule (`apps/landing/src/styles/wordmark.css`).
 - The landing build fails in Workers Builds when `SITE_ORIGIN` is missing, instead of deploying a Worker that answers every request with a 404, and rejects an origin with a trailing slash. Local and GitHub CI builds still fall back to `http://site.localhost:8787`.

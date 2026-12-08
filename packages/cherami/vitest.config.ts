@@ -33,6 +33,8 @@ export default defineConfig({
         },
       },
       {
+        // The Node entry's tests load the board's routes, which read the bundled config in dev.
+        plugins: [cheramiConfig({ configPath: exampleConfig })],
         test: { name: "node", include: ["test/node/**/*.test.ts"], environment: "node" },
       },
     ],

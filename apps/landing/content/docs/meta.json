@@ -9,6 +9,7 @@
     "guides/moderation",
     "guides/mcp",
     "guides/upgrade",
+    "guides/node",
     "guides/database-adapter",
     "guides/auth-adapter",
     "---Reference---",

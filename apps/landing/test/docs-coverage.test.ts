@@ -86,10 +86,11 @@ describe("docs coverage", () => {
     );
   });
 
-  it("names every error the config, cherami build and cherami/host throw", () => {
+  it("names every error the config, cherami build, cherami migrate and cherami/host throw", () => {
     const messages = [
       ...thrown(pkg("config/resolve.ts")),
       ...thrown(pkg("cli/build.ts")),
+      ...thrown(pkg("cli/migrate.ts")),
       ...thrown(pkg("cli/brand-assets.ts")),
       ...thrown(pkg("host/index.ts")),
     ];

@@ -3,7 +3,8 @@ name: CI
 # Runs on every pull request, on pushes to main and by hand, on GitHub-hosted runners. It runs
 # the same checks as `pnpm release`: `pnpm check` (lint with the token-only Stylelint rule,
 # formatting, typecheck and the tests, including the landing's docs coverage test), the landing
-# build, the package build and its dist/ manifest check.
+# build, the package build and its dist/ manifest check. A second job runs the Node example host
+# (examples/node-host) on the built package as a smoke test.
 on:
   pull_request:
   push:
@@ -49,3 +50,22 @@ jobs:
             }
             console.log("dist/ matches files.json");
           '
+
+  node-host:
+    name: Node host smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build:package
+      # examples/node-host on the built package: its types, then the board on a libSQL file,
+      # signed in through a stand-in host, posting, voting, moderating and answering /mcp.
+      - run: pnpm --filter cherami-node-host typecheck:dist
+      - run: pnpm --filter cherami-node-host smoke

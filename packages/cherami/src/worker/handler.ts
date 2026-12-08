@@ -1,0 +1,35 @@
+import { brandUrl, resolveConfig } from "../config/resolve";
+import type { BoardConfig, CheramiConfig } from "../config/types";
+import { boardRoutes } from "./app";
+import type { BoardInputs } from "./board";
+
+/** What a platform can pass with each request. Both are optional. */
+export interface RequestContext {
+  /** Keeps background work going after the response. Without it, that work runs unawaited. */
+  waitUntil?(promise: Promise<unknown>): void;
+  /** The client's IP address, for the per-address rate limits on sign-in and `/mcp`. */
+  clientIp?: string | null;
+}
+
+/** A board on any platform: a standard Request in, a Response out. */
+export type BoardHandler = (request: Request, context?: RequestContext) => Promise<Response>;
+
+/**
+ * The board as a platform-neutral handler, for a platform entry to serve: `createWorker` on
+ * Cloudflare and `serve` in `cherami/node` are built on it. The config is checked once, here.
+ * `inputs` are the board's database, sign-in and static files, or a function making them for the
+ * resolved config.
+ */
+export function createHandler(
+  config: CheramiConfig,
+  inputs: BoardInputs | ((config: BoardConfig) => BoardInputs),
+): BoardHandler {
+  const routes = boardRoutes(resolveConfig(config, brandUrl));
+  const inputsFor = typeof inputs === "function" ? inputs : () => inputs;
+  return async (request, context = {}) =>
+    routes.fetch(request, {
+      inputs: inputsFor,
+      waitUntil: context.waitUntil?.bind(context),
+      clientIp: context.clientIp,
+    });
+}

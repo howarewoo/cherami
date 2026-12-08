@@ -63,13 +63,15 @@ function releaseManifest(version: string) {
       "./host": entry("host"),
       "./config": entry("config"),
       "./testing": entry("testing"),
+      "./node": entry("node"),
       "./theme.css": "./dist/theme/contract.css",
       "./package.json": "./package.json",
     },
     bin: { cherami: "./dist/lib/cli.js" },
     files: ["dist", "LICENSE", "README.md", "CHANGELOG.md"],
-    peerDependencies: { vitest: ">=3" },
-    peerDependenciesMeta: { vitest: { optional: true } },
+    // Workers hosts install neither: Vitest is for adapter tests, and @libsql/client for a libSQL database.
+    peerDependencies: { vitest: ">=3", "@libsql/client": ">=0.15" },
+    peerDependenciesMeta: { vitest: { optional: true }, "@libsql/client": { optional: true } },
   };
 }
 

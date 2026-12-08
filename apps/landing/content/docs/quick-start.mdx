@@ -32,7 +32,7 @@ Cher Ami has no npm package: each release is a git tag. `type=module` lets Node 
 
 pnpm may say it ignored build scripts for `esbuild` and `workerd`. Those are Wrangler's, and this tutorial works without them. Cher Ami itself runs no install scripts.
 
-**Check:** `pnpm exec cherami help` prints the `cherami init`, `cherami upgrade`, `cherami build` and `cherami theme` commands.
+**Check:** `pnpm exec cherami help` prints the `cherami init`, `cherami upgrade`, `cherami build`, `cherami theme` and `cherami migrate` commands.
 
 ## 2. Set up the board
 
@@ -210,3 +210,4 @@ When you're ready to put the board online, give it its own hostname, a real data
 - [Moderate the board](/docs/guides/moderation/): name admins, set statuses and hide posts.
 - [Connect an agent](/docs/guides/mcp/) so Claude, Codex or another MCP client can read the board.
 - [Install and upgrade](/docs/guides/upgrade/) when a new version comes out.
+- [Deploy on a Node server](/docs/guides/node/) if your project doesn't run on Cloudflare.

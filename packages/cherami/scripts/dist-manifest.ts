@@ -2,9 +2,12 @@
 // building, writes dist/files.json listing every file it produced. The release script refuses to
 // commit dist/ when anything there isn't on that list, or something on it is missing.
 import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join, relative, sep } from "node:path";
+import { dirname, join, relative, sep } from "node:path";
 
 export const MANIFEST = "files.json";
+
+/** The package's entry points in dist/lib, one per export in the release package.json. */
+export const ENTRIES = ["index", "host", "config", "testing", "node", "cli"];
 
 /** Every file under `dir`, as sorted paths relative to it with forward slashes. */
 export function listFiles(dir: string): string[] {
@@ -43,5 +46,34 @@ export function distProblems(distDir: string): string[] {
   return [
     ...[...actual].filter((file) => !listed.has(file)).map((file) => `not produced by the build: ${file}`),
     ...[...listed].filter((file) => !actual.has(file)).map((file) => `missing: ${file}`),
+    ...ENTRIES.filter((entry) => !listed.has(`lib/${entry}.js`)).map((entry) => `no entry point: lib/${entry}.js`),
+    ...workersProblems(distDir),
   ];
+}
+
+const NODE_ONLY = /^(node:|@libsql\/|@hono\/node-server)/;
+
+/**
+ * What a Workers host bundles is lib/index.js and every file it imports. Node-only code (node:
+ * modules, @libsql/client, Hono's Node server) belongs in lib/node.js and lib/cli.js, never there.
+ */
+export function workersProblems(distDir: string): string[] {
+  const problems: string[] = [];
+  const seen = new Set<string>();
+  const visit = (file: string) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    let code: string;
+    try {
+      code = readFileSync(join(distDir, file), "utf8");
+    } catch {
+      return; // reported as missing above
+    }
+    for (const [, specifier] of code.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)["']([^"']+)["']/g)) {
+      if (specifier!.startsWith(".")) visit(join(dirname(file), specifier!).split(sep).join("/"));
+      else if (NODE_ONLY.test(specifier!)) problems.push(`${file}, which Workers hosts bundle, imports ${specifier}`);
+    }
+  };
+  visit("lib/index.js");
+  return problems;
 }

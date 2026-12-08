@@ -33,4 +33,35 @@ describe("renderShell", () => {
     expect(parsed).not.toHaveProperty("theme");
     expect(parsed).not.toHaveProperty("origin");
   });
+
+  it("writes the same page as Workers' HTMLRewriter did, so every platform serves one shell", async () => {
+    // The prebuilt index.html's shape (vite.client.config.ts).
+    const built = `<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Feedback</title>
+    <script type="module" crossorigin src="/assets/index-abc.js"></script>
+  </head>
+  <body>
+    <div id="root"></div>
+  </body>
+</html>
+`;
+    const config = resolveConfig({ ...example, name: "Lantern & <Co>" }, (path) => `/brand/${path.slice(2)}`);
+    const title = [config.label, config.name].filter(Boolean).join(", ");
+    const head = [
+      `<link rel="icon" href="${config.favicon}">`,
+      `<link rel="stylesheet" href="${config.theme}">`,
+      `<link rel="stylesheet" href="${config.customCss}">`,
+    ].join("");
+    const reference = await new HTMLRewriter()
+      .on("html", { element: (el) => void el.setAttribute("data-ca-scheme", config.colorScheme) })
+      .on("title", { element: (el) => void el.setInnerContent(title) })
+      .on("head", { element: (el) => void el.append(head, { html: true }) })
+      .transform(new Response(built))
+      .text();
+    const page = await renderShell(new Response(built, { headers: { "content-type": "text/html" } }), config).text();
+    expect(page.replace(/<script id="cherami-config"[^]*?<\/script>/, "")).toBe(reference);
+  });
 });

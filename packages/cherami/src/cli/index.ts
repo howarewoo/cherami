@@ -4,6 +4,7 @@
 //   cherami theme <tokens.json…> --map <mapping.json> [--out theme.css]
 //   cherami init [--name … --origin … --app-url … --sign-in | --no-sign-in …] [--yes] [--force]
 //   cherami upgrade [--to vX.Y.Z] [--check]
+//   cherami migrate [--database <url>]
 import { execFile, spawn } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
@@ -13,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { buildBoard } from "./build.ts";
 import { init } from "./init.ts";
+import { MIGRATIONS_DIR, migrate, openDatabase } from "./migrate.ts";
 import { buildTheme, contractProperties } from "./theme.ts";
 import { REPOSITORY, upgrade } from "./upgrade.ts";
 
@@ -41,7 +43,12 @@ const USAGE = `Usage:
   cherami upgrade [--to vX.Y.Z] [--check]
       Installs the latest release (or --to's) with this folder's package manager and prints the
       changelog in between. Never applies migrations or deploys. --check only reports: exit
-      code 0 when current, 2 when another release is available.`;
+      code 0 when current, 2 when another release is available.
+  cherami migrate [--database <url>]
+      Applies the board's pending migrations to a Node host's database, and records them so a
+      second run changes nothing. The URL defaults to DATABASE_URL: a libSQL URL (file:board.db,
+      libsql://…). A Turso token comes from DATABASE_AUTH_TOKEN. Workers hosts use
+      wrangler d1 migrations apply instead.`;
 
 // The installed package's package.json: dist/lib/cli.js in a release, src/cli/index.ts in the workspace.
 const version = () => (JSON.parse(readFileSync(packageFile("../package.json"), "utf8")) as { version: string }).version;
@@ -161,6 +168,18 @@ async function main(argv: string[]) {
         log: (message) => console.log(message),
       },
     );
+    return;
+  }
+  if (command === "migrate") {
+    const { values } = parseArgs({ args: rest, options: { database: { type: "string" } } });
+    const url = values.database ?? process.env.DATABASE_URL;
+    if (!url) throw new Error(`cherami migrate needs --database or DATABASE_URL\n\n${USAGE}`);
+    const target = await openDatabase(url, process.env.DATABASE_AUTH_TOKEN);
+    try {
+      await migrate(target, packageFile(MIGRATIONS_DIR[target.dialect]), (message) => console.log(message));
+    } finally {
+      target.close();
+    }
     return;
   }
   console.log(USAGE);

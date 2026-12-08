@@ -1,0 +1,161 @@
+---
+title: Deploy on a Node server
+description: Run the board on a plain Node server with a libSQL database, a local SQLite file or Turso, in Docker, on Fly, Railway, Render or any VPS.
+---
+
+The [Quick start](/docs/quick-start/) puts the board on a Cloudflare Worker with D1, and that's still the simplest way to run it. When your project runs somewhere else, the board runs on a plain Node server instead, with its data in libSQL: a SQLite file on the server's disk, or a [Turso](https://turso.tech) database. The board looks and works the same on both.
+
+This guide sets up a board for Lantern in `apps/feedback`, runs it locally, then deploys it in Docker behind your own domain. Use your own names wherever you see Lantern.
+
+## Before you begin
+
+You need:
+
+- Node 22.18 or later, and pnpm 10.
+- Somewhere to run a Node server with a disk that survives restarts, for a SQLite file. With Turso, the database lives in Turso instead.
+
+## 1. Install Cher Ami and libSQL
+
+```sh
+mkdir -p apps/feedback && cd apps/feedback
+pnpm init
+pnpm pkg set type=module
+pnpm add github:howarewoo/cherami#v0.2.0 @libsql/client
+```
+
+`@libsql/client` is the libSQL driver. A Worker doesn't need it, so the package leaves it to you.
+
+## 2. Write the config
+
+`cherami init` writes a Worker's files, so write `cherami.config.ts` yourself. It's the same config a Worker uses; every field is in the [configuration reference](/docs/reference/configuration/):
+
+```ts title="apps/feedback/cherami.config.ts"
+import { defineConfig } from "cherami/config";
+
+export default defineConfig({
+  origin: "http://localhost:3000",
+  name: "Lantern",
+  label: "Feedback",
+  logo: { src: "./logo.svg", alt: "" },
+  backLink: { label: "Back to Lantern", href: "http://localhost:8788" },
+  theme: "./theme.css",
+  host: {
+    jwksUrl: "http://localhost:8788/.well-known/jwks.json",
+    issuer: "http://localhost:8788",
+    signInUrl: "http://localhost:8788/feedback/sign-in?return_to={returnTo}",
+  },
+});
+```
+
+`origin` is the board's public address, the one people type. Behind a proxy, it's the proxy's address, not the server's. Add `logo.svg` and `theme.css` beside it, or remove those lines. [Connect sign-in](/docs/guides/sign-in/) explains `host`; leave it out for a read-only board.
+
+## 3. Write the server
+
+```ts title="apps/feedback/server.ts"
+import { createClient } from "@libsql/client";
+import { libsqlDatabase } from "cherami";
+import { serve } from "cherami/node";
+import config from "./cherami.config.ts";
+
+const token = process.env.DATABASE_AUTH_TOKEN;
+const client = createClient({
+  url: process.env.DATABASE_URL ?? "file:board.db",
+  ...(token ? { authToken: token } : {}),
+});
+
+const board = await serve({
+  config,
+  database: libsqlDatabase(client),
+  port: Number(process.env.PORT ?? 3000),
+});
+console.log(`Board on ${board.url}, public at ${config.origin}`);
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => void board.close().finally(() => client.close()));
+}
+```
+
+`serve` serves the files `cherami build` writes to `dist/client`, with the same content types and cache headers as on Cloudflare. Its other options, such as `clientIpHeader`, are in the [adapter reference](/docs/reference/adapters/#serve-options).
+
+Add the scripts to `package.json`:
+
+```json title="apps/feedback/package.json (scripts)"
+"build": "cherami build",
+"migrate": "cherami migrate",
+"start": "node server.ts"
+```
+
+## 4. Build, migrate and run
+
+```sh
+pnpm run build
+DATABASE_URL=file:board.db pnpm run migrate
+pnpm start
+```
+
+`cherami build` copies the prebuilt board UI and your brand files into `dist/client`. [`cherami migrate`](/docs/reference/cli/#cherami-migrate) creates the board's tables in `board.db`.
+
+**Check:** `cherami migrate` lists `0001_initial.sql` to `0004_trending.sql`, and running it again says `cherami: no migrations to apply`. Then [http://localhost:3000](http://localhost:3000) shows Lantern's board with "No feedback yet".
+
+The server never applies migrations itself, not even on its first start. Run `cherami migrate` before you start a new version, every time; a migration that's already applied is skipped.
+
+## 5. Choose the database
+
+| Database            | `DATABASE_URL`                            | Notes                                                                                                                |
+| ------------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| A local SQLite file | `file:board.db`, or `file:/data/board.db` | Keep it on a disk or volume that survives deploys, and run one server. Back the file up like any database.           |
+| Turso               | `libsql://<database>.turso.io`            | Set `DATABASE_AUTH_TOKEN` to a Turso token, for both `cherami migrate` and the server. Several servers can share it. |
+
+## 6. Deploy in Docker
+
+A Dockerfile for the board's folder:
+
+```dockerfile title="apps/feedback/Dockerfile"
+FROM node:22-slim
+WORKDIR /app
+RUN corepack enable
+COPY package.json pnpm-lock.yaml ./
+RUN pnpm install --frozen-lockfile --prod
+COPY . .
+RUN pnpm run build
+ENV PORT=3000 DATABASE_URL=file:/data/board.db
+EXPOSE 3000
+CMD ["node", "server.ts"]
+```
+
+Add `node_modules` and `dist` to a `.dockerignore`. Build the image, apply the migrations to the database on the volume, then start the server:
+
+```sh
+docker build -t lantern-feedback .
+docker run --rm -v feedback-data:/data lantern-feedback pnpm run migrate
+docker run -d -p 3000:3000 -v feedback-data:/data lantern-feedback
+```
+
+Your deploy script runs the second line before every new version starts. On Fly, that's `release_command = "pnpm run migrate"` in `fly.toml`; Railway and Render have a pre-deploy command for it.
+
+**Check:** the migrate step lists the migrations, and the board answers on port 3000.
+
+## 7. Serve it on your domain
+
+Put the board behind a proxy or load balancer that terminates TLS, such as Caddy, nginx or your platform's, and forward `feedback.lantern.example` to the server's port. Then, in `cherami.config.ts`:
+
+1. Set `origin` to `https://feedback.lantern.example`. The board answers every request as that origin, whatever address the proxy forwards to, so sign-in, the session cookie and links work behind it.
+2. Point `host` and `backLink` at Lantern's real URLs, and move sign-in into Lantern's server as [Connect sign-in](/docs/guides/sign-in/) shows.
+
+The board needs HTTPS in front of it: its session cookie is `Secure`, and browsers only keep that over HTTPS (or on `localhost`).
+
+The board limits sign-ins and `/mcp` requests per client address. Behind a proxy every request comes from the proxy, so tell `serve` which header your proxy puts the client's address in, such as `clientIpHeader: "fly-client-ip"` on Fly or `"x-forwarded-for"` behind your own. Set it only when every request comes through that proxy, since anyone can send the header.
+
+**Check:** `https://feedback.lantern.example` shows the board, and signing in from it returns you signed in.
+
+## Upgrade
+
+`cherami upgrade` works the same as on a Worker. After it, rebuild and apply any new migrations before the new version starts:
+
+```sh
+pnpm exec cherami upgrade
+pnpm run build
+pnpm run migrate
+```
+
+Then deploy as usual. See [Install and upgrade](/docs/guides/upgrade/).

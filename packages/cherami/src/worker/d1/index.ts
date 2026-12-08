@@ -3,11 +3,31 @@ import { InvalidCursor, TRENDING_WINDOW, type Database, type PostQuery, type Ses
 import { excerpt, queryWords, type ModerationEvent, type PostDetail, type PostPage, type PostSummary } from "../posts";
 
 /**
+ * The part of D1's API the SQL below uses. D1 has it natively; the libSQL adapter (../libsql)
+ * provides it over a libSQL client, so both SQLite dialects share this SQL and ./migrations.
+ * `batch` runs its statements as one transaction.
+ */
+export interface SqlStatement {
+  bind(...values: unknown[]): SqlStatement;
+  first<T = Record<string, unknown>>(): Promise<T | null>;
+  run(): Promise<{ meta: { changes: number } }>;
+}
+export interface SqlDatabase {
+  prepare(sql: string): SqlStatement;
+  batch<T = unknown>(statements: SqlStatement[]): Promise<{ results: T[] }[]>;
+}
+
+/**
  * The built-in database adapter: Cloudflare D1. Its schema lives in ./migrations (applied with
  * `wrangler d1 migrations apply`); `posts.vote_count` is kept in step with `votes` by triggers, and
  * `moderation_events` records who changed a post's status, visibility or text, and when.
  */
 export function d1Database(db: D1Database): Database {
+  return sqlDatabase(db);
+}
+
+/** The adapter over any `SqlDatabase`: D1, or libSQL through ../libsql. */
+export function sqlDatabase(db: SqlDatabase): Database {
   return {
     listPosts: (query) => listPosts(db, query),
     getPost: (id, viewerId, options) => getPost(db, id, viewerId, options?.includeHidden ?? false),
@@ -24,7 +44,7 @@ export function d1Database(db: D1Database): Database {
              SELECT id, ?, ?, ?, ? FROM posts WHERE id = ? AND (${differs})`,
           )
           .bind(actorId, kind, status, now, id, ...params);
-      const statements: D1PreparedStatement[] = [];
+      const statements: SqlStatement[] = [];
       const sets: string[] = [];
       const setValues: unknown[] = [];
       const differs: string[] = [];
@@ -280,7 +300,7 @@ const moderationColumns = (moderation: boolean) =>
     ? `, p.hidden, ${latestEvent("'status'")} AS last_status, ${latestEvent("'hidden', 'unhidden'")} AS last_visibility`
     : "";
 
-async function listPosts(db: D1Database, query: PostQuery): Promise<PostPage> {
+async function listPosts(db: SqlDatabase, query: PostQuery): Promise<PostPage> {
   const { viewerId, limit, sort } = query;
   const cursor = query.cursor === null ? null : decodeCursor(sort, query.cursor);
   const trending = sort === "trending";
@@ -347,7 +367,7 @@ async function listPosts(db: D1Database, query: PostQuery): Promise<PostPage> {
 }
 
 async function getPost(
-  db: D1Database,
+  db: SqlDatabase,
   id: number,
   viewerId: number | null,
   includeHidden: boolean,

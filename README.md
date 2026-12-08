@@ -1,6 +1,6 @@
 # Cher Ami
 
-A self-hosted feedback board. Each project deploys its own board, usually at `feedback.<domain>`, as one Cloudflare Worker with one D1 database. Anyone can read the board. People already signed in to the host app arrive signed in, with no second login, and can post suggestions and vote; the board has no accounts of its own. Admins named in the config moderate it from the board itself.
+A self-hosted feedback board. Each project deploys its own board, usually at `feedback.<domain>`, as one Cloudflare Worker with one D1 database, or on a Node server (Docker, Fly, Railway, Render or any VPS) with a libSQL database: a SQLite file or Turso. Anyone can read the board. People already signed in to the host app arrive signed in, with no second login, and can post suggestions and vote; the board has no accounts of its own. Admins named in the config moderate it from the board itself.
 
 It has the public board (Top, Trending or New, filtered by status, which doubles as the roadmap), the post page, posting and voting through a sign-in handoff from the host app, and a theme contract that lets a host restyle everything from its own design system. The docs for host projects are in `apps/landing/content/docs/`, served at `/docs/` on the project site.
 
@@ -23,6 +23,21 @@ The full walkthrough, with a check after each step, is the docs' [Quick start](a
 5. To deploy, `wrangler d1 create`, put the `database_id` in `wrangler.jsonc`, add a Custom Domain route matching `origin`, and `pnpm run deploy` (it applies the migrations with `--remote`, then runs `wrangler deploy`).
 
 To upgrade, run `pnpm exec cherami upgrade`. It installs the newest release tag with the folder's package manager and prints the [CHANGELOG.md](CHANGELOG.md) sections in between, with breaking changes and new migrations called out; `--to vX.Y.Z` picks a version, and `--check` only reports (exit code 0 when current, 2 when a newer release exists). It never applies migrations or deploys: run `pnpm run deploy` (or apply the migrations with `--remote`, then `wrangler deploy`) when you're ready. Every command and option is in the docs' [The cherami command](apps/landing/content/docs/reference/cli.mdx).
+
+### On a Node server
+
+The board also runs on a plain Node server with libSQL. Install `@libsql/client` beside the release, write `cherami.config.ts` yourself, and start it with `serve` from `cherami/node`:
+
+```ts
+import { createClient } from "@libsql/client";
+import { libsqlDatabase } from "cherami";
+import { serve } from "cherami/node";
+import config from "./cherami.config.ts";
+
+await serve({ config, database: libsqlDatabase(createClient({ url: process.env.DATABASE_URL! })), port: 3000 });
+```
+
+Run `cherami build`, then `cherami migrate` (it reads `DATABASE_URL`, and `DATABASE_AUTH_TOKEN` for Turso) from your deploy script before each new version starts; the server never applies migrations itself. The docs' [Deploy on a Node server](apps/landing/content/docs/guides/node.mdx) has the whole setup, a Dockerfile and running behind a proxy. `examples/node-host` is a working one.
 
 ## Develop
 
@@ -56,20 +71,22 @@ To build the installable package (`dist/` at the repository root: the prebuilt U
 pnpm lint          # Oxlint, plus Stylelint's token-only rule for component CSS
 pnpm format:check  # Oxfmt (pnpm format writes)
 pnpm typecheck     # TypeScript
-pnpm test          # Vitest: Worker and D1 (in workerd), web app, theme contract
+pnpm test          # Vitest: Worker and D1 (in workerd), web app, theme contract, Node and libSQL
 pnpm check         # all of the above
 ```
 
-CI (`.github/workflows/ci.yml`) runs on GitHub-hosted runners for every pull request and every push to main, and can be started by hand. It runs `pnpm check`, the landing page build, `pnpm build:package` and the `dist/` manifest check, the same as `pnpm release`. A pull request's CI run is the merge gate.
+CI (`.github/workflows/ci.yml`) runs on GitHub-hosted runners for every pull request and every push to main, and can be started by hand. It runs `pnpm check`, the landing page build, `pnpm build:package` and the `dist/` manifest check, the same as `pnpm release`. The manifest check also refuses a build whose Workers entry (`dist/lib/index.js` and what it imports) pulls in Node-only code. A second job builds the package and runs `examples/node-host`'s smoke test on it: the board on a libSQL file, signed in through a stand-in host, posting, voting, moderating and answering `/mcp`. Run it locally with `pnpm build:package && pnpm --filter cherami-node-host smoke`. A pull request's CI run is the merge gate.
 
 ## Layout
 
 ```
 packages/cherami/  the library that releases ship; it has no dev server of its own
-  src/worker/      Hono API and the app shell (one Worker)
-    board.ts       the one config loader: a request's board settings, adapters and bindings
+  src/worker/      Hono API and the app shell, on any platform
+    handler.ts     createHandler: the board as a Request-to-Response handler; factory.ts wraps it for Workers
+    board.ts       the one config loader: a request's board settings and the platform's inputs
     database.ts    the database adapter interface
-    d1/            the built-in D1 database adapter and its SQL migrations
+    d1/            the SQLite SQL and its migrations, for the built-in D1 adapter
+    libsql/        the libSQL adapter, running d1/'s SQL over a libSQL client
     auth.ts        the auth adapter interface
     handoff.ts     the built-in auth adapter: the host's signed token (jwks.ts caches its keys)
     identity.ts    the one place for request identity and permission checks (getViewer, can)
@@ -78,13 +95,15 @@ packages/cherami/  the library that releases ship; it has no dev server of its o
   src/theme/       theme contract: every --ca-* property with its default
   src/config/      brand config types, defaults and resolution
   src/host/        cherami/host: the host's token, return URL check and JWKS helpers
+  src/node/        cherami/node: serve (the board on a Node HTTP server) and nodeAssets (its static files)
   src/cli/         the cherami command: init (a new board's files), upgrade (a newer release), build (UI
-                   plus brand files) and theme (design tokens)
-  src/index.ts     the package entry: createWorker, the adapters and their defaults
+                   plus brand files), theme (design tokens) and migrate (a Node host's migrations)
+  src/index.ts     the package entry: createWorker, createHandler, the adapters and their defaults
   build/           Vite plugin that reads cherami.config.ts at build time
 apps/app/          the board as a runnable app with the example config: dev server, local D1, seed/
 apps/landing/      the project's landing page and docs (Astro, Fumadocs); see apps/landing/README.md
 examples/demo-host/  example host: config, theme.css, custom.css, logo, favicon, dev-host.mjs, tokens/
+examples/node-host/  example host on a Node server with libSQL, run on the built package; smoke.ts is CI's test
 scripts/release.ts   pnpm release
 docs/theming.md      theme contract, brand config and data attributes
 ```
@@ -172,9 +191,9 @@ A hidden post drops out of every public list, status filter, count and Top order
 
 ## Adapters
 
-Storage and sign-in sit behind two small interfaces, so a host can bring its own later. The first release ships one of each.
+Storage and sign-in sit behind two small interfaces, so a host can bring its own. Two database adapters ship, D1 and libSQL, and one auth adapter.
 
-- **Database adapter** (`src/worker/database.ts`): every read and write the board makes, from listing posts to sessions and rate-limit counters. Routes and the web app never touch D1 directly. The built-in adapter is D1 (`src/worker/d1/`), which owns its SQL migrations. Any adapter must pass the shared contract suite in `packages/cherami/test/worker/database-contract.ts`, which the D1 adapter runs in `d1-database.test.ts`.
+- **Database adapter** (`src/worker/database.ts`): every read and write the board makes, from listing posts to sessions and rate-limit counters. Routes and the web app never touch D1 directly. The built-in adapter is D1 (`src/worker/d1/`), which owns the SQL migrations. The libSQL adapter (`src/worker/libsql/`) runs the same SQL and migrations over a libSQL client, so a schema change is written once for both. Any adapter must pass the shared contract suite in `packages/cherami/test/worker/database-contract.ts`, which the D1 adapter runs in `d1-database.test.ts` and the libSQL adapter, in memory and on a file, in `test/node/libsql-database.test.ts`.
 - **Auth adapter** (`src/worker/auth.ts`): `verifyHandoff(credential, now)` turns the host's handoff into a verified user (host user ID and display name, plus a single-use token ID, its expiry, and the sign-in state the host signed in), and `isAdmin(user)` answers the admin question that `can()` asks. The built-in adapter is the signed-token handoff below (`jwtAuth` in `src/worker/handoff.ts`), used whenever the config has `host`. To write another, throw `InvalidHandoff` for a credential that is expired, forged or malformed, and `SignInUnavailable` when it can't be checked right now. The board handles everything after that: single use, the user record, the session and the cookie.
 
 A host passes its own through `createWorker`, which hands them to the one config loader, `loadBoard`. Each is a function of the Worker's bindings and the board config:
@@ -189,7 +208,9 @@ export default createWorker(config, {
 });
 ```
 
-The package exports both interfaces (`Database`, `AuthAdapter`), the built-in adapters (`d1Database`, `jwtAuth`) and the errors they throw. A host tests its own database adapter with the shared contract suite in Vitest:
+On a Node server, `serve` from `cherami/node` takes them as `database` and `auth`; any other platform can pass them to `createHandler(config, { database, auth, assets })`, which takes a standard `Request` and returns a `Response`.
+
+The package exports both interfaces (`Database`, `AuthAdapter`), the built-in adapters (`d1Database`, `libsqlDatabase`, `jwtAuth`) and the errors they throw. A host tests its own database adapter with the shared contract suite in Vitest:
 
 ```ts
 import { databaseContract } from "cherami/testing";
@@ -200,7 +221,7 @@ databaseContract("my adapter", async () => ({
 }));
 ```
 
-Only the D1 adapter ships for now; its migrations are in `node_modules/cherami/dist/migrations`.
+The D1 and libSQL adapters' migrations are in `node_modules/cherami/dist/migrations`: Wrangler applies them to D1, and `cherami migrate` to libSQL.
 
 ## Releasing
 
@@ -221,7 +242,7 @@ Versions follow semver. Each release is a `vX.Y.Z` tag, a section in [CHANGELOG.
 
 ## Data model
 
-The D1 schema (`packages/cherami/src/worker/d1/migrations/`):
+The SQLite schema, for D1 and libSQL (`packages/cherami/src/worker/d1/migrations/`):
 
 - `users`: the host app's user id and display name. No email.
 - `posts`: title, details, status (`open`, `planned`, `in_progress`, `done`, `declined`), a hidden flag, the author and timestamps. `vote_count` is kept in step with `votes` by triggers.

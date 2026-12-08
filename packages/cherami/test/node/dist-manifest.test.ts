@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildFresh, distProblems } from "../../scripts/dist-manifest";
+import { buildFresh, distProblems, ENTRIES } from "../../scripts/dist-manifest";
 
 let dist: string;
 const write = (path: string, text = "") => {
@@ -11,7 +11,8 @@ const write = (path: string, text = "") => {
 };
 // Stands in for the real build: what vite and tsdown write.
 const build = () => {
-  write("lib/index.js");
+  for (const entry of ENTRIES) write(`lib/${entry}.js`, entry === "index" ? 'export * from "./chunk.js";' : "");
+  write("lib/chunk.js");
   write("migrations/0001_initial.sql");
   write("theme/contract.css");
 };
@@ -26,7 +27,11 @@ describe("build:package outputs", () => {
     write("migrations/9999_stale.sql", "DROP TABLE posts;");
     write("theme/old.css");
     const files = buildFresh(dist, build);
-    expect(files).toEqual(["lib/index.js", "migrations/0001_initial.sql", "theme/contract.css"]);
+    expect(files).toEqual([
+      ...["chunk", ...ENTRIES].sort().map((entry) => `lib/${entry}.js`),
+      "migrations/0001_initial.sql",
+      "theme/contract.css",
+    ]);
     expect(existsSync(join(dist, "migrations/9999_stale.sql"))).toBe(false);
     expect(JSON.parse(readFileSync(join(dist, "files.json"), "utf8"))).toEqual(files);
     expect(distProblems(dist)).toEqual([]);
@@ -39,6 +44,19 @@ describe("build:package outputs", () => {
     expect(distProblems(dist)).toEqual([
       "not produced by the build: migrations/9999_stale.sql",
       "missing: theme/contract.css",
+    ]);
+  });
+
+  it("refuses a build missing an entry point, or one whose Workers entry imports Node-only code", () => {
+    buildFresh(dist, () => {
+      build();
+      rmSync(join(dist, "lib/node.js"));
+      write("lib/chunk.js", 'import { readFile } from "node:fs/promises";\nconst client = import("@libsql/client");');
+    });
+    expect(distProblems(dist)).toEqual([
+      "no entry point: lib/node.js",
+      "lib/chunk.js, which Workers hosts bundle, imports node:fs/promises",
+      "lib/chunk.js, which Workers hosts bundle, imports @libsql/client",
     ]);
   });
 

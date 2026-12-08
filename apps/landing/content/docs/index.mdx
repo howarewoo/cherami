@@ -1,9 +1,9 @@
 ---
 title: Overview
-description: Add a feedback board to your project, brand it, and run it on your own Cloudflare account.
+description: Add a feedback board to your project, brand it, and run it on your own Cloudflare account or Node server.
 ---
 
-Cher Ami is a feedback board your project runs itself. People who use your app suggest ideas and vote on them, and you mark what's planned, in progress and done. Each project deploys its own board, usually at `feedback.<your domain>`, as one Cloudflare Worker with one D1 database. Anyone can read it. People signed in to your app arrive signed in, with no second login.
+Cher Ami is a feedback board your project runs itself. People who use your app suggest ideas and vote on them, and you mark what's planned, in progress and done. Each project deploys its own board, usually at `feedback.<your domain>`, as one Cloudflare Worker with one D1 database, or on a Node server with a libSQL database. Anyone can read it. People signed in to your app arrive signed in, with no second login.
 
 ## Start here
 
@@ -16,11 +16,13 @@ Cher Ami is a feedback board your project runs itself. People who use your app s
 - [Moderate the board](/docs/guides/moderation/): admins, statuses, edits and hiding.
 - [Connect an agent](/docs/guides/mcp/) to read the board over MCP.
 - [Install and upgrade](/docs/guides/upgrade/) a release.
+- [Deploy on a Node server](/docs/guides/node/) instead of Cloudflare: Docker, Fly, Railway, Render or any VPS.
 - [Write a database adapter](/docs/guides/database-adapter/) or [an auth adapter](/docs/guides/auth-adapter/).
 
 ## Reference
 
 - [Configuration](/docs/reference/configuration/): every field in `cherami.config.ts`.
+- [The cherami command](/docs/reference/cli/), including `cherami migrate`.
 - [Theme variables](/docs/reference/theme-variables/) and [page parts](/docs/reference/page-parts/).
 - [Adapter interfaces](/docs/reference/adapters/).
 - [Releases](/docs/reference/releases/): versions and what counts as a breaking change.

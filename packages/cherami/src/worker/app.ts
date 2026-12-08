@@ -1,7 +1,7 @@
 import { Hono, type Context } from "hono";
 import { SORTS, STATUSES, type BoardConfig, type Sort, type Status } from "../config/types";
 import { InvalidHandoff, SignInUnavailable } from "./auth";
-import { loadBoard, type Adapters, type Board, type Env } from "./board";
+import { loadBoard, workerInputs, type Adapters, type Board, type Env, type InputsFor } from "./board";
 import { InvalidCursor } from "./database";
 import { renderShell } from "./html";
 import { handleMcp } from "./mcp";
@@ -13,20 +13,31 @@ import { clearedSessionCookie, readSessionToken, sessionCookie, sha256, startSes
 const isSort = (value: string): value is Sort => (SORTS as readonly string[]).includes(value);
 const isStatus = (value: string): value is Status => (STATUSES as readonly string[]).includes(value);
 
-type AppEnv = { Bindings: Env; Variables: { board: Board; viewer: Viewer } };
+/** What a platform entry passes with each request. */
+export interface Platform {
+  /** The board's database, sign-in and static files, for its config (see `loadBoard`). */
+  inputs: InputsFor;
+  /** Keeps background work (pruning) going after the response, where the platform has it. */
+  waitUntil?: ((promise: Promise<unknown>) => void) | undefined;
+  /** The client's IP address, for the per-address rate limits. */
+  clientIp?: string | null | undefined;
+}
+
+type AppEnv = { Bindings: Platform; Variables: { board: Board; viewer: Viewer } };
 
 /**
- * The Worker's routes. A host can pass its own database or auth adapter, and its board config
- * (see `loadBoard`; `createWorker` in ./factory.ts passes both).
+ * The board's routes, on any platform: a standard Request in, a Response out. Platform entries
+ * (`createHandler` in ./handler.ts, `createApp` below for Workers) pass the board's inputs and
+ * the platform's extras with each request.
  */
-export function createApp(adapters: Adapters = {}, boardConfig?: BoardConfig) {
+export function boardRoutes(boardConfig?: BoardConfig) {
   const app = new Hono<AppEnv>();
 
   const noStore = { "cache-control": "no-store" };
   const viewerId = (viewer: Viewer) => (viewer.kind === "user" ? viewer.userId : null);
 
   app.use(async (c, next) => {
-    const board = loadBoard(c.env, c.req.raw, adapters, boardConfig);
+    const board = loadBoard(c.env.inputs, c.req.raw, boardConfig);
     c.set("board", board);
     // Pages and assets don't need to know who is asking; only the API does.
     if (!c.req.path.startsWith("/api/")) {
@@ -70,20 +81,18 @@ export function createApp(adapters: Adapters = {}, boardConfig?: BoardConfig) {
 
   /**
    * Deletes a bounded batch of expired rows after a write, without delaying the response. Every
-   * write adds at most a couple of rows, so pruning on each one keeps the tables bounded.
+   * write adds at most a couple of rows, so pruning on each one keeps the tables bounded. Without
+   * the platform's `waitUntil` (a Node server, say) it still runs, just unawaited; either way a
+   * failure is logged and never reaches the response.
    */
   function pruneAfterWrite(c: Context<AppEnv>) {
-    const pruning = c
-      .get("board")
-      .db.pruneExpired(Date.now())
+    const db = c.get("board").db;
+    const pruning = Promise.resolve()
+      .then(() => db.pruneExpired(Date.now()))
       .catch((error: unknown) => {
         console.error("cherami: pruning expired rows failed", error);
       });
-    try {
-      c.executionCtx.waitUntil(pruning);
-    } catch {
-      // No execution context (some test and embedding setups): it still runs, just unawaited.
-    }
+    c.env.waitUntil?.(pruning);
   }
 
   async function readJson(c: Context<AppEnv>): Promise<unknown> {
@@ -111,7 +120,7 @@ export function createApp(adapters: Adapters = {}, boardConfig?: BoardConfig) {
     if (typeof state !== "string" || state.length === 0 || state.length > 255) {
       return c.json({ error: "state required" }, 400, noStore);
     }
-    const ip = c.req.header("cf-connecting-ip") ?? "unknown";
+    const ip = c.env.clientIp ?? "unknown";
     const tooMany = await limited(c, "exchange", await sha256(`cherami ${ip}`));
     if (tooMany) return tooMany;
 
@@ -269,7 +278,7 @@ export function createApp(adapters: Adapters = {}, boardConfig?: BoardConfig) {
     // Browsers on other sites may not use it (DNS rebinding); agents send no Origin.
     const from = c.req.header("origin");
     if (from && from !== origin) return c.json({ error: "forbidden" }, 403);
-    const ip = c.req.header("cf-connecting-ip") ?? "unknown";
+    const ip = c.env.clientIp ?? "unknown";
     const tooMany = await limited(c, "mcp", await sha256(`cherami ${ip}`));
     if (tooMany) return tooMany;
     pruneAfterWrite(c);
@@ -296,6 +305,22 @@ export function createApp(adapters: Adapters = {}, boardConfig?: BoardConfig) {
   });
 
   return app;
+}
+
+/**
+ * The board as a Worker: `env` gives the board its D1 database and assets binding, or the host's
+ * adapters make them from it (`createWorker` in ./factory.ts passes the host's board config).
+ */
+export function createApp(adapters: Adapters = {}, boardConfig?: BoardConfig) {
+  const routes = boardRoutes(boardConfig);
+  return {
+    fetch: (request: Request, env: Env, ctx?: Pick<ExecutionContext, "waitUntil">) =>
+      routes.fetch(request, {
+        inputs: workerInputs(env, adapters),
+        waitUntil: ctx && ((promise: Promise<unknown>) => ctx.waitUntil(promise)),
+        clientIp: request.headers.get("cf-connecting-ip"),
+      }),
+  };
 }
 
 export const app = createApp();
