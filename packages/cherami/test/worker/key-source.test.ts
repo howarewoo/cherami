@@ -1,12 +1,12 @@
 import { env } from "cloudflare:test";
 import { generateKeyPair, type CryptoKey, type JSONWebKeySet } from "jose";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";
 import example from "../../../../examples/demo-host/cherami.config";
 import { resolveConfig } from "../../src/config/resolve";
 import type { CheramiConfig } from "../../src/config/types";
 import { handoffRedirect, mintHandoffToken, publicJwks } from "../../src/host";
 import { InvalidHandoff, SignInUnavailable } from "../../src/worker/auth";
-import { loadBoard } from "../../src/worker/board";
+import { loadBoard, type Adapters } from "../../src/worker/board";
 import { createWorker } from "../../src/worker/factory";
 import { jwtAuth, verifyHandoff } from "../../src/worker/handoff";
 import { clearJwksCache } from "../../src/worker/jwks";
@@ -103,6 +103,14 @@ describe("jwtAuth with an in-process key source", () => {
   it("needs `host.jwksUrl` when the built-in sign-in has no keys", () => {
     const inputs = () => ({ database: {} as never, assets: { fetch: async () => new Response() } });
     expect(() => loadBoard(inputs, new Request(ORIGIN), board)).toThrow(/`host.jwksUrl` is missing/);
+    expect(() => jwtAuth({ origin: ORIGIN, host: board.host! })).toThrow(/`host.jwksUrl` is missing/);
+  });
+
+  it("keeps the call shape hosts used before `keys`", () => {
+    // Type-level: an adapter factory that passes the resolved config, with no `keys`, compiles unchanged.
+    expectTypeOf(jwtAuth).toBeCallableWith({ origin: ORIGIN, host: resolveConfig(example).host! });
+    const factory: Adapters["auth"] = (_env, resolved) => jwtAuth({ origin: resolved.origin!, host: resolved.host! });
+    expect(factory({} as never, resolveConfig(example))).toMatchObject({ isAdmin: expect.any(Function) });
   });
 });
 

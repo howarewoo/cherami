@@ -152,7 +152,7 @@ Turns your app's sign-in handoff into a verified user, and says who's an admin. 
 
 `keys` is optional: a function returning your app's public key set, `() => Promise<JSONWebKeySet>`, such as `publicJwks` from `cherami/host`. With it, the board calls the function instead of fetching `host.jwksUrl`, so `host.jwksUrl` can be left out of the config. Use it when the board runs in your app's own Worker, where fetching your own domain isn't allowed; see [Mount the board in your own Worker](/docs/guides/sign-in/#mount-the-board-in-your-own-worker).
 
-The keys it returns are treated like fetched ones. They're cached for 10 minutes. A token with a `kid` the cache doesn't have calls the function again, at most every 30 seconds. If the function throws or returns something that isn't a key set, sign-in answers "Sign-in isn't available right now" (`SignInUnavailable`), and keys loaded in the last 24 hours keep working. Without `keys`, `host.jwksUrl` is required and nothing changes.
+The keys it returns are treated like fetched ones. They're cached for 10 minutes. A token with a `kid` the cache doesn't have calls the function again, at most every 30 seconds. If the function throws or returns something that isn't a key set, sign-in answers "Sign-in isn't available right now" (`SignInUnavailable`), and keys loaded in the last 24 hours keep working. Without `keys`, `host.jwksUrl` is required and nothing changes; `jwtAuth` throws "cherami: `host.jwksUrl` is missing" when it has neither.
 
 ### postgresDatabase
 

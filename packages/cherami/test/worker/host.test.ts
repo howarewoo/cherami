@@ -11,7 +11,7 @@ import { resolveConfig } from "../../src/config/resolve";
 // cherami/host against the real board: tokens it mints must pass the board's own verifier.
 const board = resolveConfig(example);
 const ORIGIN = board.origin!;
-const HOST = { ...board.host!, jwksUrl: board.host!.jwksUrl! };
+const HOST = board.host!;
 const STATE = "tab-state-123";
 const RETURN_TO = `${ORIGIN}/posts/1?cherami_state=${STATE}`;
 
@@ -26,7 +26,7 @@ beforeAll(async () => {
 });
 
 beforeEach(async () => {
-  await clearJwksCache(HOST.jwksUrl);
+  await clearJwksCache(HOST.jwksUrl!);
   const jwks = await publicJwks([{ key: privateKey, kid: key.kid, alg: key.alg }]);
   vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
     const url = input instanceof Request ? input.url : String(input);
@@ -91,7 +91,7 @@ describe("cherami/host", () => {
     for (const source of [webCryptoJwk, pair.privateKey, pair.publicKey]) {
       const jwks = await publicJwks([{ key: source, kid: signer.kid, alg }]);
       expect(Object.keys(jwks.keys[0]!).sort()).toEqual(["kty", ...members, "kid", "alg", "use"].sort());
-      await clearJwksCache(HOST.jwksUrl);
+      await clearJwksCache(HOST.jwksUrl!);
       vi.mocked(globalThis.fetch).mockImplementation(async () => jwksResponse(jwks));
       const token = await mintHandoffToken({
         boardOrigin: ORIGIN,

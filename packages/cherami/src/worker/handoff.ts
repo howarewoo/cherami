@@ -31,7 +31,7 @@ const isId = (value: unknown): value is string =>
 export async function verifyHandoff(token: string, options: JwtAuthOptions & { now?: number }): Promise<Handoff> {
   const { origin, host } = options;
   const now = options.now ?? Date.now();
-  const source: KeySource = options.keys ? { id: origin, keys: options.keys } : options.host.jwksUrl;
+  const source = keySource(options);
   const verify = async (force: boolean) =>
     jwtVerify(token, createLocalJWKSet(await getJwks(source, { force, now })), {
       audience: origin,
@@ -70,12 +70,21 @@ export async function verifyHandoff(token: string, options: JwtAuthOptions & { n
 /**
  * Options for `jwtAuth`: the board's origin (the token audience), its resolved `host` config, and
  * optionally `keys`, the host's public key set given in-process instead of fetched from
- * `host.jwksUrl`. Without `keys`, `host.jwksUrl` is required.
+ * `host.jwksUrl`. Without `keys`, `host.jwksUrl` must be set.
  */
-export type JwtAuthOptions = { origin: string } & (
-  | { host: ResolvedHost & { jwksUrl: string }; keys?: undefined }
-  | { host: ResolvedHost; keys: () => Promise<JSONWebKeySet> }
-);
+export interface JwtAuthOptions {
+  origin: string;
+  host: ResolvedHost;
+  keys?: () => Promise<JSONWebKeySet>;
+}
+
+function keySource({ origin, host, keys }: JwtAuthOptions): KeySource {
+  if (keys) return { id: origin, keys };
+  if (host.jwksUrl) return host.jwksUrl;
+  throw new Error(
+    "cherami: `host.jwksUrl` is missing. Set it, or pass an auth adapter that gives the keys in-process: `jwtAuth({ origin, host, keys })`",
+  );
+}
 
 /**
  * The built-in auth adapter: the host's server signs a short-lived JWT for a signed-in user, and
@@ -84,6 +93,7 @@ export type JwtAuthOptions = { origin: string } & (
  * domain; they're cached and reloaded for an unknown key ID like fetched keys.
  */
 export function jwtAuth(options: JwtAuthOptions): AuthAdapter {
+  keySource(options);
   return {
     verifyHandoff: (token, now) => verifyHandoff(token, { ...options, now }),
     isAdmin: (user) => options.host.adminUserIds.includes(user.hostUserId),
