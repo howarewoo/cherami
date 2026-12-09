@@ -120,6 +120,15 @@
     color: var(--ca-color-text);
     text-decoration: none;
   }
+  /* A logo with a dark version sits in a <picture>: without a box of its own, the logo is still
+     the grid item that centres, rather than an inline image on the row's baseline. Its <source>
+     would then be an empty grid item with a gap of its own. */
+  [data-ca="brand"] > picture {
+    display: contents;
+  }
+  [data-ca="brand"] > picture > source {
+    display: none;
+  }
   [data-ca="logo"] {
     display: block;
     width: var(--ca-size-logo);

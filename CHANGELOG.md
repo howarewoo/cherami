@@ -15,6 +15,11 @@ Cher Ami is now licensed under the GNU AGPL v3 (`AGPL-3.0-only`) instead of MIT,
 
 - `poweredBy` and `labels.poweredBy` are ignored: no setting hides the notice or changes its text. They still type-check, and the board logs a warning once when a config sets either; remove them.
 
+### Fixed
+
+- A logo with a dark version (`logo.srcDark`) is centred on the board name in the header, instead of sitting about 6–8px above it. The "Feedback" label stays on the name's baseline.
+- The account menu's Sign out label is centred in its row, so the space under it is the menu's padding and no more.
+
 ### Contributors
 
 These change only how the repository is developed.
