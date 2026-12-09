@@ -2,6 +2,14 @@
 
 All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://semver.org/); each release is a `vX.Y.Z` tag that hosts install with `pnpm add github:howarewoo/cherami#vX.Y.Z`. To release, rename `Unreleased` to the version and date (`## [0.1.0] - 2027-01-15`), merge that to main, and run `pnpm release` (see the README).
 
+## [Unreleased]
+
+### Contributors
+
+These change only how the repository is developed.
+
+- The landing page and docs moved to Cher Ami's own Cloudflare account as the `landing` Worker, at https://landing.cher-ami.workers.dev, still deployed by Workers Builds. The demo board (`apps/app`) is set up as the `app` Worker in the same account, not deployed yet. Both Wrangler configs pin the account. The landing build no longer reads `APP_ORIGIN`.
+
 ## [0.4.0] - 2026-12-08
 
 Sign-in is simpler. The board and your app can share one secret, `CHERAMI_SECRET`, and `signInHandler` from `cherami/host` is your app's whole sign-in route: no key pair to make, no key set to publish and no `host.jwksUrl` to set. With `host.autoSignIn`, people already signed in to your app open the board signed in, with no Sign in tap, and `createLaunchUrl` makes a link that opens the board signed in from a native app. A board can also live on a path of your site, such as `https://lantern.example/feedback`, from one setting, `url`; people can attach up to 4 images to a new post when you turn uploads on; and `cherami check` tests a live board and your app's sign-in route after a deploy.

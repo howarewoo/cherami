@@ -5,7 +5,7 @@
     "dev": {
       "cache": false,
       "persistent": true,
-      "passThroughEnv": ["CHERAMI_CONFIG", "CHERAMI_ORIGIN", "SITE_ORIGIN", "APP_ORIGIN"]
+      "passThroughEnv": ["CHERAMI_CONFIG", "CHERAMI_ORIGIN", "SITE_ORIGIN"]
     }
   }
 }

@@ -9,15 +9,14 @@ interface Assets {
 export interface Env {
   ASSETS: Assets;
   SITE_ORIGIN?: string;
-  APP_ORIGIN?: string;
 }
 
 /**
- * One Worker for Cher Ami's own hosts (woostack's single-Worker topology). It runs before any
- * asset lookup, because the assets binding matches paths, not hostnames:
+ * The `landing` Worker: Cher Ami's landing page and docs on one host. The demo board is its own
+ * Worker (apps/app). This runs before any asset lookup, because the assets binding matches paths,
+ * not hostnames:
  *
- * - The root host (SITE_ORIGIN) serves the prerendered site from the internal /site/ namespace.
- * - The app host (APP_ORIGIN) is reserved for a later live demo board and serves nothing yet.
+ * - The site's host (SITE_ORIGIN) serves the prerendered site from the internal /site/ namespace.
  * - Any other host is rejected.
  *
  * Automatic HTML handling is off, so this also owns the canonical trailing-slash redirects, the

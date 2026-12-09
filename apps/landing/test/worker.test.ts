@@ -18,7 +18,7 @@ const ASSETS = {
     return body === undefined ? new Response("", { status: 404 }) : new Response(body, { status: 200 });
   },
 };
-const env = { ASSETS, SITE_ORIGIN: "https://cherami.example", APP_ORIGIN: "https://demo.cherami.example" };
+const env = { ASSETS, SITE_ORIGIN: "https://cherami.example" };
 const get = (url: string, init?: RequestInit) => worker.fetch(new Request(url, init), env);
 
 describe("site Worker", () => {
@@ -84,7 +84,7 @@ describe("site Worker", () => {
     }
   });
 
-  it("rejects other methods, the reserved app host and unknown hosts", async () => {
+  it("rejects other methods and unknown hosts", async () => {
     assert.equal((await get("https://cherami.example/", { method: "POST" })).status, 405);
     for (const url of ["https://demo.cherami.example/", "https://other.example/", "https://cherami.example.evil/"]) {
       asked.length = 0;

@@ -1,6 +1,8 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "cherami-app",
+  // Must match the Worker's name in Workers Builds. The account pins deploys to Cher Ami's own account.
+  "name": "app",
+  "account_id": "9476449d5c78b13237a8bac6fe9d3455",
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-01",
   "observability": { "enabled": true },

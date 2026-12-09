@@ -67,7 +67,7 @@ async function wranglerDev(env: NodeJS.ProcessEnv, persist: string): Promise<Chi
       "wrangler",
       "dev",
       "--config",
-      "dist/cherami_app/wrangler.json",
+      "dist/app/wrangler.json",
       "--persist-to",
       persist,
       "--ip",
@@ -122,7 +122,7 @@ async function runAt(boardUrl: string, autoSignIn: boolean) {
       "pnpm",
       ["exec", "wrangler", "d1", "migrations", "apply", "DB", "--local"].concat([
         "--config",
-        "dist/cherami_app/wrangler.json",
+        "dist/app/wrangler.json",
         "--persist-to",
         persist,
       ]),
