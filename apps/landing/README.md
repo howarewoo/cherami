@@ -63,15 +63,15 @@ Search loads its static index from `/docs/search-index.json`.
 
 ## Deploy (Workers Builds)
 
-Cloudflare Workers Builds builds and deploys each Worker from `howarewoo/cherami`, in Cher Ami's account. There's no deploy workflow in GitHub Actions and no deploy token in the repository. Each build runs from the repository root, so it installs the pnpm workspace from the root lockfile. pnpm's version comes from `packageManager` in the root `package.json`, and Node from the build image default.
+Cloudflare Workers Builds builds and deploys each Worker from `woostack-labs/cherami`, in Cher Ami's account. There's no deploy workflow in GitHub Actions and no deploy token in the repository. Each build runs from the repository root, so it installs the pnpm workspace from the root lockfile. pnpm's version comes from `packageManager` in the root `package.json`, and Node from the build image default.
 
-To connect a Worker: in Cher Ami's account, open **Workers & Pages** > the Worker > **Settings** > **Build**, connect `howarewoo/cherami`, and enter its settings below.
+To connect a Worker: in Cher Ami's account, open **Workers & Pages** > the Worker > **Settings** > **Build**, connect `woostack-labs/cherami`, and enter its settings below.
 
 ### `landing`
 
 | Setting                      | Value                                                                                       |
 | ---------------------------- | ------------------------------------------------------------------------------------------- |
-| Git repository               | `howarewoo/cherami`                                                                         |
+| Git repository               | `woostack-labs/cherami`                                                                     |
 | Production branch            | `main`                                                                                      |
 | Root directory               | `/` (the repository root, not `/apps/landing`)                                              |
 | Build command                | `pnpm --filter cherami-landing build` (Astro, then the assembly)                            |

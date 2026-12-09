@@ -2,12 +2,12 @@
 // See LICENSE for the additional term under section 7(b).
 import cherami from "cherami/package.json" with { type: "json" };
 
-/** A release install spec in the docs, such as `github:howarewoo/cherami#v0.1.0`. */
-const INSTALL_SPEC = /github:howarewoo\/cherami#v\d+\.\d+\.\d+/g;
+/** A release install spec in the docs, such as `github:woostack-labs/cherami#v0.1.0`. */
+const INSTALL_SPEC = /github:woostack-labs\/cherami#v\d+\.\d+\.\d+/g;
 
 /** The docs' install lines name the current release, read from the package like the landing page. */
 export const withCurrentVersion = (text: string) =>
-  text.replace(INSTALL_SPEC, `github:howarewoo/cherami#v${cherami.version}`);
+  text.replace(INSTALL_SPEC, `github:woostack-labs/cherami#v${cherami.version}`);
 
 type Literal = { type: string; value: string; lang?: string | null; meta?: string | null };
 type Context = { replaceNode: (node: Literal, next: Literal) => void };

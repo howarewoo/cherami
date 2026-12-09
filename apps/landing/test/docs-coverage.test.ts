@@ -146,8 +146,8 @@ describe("docs coverage", () => {
     const { version } = JSON.parse(
       readFileSync(new URL("../../../packages/cherami/package.json", import.meta.url), "utf8"),
     );
-    const lines = allDocs.match(/github:howarewoo\/cherami#v\d+\.\d+\.\d+/g) ?? [];
+    const lines = allDocs.match(/github:woostack-labs\/cherami#v\d+\.\d+\.\d+/g) ?? [];
     assert.ok(lines.length >= 3);
-    assert.deepEqual([...new Set(lines.map(withCurrentVersion))], [`github:howarewoo/cherami#v${version}`]);
+    assert.deepEqual([...new Set(lines.map(withCurrentVersion))], [`github:woostack-labs/cherami#v${version}`]);
   });
 });

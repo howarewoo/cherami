@@ -49,7 +49,7 @@ Boards now serve MCP.
 
 The first release.
 
-[0.1.0]: https://github.com/howarewoo/cherami/releases/tag/v0.1.0
+[0.1.0]: https://github.com/woostack-labs/cherami/releases/tag/v0.1.0
 `;
 
 describe("versions", () => {
@@ -99,10 +99,10 @@ describe("package managers", () => {
     expect(detectPackageManager(join(dir, "apps/feedback"))).toBe("pnpm");
     writeFileSync(join(dir, "apps/feedback/package-lock.json"), "");
     expect(detectPackageManager(join(dir, "apps/feedback"))).toBe("npm");
-    expect(installCommand("pnpm", "github:howarewoo/cherami#v1.0.0", false)).toEqual([
+    expect(installCommand("pnpm", "github:woostack-labs/cherami#v1.0.0", false)).toEqual([
       "pnpm",
       "add",
-      "github:howarewoo/cherami#v1.0.0",
+      "github:woostack-labs/cherami#v1.0.0",
     ]);
     expect(installCommand("yarn", "x", true)).toEqual(["yarn", "add", "--dev", "x"]);
   });
@@ -151,7 +151,7 @@ describe("cherami upgrade", () => {
     writeInstalled();
     writeFileSync(
       join(dir, "package.json"),
-      JSON.stringify({ dependencies: { cherami: "github:howarewoo/cherami#v0.1.0" }, scripts: { deploy: "x" } }),
+      JSON.stringify({ dependencies: { cherami: "github:woostack-labs/cherami#v0.1.0" }, scripts: { deploy: "x" } }),
     );
     writeFileSync(join(dir, "pnpm-lock.yaml"), "");
   });
@@ -174,7 +174,7 @@ describe("cherami upgrade", () => {
 
   it("installs the newest release and prints the changelog, breaking changes and new migrations", async () => {
     expect(await upgrade({ cwd: dir, check: false }, io())).toBe(0);
-    expect(installs).toEqual([["pnpm", "add", "github:howarewoo/cherami#v0.3.0"]]);
+    expect(installs).toEqual([["pnpm", "add", "github:woostack-labs/cherami#v0.3.0"]]);
     const output = logs.join("\n");
     expect(output).toContain("## [0.3.0] - 2027-01-10");
     expect(output).toContain("## [0.2.0] - 2026-12-07");
@@ -188,11 +188,11 @@ describe("cherami upgrade", () => {
 
   it("--to moves to that release, even an older one", async () => {
     expect(await upgrade({ cwd: dir, check: false, to: "v0.2.0" }, io())).toBe(0);
-    expect(installs.at(-1)).toEqual(["pnpm", "add", "github:howarewoo/cherami#v0.2.0"]);
+    expect(installs.at(-1)).toEqual(["pnpm", "add", "github:woostack-labs/cherami#v0.2.0"]);
     expect(logs.join("\n")).toContain("## [0.2.0]");
     expect(logs.join("\n")).not.toContain("## [0.3.0]");
     expect(await upgrade({ cwd: dir, check: false, to: "v0.1.0" }, io())).toBe(0);
-    expect(installs.at(-1)).toEqual(["pnpm", "add", "github:howarewoo/cherami#v0.1.0"]);
+    expect(installs.at(-1)).toEqual(["pnpm", "add", "github:woostack-labs/cherami#v0.1.0"]);
     expect(logs.at(-1)).toContain("an older version than v0.2.0");
   });
 

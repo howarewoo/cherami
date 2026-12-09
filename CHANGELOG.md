@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://semver.org/); each release is a `vX.Y.Z` tag that hosts install with `pnpm add github:howarewoo/cherami#vX.Y.Z`. To release, rename `Unreleased` to the version and date (`## [0.1.0] - 2027-01-15`), merge that to main, and run `pnpm release` (see the README).
+All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://semver.org/); each release is a `vX.Y.Z` tag that hosts install with `pnpm add github:woostack-labs/cherami#vX.Y.Z`. To release, rename `Unreleased` to the version and date (`## [0.1.0] - 2027-01-15`), merge that to main, and run `pnpm release` (see the README).
 
 ## [Unreleased]
 
@@ -8,6 +8,7 @@ Cher Ami is now licensed under the GNU AGPL v3 (`AGPL-3.0-only`) instead of MIT,
 
 ### Changed
 
+- The repository moved to [woostack-labs/cherami](https://github.com/woostack-labs/cherami). Install lines are now `github:woostack-labs/cherami#<tag>`, and `cherami upgrade` and `cherami upgrade --check` read tags from there. Old URLs and install lines redirect, so boards that pin the old path keep working.
 - The license is `AGPL-3.0-only` with an additional term under its section 7(b) requiring the "Powered by Cher Ami" notice, with its link, on every page a board serves (LICENSE). The `license` field of the package and of the release `package.json` says so. `cherami/host` (`src/host/` and the `src/config/location.ts` it uses) and every file `cherami init` writes, plus the theme `cherami theme` writes, are MIT; each file now starts with an SPDX header saying which license it's under.
 - The footer's "Feedback board by Cher Ami" credit is now a "Powered by Cher Ami" link to the project, with the Cher Ami mark, on every page: the list, a post, an admin's views and behind the sign-in sheet. It's small and muted, a 44px tap target, and styled by the theme contract; custom CSS can restyle it through `data-ca="powered-by"`.
 

@@ -10,7 +10,7 @@ Cher Ami has no npm package. Each release is a git tag, such as `v1.2.3`, that y
 In the board's folder, install the tag:
 
 ```sh
-pnpm add github:howarewoo/cherami#v0.4.0
+pnpm add github:woostack-labs/cherami#v0.4.0
 ```
 
 pnpm records the tag and its commit in your lockfile, so every install gets the same files. The package runs no install scripts, so pnpm 10 doesn't ask you to approve it.
@@ -25,7 +25,7 @@ Install the same tag in your app's server too if it uses `cherami/host`.
    pnpm exec cherami upgrade
    ```
 
-   It finds the newest release tag, installs it with your folder's package manager, and prints the [changelog](https://github.com/howarewoo/cherami/blob/main/CHANGELOG.md) sections between your old version and the new one. Read them: they say what changed and anything you need to update, and `upgrade` calls out breaking changes and new migrations at the end. If you're already on the newest release, it says so and changes nothing.
+   It finds the newest release tag, installs it with your folder's package manager, and prints the [changelog](https://github.com/woostack-labs/cherami/blob/main/CHANGELOG.md) sections between your old version and the new one. Read them: they say what changed and anything you need to update, and `upgrade` calls out breaking changes and new migrations at the end. If you're already on the newest release, it says so and changes nothing.
 
    To move to a particular version, add `--to vX.Y.Z`.
 
@@ -60,7 +60,7 @@ Keep your app's `cherami/host` on the same tag as the board: run `cherami upgrad
 
 Releases are git tags, so no package registry tells you about them. `pnpm exec cherami upgrade --check` only reports: it exits with 0 when you're on the newest release and 2 when there's a newer one, so a scheduled CI job can flag it. [The cherami command](/docs/reference/cli/#cherami-upgrade) has every option and exit code.
 
-To upgrade by hand instead, install the new tag with `pnpm add github:howarewoo/cherami#vX.Y.Z` and follow steps 2 and 3.
+To upgrade by hand instead, install the new tag with `pnpm add github:woostack-labs/cherami#vX.Y.Z` and follow steps 2 and 3.
 
 ## Migrations
 

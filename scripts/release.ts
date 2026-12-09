@@ -8,7 +8,7 @@
 //   pnpm release notes v1.2.3    prints a version's notes from CHANGELOG.md
 //
 // Release tags point at a release commit: the released main commit plus the built package in
-// dist/ and a package.json for installing (`pnpm add github:howarewoo/cherami#v1.2.3`). Main
+// dist/ and a package.json for installing (`pnpm add github:woostack-labs/cherami#v1.2.3`). Main
 // never holds build output. The tag-triggered workflow (.github/workflows/release.yml) runs the
 // same checks on a GitHub-hosted runner as an independent check of the tag; this script is how a
 // release happens.

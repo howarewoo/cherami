@@ -31,7 +31,7 @@ export const INIT_SCRIPTS = {
 };
 
 const DEFAULT_URL = "http://localhost:8787";
-const SIGN_IN_GUIDE = "https://github.com/howarewoo/cherami/blob/main/apps/landing/content/docs/guides/sign-in.mdx";
+const SIGN_IN_GUIDE = "https://github.com/woostack-labs/cherami/blob/main/apps/landing/content/docs/guides/sign-in.mdx";
 
 /** The Worker and database name: lantern-feedback for Lantern. */
 export const workerName = (name: string) =>
@@ -351,7 +351,7 @@ export async function init(options: InitOptions) {
   const packagePath = join(cwd, "package.json");
   if (!existsSync(packagePath)) {
     throw new Error(
-      "cherami init: no package.json here. Run it in the board's folder, after pnpm add github:howarewoo/cherami#vX.Y.Z",
+      "cherami init: no package.json here. Run it in the board's folder, after pnpm add github:woostack-labs/cherami#vX.Y.Z",
     );
   }
   const pkg = JSON.parse(readFileSync(packagePath, "utf8")) as { type?: string; scripts?: Record<string, string> };
@@ -450,7 +450,7 @@ function secretSteps(answers: InitAnswers, version: string) {
     `locally, copy the line into its own ${DEV_VARS} or .env.`,
     "",
     `Then add one route to ${answers.name}'s server with cherami/host, installed there at the same tag`,
-    `(pnpm add github:howarewoo/cherami#v${version}). cherami init doesn't change your app:`,
+    `(pnpm add github:woostack-labs/cherami#v${version}). cherami init doesn't change your app:`,
     "",
     `  import { signInHandler } from "cherami/host";`,
     "",
@@ -478,7 +478,7 @@ function keyPairSteps(answers: InitAnswers, version: string) {
   return [
     "",
     `Sign-in needs two routes on ${answers.name}'s server. cherami init doesn't change your app; add them with cherami/host,`,
-    `installed there at the same tag (pnpm add github:howarewoo/cherami#v${version}):`,
+    `installed there at the same tag (pnpm add github:woostack-labs/cherami#v${version}):`,
     "",
     `  import { handoffRedirect, isNoPrompt, jwksResponse, publicJwks } from "cherami/host";`,
     "",

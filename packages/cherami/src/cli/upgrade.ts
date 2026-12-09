@@ -6,8 +6,8 @@
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 
-export const REPOSITORY = "https://github.com/howarewoo/cherami";
-export const installSpec = (tag: string) => `github:howarewoo/cherami#${tag}`;
+export const REPOSITORY = "https://github.com/woostack-labs/cherami";
+export const installSpec = (tag: string) => `github:woostack-labs/cherami#${tag}`;
 
 /** `--check`'s exit code when a newer release exists. 0 means current, 1 an error. */
 export const EXIT_NEWER = 2;
