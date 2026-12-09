@@ -1,0 +1,23 @@
+{
+  "name": "cherami-feedback",
+  "private": true,
+  "description": "Cher Ami's own feedback board, https://feedback.cher-ami.workers.dev, with sign-in with GitHub. Runs a release tag of cherami, not the workspace package.",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler d1 migrations apply DB --local && wrangler dev dev/worker.ts",
+    "deploy": "wrangler d1 migrations apply DB --remote && wrangler deploy",
+    "build:check": "wrangler deploy --dry-run",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "cherami": "github:woostack-labs/cherami#v0.5.0"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261203.1",
+    "typescript": "^5.9.3",
+    "vitest": "^4.1.12",
+    "wrangler": "^4.171.0"
+  }
+}

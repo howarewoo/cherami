@@ -1,0 +1,7 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* See LICENSE for the additional term under section 7(b). */
+/* The GitHub mark on "Sign in with GitHub", in place of the board's logo. The board sets the mark's
+   mask as an inline style, so this needs !important. */
+[data-ca="sign-in-button"] .ca-brand-mark {
+  mask-image: url("./github-mark.svg") !important;
+}

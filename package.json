@@ -4,7 +4,7 @@
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
-    "dev": "turbo run dev",
+    "dev": "turbo run dev --filter=!cherami-feedback",
     "build:package": "pnpm --filter ./packages/cherami build:package",
     "release": "node scripts/release.ts",
     "lint": "oxlint && pnpm -r lint:css",
