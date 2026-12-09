@@ -90,7 +90,10 @@
     font-size: var(--ca-font-size-sm);
     font-weight: var(--ca-font-weight-medium);
   }
+  /* A flex row, so the label centres in the 44px target instead of sitting at its top. */
   [data-ca="sign-out"] {
+    display: flex;
+    align-items: center;
     min-height: var(--ca-size-target);
     padding-inline: var(--ca-space-3);
     border: 0;

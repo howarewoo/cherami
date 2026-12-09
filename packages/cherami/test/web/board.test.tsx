@@ -272,6 +272,13 @@ describe("brand config", () => {
       within(screen.getByRole("navigation", { name: "Status" })).getByRole("link", { name: "Shipped" }),
     ).toBeTruthy();
   });
+
+  it("puts a logo with a dark version straight in the brand link, in a <picture>", async () => {
+    renderApp({ name: "Acme", logo: { src: "./logo.svg", srcDark: "./logo-dark.svg" } });
+    // The header CSS gives `[data-ca="brand"] > picture` no box, so the logo still centres on the name.
+    const picture = (await screen.findByRole("link", { name: /^Acme/ })).querySelector(":scope > picture");
+    expect(picture?.querySelector('source[media="(prefers-color-scheme: dark)"] + img[data-ca="logo"]')).toBeTruthy();
+  });
 });
 
 describe("the Powered by Cher Ami notice", () => {
