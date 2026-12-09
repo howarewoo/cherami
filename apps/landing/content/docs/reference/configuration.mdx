@@ -17,6 +17,10 @@ export default defineConfig({
   logo: { src: "./logo.svg", srcDark: "./logo-dark.svg", alt: "" },
   favicon: "./favicon.svg",
   backLink: { label: "Back to Lantern", href: "https://lantern.example" },
+  newPostNote: {
+    text: "Found a bug?",
+    link: { label: "Tell Lantern support", href: "https://lantern.example/support" },
+  },
   theme: "./theme.css",
   customCss: "./custom.css",
   files: ["./fonts/lantern-sans.woff2"],
@@ -67,6 +71,7 @@ The address decides three things for sign-in:
 | `label`       | `string`                          | none       | A quiet label beside the name, such as "Feedback". Also starts the page title.                                                                                                                                                                                                                                                                        |
 | `colorScheme` | `"system"`, `"light"` or `"dark"` | `"system"` | `"system"` follows the visitor's setting. `"light"` or `"dark"` forces one.                                                                                                                                                                                                                                                                           |
 | `backLink`    | `{ label, href }`                 | none       | A link back to your app in the header.                                                                                                                                                                                                                                                                                                                |
+| `newPostNote` | `{ text, link? }`                 | none       | A short note at the top of the New post sheet, above the Title field, such as "Found a bug? Tell Lantern support". See [The New post note](#the-new-post-note).                                                                                                                                                                                       |
 | `poweredBy`   | `boolean`                         | none       | Deprecated and ignored: every page shows the "Powered by Cher Ami" notice, which the [license](/docs/reference/license/) requires. The board logs a warning when it's set.                                                                                                                                                                            |
 | `labels`      | object                            | `{}`       | Changes any text on the board. See [Labels](#labels).                                                                                                                                                                                                                                                                                                 |
 | `mcp`         | `boolean`                         | `true`     | Serves the read-only MCP server at `/mcp` under the board's address, so agents can read the board. `false` answers 404 there. See [Connect an agent](/docs/guides/mcp/).                                                                                                                                                                              |
@@ -80,6 +85,26 @@ Every page shows a "Powered by Cher Ami" link in its footer, which the [license]
 | ---------------- | -------- | ----------------------------------------- |
 | `backLink.label` | `string` | The link text, such as "Back to Lantern". |
 | `backLink.href`  | `string` | Where it goes.                            |
+
+### The New post note
+
+`newPostNote` puts one line at the top of the New post sheet, above the Title field, so people read it before they start typing. Use it to send something elsewhere, such as bug reports to your support page:
+
+```ts
+newPostNote: {
+  text: "Found a bug?",
+  link: { label: "Tell Lantern support", href: "https://lantern.example/support" },
+},
+```
+
+The sheet shows "Found a bug? Tell Lantern support", in the same muted small text as "Posting as", with only the link's words underlined. The link opens in a new tab, so a draft in the sheet stays. An admin's Edit post sheet doesn't show the note. Without `newPostNote`, the sheet is the same as before. Custom CSS can restyle it through `data-ca="post-note"`.
+
+| Field                    | Type     | Default  | Effect                                                                                                                     |
+| ------------------------ | -------- | -------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `newPostNote.text`       | `string` | required | The note's text, such as "Found a bug?". Plain text.                                                                       |
+| `newPostNote.link`       | object   | none     | A link after the text. Leave it out for a note with no link.                                                               |
+| `newPostNote.link.label` | `string` | required | The link's words, such as "Tell Lantern support".                                                                          |
+| `newPostNote.link.href`  | `string` | required | Where it goes. Must be a full `http(s)` address, such as `https://lantern.example/support`; anything else stops the build. |
 
 ## Brand files
 
@@ -170,6 +195,7 @@ These messages stop `cherami build` or the Worker's start. A Worker gets its bin
 | cherami: set the board's address in `url` or `origin`, not both                                                                                                                               | Keep `url` and remove `origin`.                                                                                                                                                          |
 | cherami: `origin` can't have a path; to serve the board under one, set `url: "\{address\}"` instead                                                                                           | Rename `origin` to `url`.                                                                                                                                                                |
 | cherami: `url` must be the board's address, such as https://feedback.example.com or https://example.com/feedback                                                                              | Use a full `http(s)` URL. The other `url` messages name what's wrong: a query, a fragment, user info, a backslash, an empty, `.` or `..` path segment, or a character a path can't have. |
+| cherami: `newPostNote.link.href` must be a full http(s) address, such as https://example.com/issues                                                                                           | Use the full address, starting with `https://`, such as `https://lantern.example/support`.                                                                                               |
 | cherami: `host.signInUrl` must contain \{returnTo\}, where the board puts its return URL                                                                                                      | Add `{returnTo}` to `host.signInUrl`.                                                                                                                                                    |
 | cherami: `host.jwksUrl` is not a valid URL                                                                                                                                                    | Use a full URL, such as `https://lantern.example/.well-known/jwks.json`.                                                                                                                 |
 | cherami: `host.algorithms` accepts public-key algorithms only (got \{algorithms\})                                                                                                            | Remove `HS256` and other shared-secret algorithms from `host.algorithms`.                                                                                                                |

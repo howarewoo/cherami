@@ -9,6 +9,7 @@ export type {
   CheramiConfig,
   HostConfig,
   Labels,
+  NewPostNote,
   PublicConfig,
   Sort,
   Status,

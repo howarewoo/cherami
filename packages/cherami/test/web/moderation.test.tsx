@@ -280,12 +280,14 @@ describe("the Powered by Cher Ami notice", () => {
 describe("the post page", () => {
   it("edits the title and details in the post dialog, keeping edits when a save fails", async () => {
     history.replaceState(null, "", "/posts/1");
-    renderApp();
+    // The New post note is for new posts only: the Edit post sheet leaves it out.
+    render(<App config={{ ...config, newPostNote: { text: "Found a bug?" } }} />);
     expect(await screen.findByRole("heading", { level: 1, name: "Export as CSV" })).toBeTruthy();
     const menu = await openMenu("Export as CSV");
     await userEvent.click(within(menu).getByRole("menuitem", { name: "Edit post…" }));
     const dialog = await screen.findByRole("dialog", { name: "Edit post" });
     expect(within(dialog).getByText("Edits keep Maya R. as the author.")).toBeTruthy();
+    expect(dialog.querySelector('[data-ca="post-note"]')).toBeNull();
     const title = within(dialog).getByLabelText("Title");
     await userEvent.clear(title);
     await userEvent.type(title, "Export your history as CSV");

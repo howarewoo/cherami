@@ -2,7 +2,7 @@
 // See LICENSE for the additional term under section 7(b).
 import { DEFAULT_LABELS } from "./defaults.ts";
 import { parseLocation, type BoardLocation } from "./location.ts";
-import type { BoardConfig, CheramiConfig, HostConfig, PublicConfig, ResolvedHost } from "./types.ts";
+import type { BoardConfig, CheramiConfig, HostConfig, NewPostNote, PublicConfig, ResolvedHost } from "./types.ts";
 
 const DEFAULT_ALGORITHMS = ["RS256", "ES256"];
 const ASYMMETRIC = /^(RS|PS|ES)(256|384|512)$|^EdDSA$|^Ed25519$/;
@@ -103,6 +103,8 @@ export function resolveConfig(config: CheramiConfig, assetUrl: (path: string) =>
       : null,
     favicon: config.favicon ? asset(config.favicon) : null,
     backLink: config.backLink ?? null,
+    // Only when set, so a board without it gets the same page as before.
+    ...(config.newPostNote ? { newPostNote: checkNewPostNote(config.newPostNote) } : {}),
     colorScheme: config.colorScheme ?? "system",
     labels: {
       ...DEFAULT_LABELS,
@@ -139,6 +141,17 @@ function resolveHost(host: HostConfig, origin: string | null): ResolvedHost {
     algorithms,
     adminUserIds: host.adminUserIds ?? [],
   };
+}
+
+/** The New post note, as written, once its link is a full http(s) address. */
+function checkNewPostNote(note: NewPostNote): NewPostNote {
+  const href = note.link?.href;
+  if (href !== undefined && !(URL.canParse(href) && /^https?:$/.test(new URL(href).protocol))) {
+    throw new Error(
+      "cherami: `newPostNote.link.href` must be a full http(s) address, such as https://example.com/issues",
+    );
+  }
+  return note;
 }
 
 /** The subset of the board config sent to the browser. */

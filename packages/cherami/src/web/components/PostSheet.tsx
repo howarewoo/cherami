@@ -28,9 +28,11 @@ export function PostSheet(props: {
   returnFocus: () => HTMLElement | null | false;
   editing?: Pick<PostDetail, "id" | "title" | "details" | "author"> | null;
 }) {
-  const { labels, images } = useConfig();
+  const { labels, images, newPostNote } = useConfig();
   const auth = useAuth();
   const editing = props.editing ?? null;
+  // The host's note is for new posts only, not an admin's edit.
+  const note = editing ? undefined : newPostNote;
   const uploads = useImageUploads();
   const withImages = images && !editing;
   // Post was pressed while images were still uploading: it posts once they finish.
@@ -223,6 +225,19 @@ export function PostSheet(props: {
         {message ? (
           <p className="ca-form-message" role="alert" tabIndex={-1} ref={messageRef}>
             {message}
+          </p>
+        ) : null}
+        {note ? (
+          <p data-ca="post-note">
+            {note.text}
+            {note.link ? (
+              <>
+                {" "}
+                <a href={note.link.href} target="_blank" rel="noopener noreferrer">
+                  {note.link.label}
+                </a>
+              </>
+            ) : null}
           </p>
         ) : null}
         {field("title")}
