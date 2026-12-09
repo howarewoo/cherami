@@ -55,6 +55,12 @@ importers:
         specifier: ^4.171.0
         version: 4.171.0(@cloudflare/workers-types@5.20261203.1)(@types/node@26.6.11)(vitest@4.1.12(@edge-runtime/vm@3.2.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.9.1)))
 
+  apps/feedback:
+    dependencies:
+      cherami:
+        specifier: github:woostack-labs/cherami#v0.5.0
+        version: https://codeload.github.com/woostack-labs/cherami/tar.gz/a71949c2572b6997715e7b73b46555440340b525(@libsql/client@0.18.0)(@vercel/functions@3.12.2(ws@8.23.1))(pg@8.23.1)(vitest@4.1.12(@edge-runtime/vm@3.2.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.9.1)))
+
   apps/landing:
     dependencies:
       '@astrojs/react':
@@ -3150,6 +3156,26 @@ packages:
 
   character-reference-invalid@2.0.1:
     resolution: {integrity: sha512-iBZ4F4wRbyORVsu0jPV7gXkOsGYjGHPmAyv+HiHG8gi5PtC9KI2j1+v8/tlibRvjoWX027ypmG/n0HtO5t7unw==}
+
+  cherami@https://codeload.github.com/woostack-labs/cherami/tar.gz/a71949c2572b6997715e7b73b46555440340b525:
+    resolution: {tarball: https://codeload.github.com/woostack-labs/cherami/tar.gz/a71949c2572b6997715e7b73b46555440340b525}
+    version: 0.5.0
+    engines: {node: '>=22.18'}
+    hasBin: true
+    peerDependencies:
+      '@libsql/client': '>=0.15'
+      '@vercel/functions': '>=3'
+      pg: '>=8.11'
+      vitest: '>=3'
+    peerDependenciesMeta:
+      '@libsql/client':
+        optional: true
+      '@vercel/functions':
+        optional: true
+      pg:
+        optional: true
+      vitest:
+        optional: true
 
   chokidar@4.0.0:
     resolution: {integrity: sha512-mxIojEAQcuEvT/lyXq+jf/3cO/KoA6z4CeNDGGevTybECPOMFCnQy3OPahluUkbqgPNGw5Bi78UC7Po6Lhy+NA==}
@@ -8503,6 +8529,13 @@ snapshots:
   character-entities@2.0.2: {}
 
   character-reference-invalid@2.0.1: {}
+
+  cherami@https://codeload.github.com/woostack-labs/cherami/tar.gz/a71949c2572b6997715e7b73b46555440340b525(@libsql/client@0.18.0)(@vercel/functions@3.12.2(ws@8.23.1))(pg@8.23.1)(vitest@4.1.12(@edge-runtime/vm@3.2.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.9.1))):
+    optionalDependencies:
+      '@libsql/client': 0.18.0
+      '@vercel/functions': 3.12.2(ws@8.23.1)
+      pg: 8.23.1
+      vitest: 4.1.12(@edge-runtime/vm@3.2.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.9.1))
 
   chokidar@4.0.0:
     dependencies:
