@@ -281,7 +281,7 @@ Cher Ami is free and open source under the GNU Affero General Public License v3 
 - The notice is in the board's footer on every page. You can restyle it through the theme contract or custom CSS on `data-ca="powered-by"`, but you can't hide, remove or obscure it, and no setting turns it off.
 - If you change Cher Ami itself and people use your changed board over a network, the AGPL asks you to offer them the source of your changed version (its section 13).
 
-So that the AGPL doesn't reach your own app, these parts are MIT instead: `cherami/host` (`packages/cherami/src/host/`, and `packages/cherami/src/config/location.ts`, which it uses), every file `cherami init` writes into your folder, and the `theme.css` that `cherami theme` writes. Each of those files starts with `SPDX-License-Identifier: MIT`; every other TypeScript, JavaScript, CSS and Astro source file starts with `SPDX-License-Identifier: AGPL-3.0-only`.
+So that the AGPL doesn't reach your own app, these parts are MIT instead: `cherami/host` (`packages/cherami/src/host/`, and `packages/cherami/src/config/location.ts`, which it uses), and in a release their build (`dist/lib/host.js`, `dist/lib/host.d.ts` and the chunks they import that are built from those files); every file `cherami init` writes into your folder (`src/worker.ts`, `wrangler.jsonc`, `.gitignore`, `cherami.config.ts`, `theme.css` and `logo.svg`); and the `theme.css` that `cherami theme` writes. Each of those files starts with `SPDX-License-Identifier: MIT`; every other TypeScript, JavaScript, CSS and Astro source file starts with `SPDX-License-Identifier: AGPL-3.0-only`.
 
 Versions v0.1.0 to v0.4.0 were released under the MIT License and stay under it. The AGPL and the notice apply from v0.5.0.
 

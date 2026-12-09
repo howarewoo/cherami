@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: AGPL-3.0-only. See LICENSE for the additional term under section 7(b). */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* See LICENSE for the additional term under section 7(b). */
 /* Moderation: the admin's More menu, the Hidden filter, hidden posts and the change record. */
 @layer cherami.components {
   /* More (⋯) on each row and on the post page. Sits above the row's full-row link. */

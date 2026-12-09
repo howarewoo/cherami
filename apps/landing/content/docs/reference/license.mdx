@@ -16,6 +16,7 @@ Cher Ami is free and open source under the [GNU Affero General Public License v3
 These parts are under the MIT License instead, so the AGPL doesn't reach your own app:
 
 - `cherami/host`, the sign-in code your app's server imports (`packages/cherami/src/host/`, and `packages/cherami/src/config/location.ts`, which it uses).
+- In a release, the build of those files: `dist/lib/host.js`, `dist/lib/host.d.ts` and the chunks they import that are built from those files.
 - Every file [`cherami init`](/docs/reference/cli/) writes into your folder (`src/worker.ts`, `wrangler.jsonc`, `.gitignore`, `cherami.config.ts`, `theme.css` and `logo.svg`), and the `theme.css` that `cherami theme` writes. They're yours.
 
 Each of those files starts with `SPDX-License-Identifier: MIT`. Every other TypeScript, JavaScript, CSS and Astro source file starts with `SPDX-License-Identifier: AGPL-3.0-only`.

@@ -31,6 +31,11 @@ The README's [Develop](README.md#develop) and [Check](README.md#check) sections 
   // See LICENSE for the additional term under section 7(b).
   ```
 
-  Files under `packages/cherami/src/host/`, `packages/cherami/src/config/location.ts`, and every file `cherami init` writes into a host's folder are MIT instead (`// SPDX-License-Identifier: MIT`), so the AGPL doesn't reach a host's own app. LICENSE lists them.
+  These are MIT instead (`// SPDX-License-Identifier: MIT`), so the AGPL doesn't reach a host's own app, as LICENSE lists them:
+
+  - `packages/cherami/src/host/`, the `cherami/host` entry a host app's server imports;
+  - `packages/cherami/src/config/location.ts`, which `cherami/host` uses;
+  - in a release, the build of those files: `dist/lib/host.js`, `dist/lib/host.d.ts` and the chunks they import that are built from those files;
+  - every file `cherami init` writes into a host's folder (`src/worker.ts`, `wrangler.jsonc`, `.gitignore`, `cherami.config.ts`, `theme.css` and `logo.svg`), and the `theme.css` that `cherami theme` writes. Their templates in `src/cli/init.ts` and `src/cli/theme.ts` write the MIT header into each file; the templates' source files themselves are AGPL.
 
 - Keep the "Powered by Cher Ami" notice on every page. The license requires it, and tests check it.

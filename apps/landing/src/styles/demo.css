@@ -1,4 +1,5 @@
-/* SPDX-License-Identifier: AGPL-3.0-only. See LICENSE for the additional term under section 7(b). */
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* See LICENSE for the additional term under section 7(b). */
 /*
   The "your colours" frame around the board demo. The board itself is styled by the package's own
   board.css, themed by [data-board-theme]; these rules only fit a full board into a framed panel on
