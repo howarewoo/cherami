@@ -4,7 +4,7 @@ import { type SerializedPageTree, useFumadocsLoader } from "fumadocs-core/source
 import type { TOCItemType } from "fumadocs-core/toc";
 import { DocsLayout } from "fumadocs-ui/layouts/notebook";
 import { DocsDescription, DocsPage, DocsTitle } from "fumadocs-ui/layouts/notebook/page";
-import { REPO_URL } from "../lib/site";
+import { FEEDBACK_URL, REPO_URL } from "../lib/site";
 import { SchemeButton } from "./scheme-button";
 import { Wordmark } from "./wordmark";
 import { Provider, type ProviderProps } from "./provider";
@@ -29,6 +29,7 @@ export function Docs({ tree, title, description, toc, children, ...props }: Docs
         links={[
           { text: "Home", url: "/", active: "none" },
           { text: "Source", url: REPO_URL, external: true },
+          { text: "Ideas and requests", url: FEEDBACK_URL, external: true },
         ]}
       >
         <DocsPage toc={toc}>

@@ -10,6 +10,8 @@ import cherami from "cherami/package.json" with { type: "json" };
 
 export const SITE_NAME = "Cher Ami";
 export const REPO_URL = "https://github.com/woostack-labs/cherami";
+/** Cher Ami's own feedback board (apps/feedback): ideas and requests. Bugs go to the repo's issues. */
+export const FEEDBACK_URL = "https://feedback.cher-ami.workers.dev";
 
 /** How a project installs the current release: a git tag, never npm. Follows the package's version. */
 export const INSTALL_COMMAND = `pnpm add github:woostack-labs/cherami#v${cherami.version}`;
