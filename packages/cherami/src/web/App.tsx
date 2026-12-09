@@ -1,10 +1,12 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PublicConfig } from "../config/types";
 import type { Viewer } from "./api";
 import { AuthProvider, type Handoff } from "./auth";
 import { Account } from "./components/Account";
 import { Board } from "./components/Board";
-import { ChevronLeft } from "./components/icons";
+import { ChevronLeft, Pigeon } from "./components/icons";
 import { Link } from "./components/Link";
 import { NotFound, PostPage } from "./components/PostPage";
 import { LaunchBanner } from "./components/LaunchBanner";
@@ -87,12 +89,30 @@ export function App({
             <NotFound backHref={home} navigate={navigate} />
           )}
         </main>
-        {config.poweredBy ? <footer data-ca="footer">{labels.poweredBy}</footer> : null}
+        <PoweredBy />
         <output className="ca-visually-hidden" aria-live="polite">
           {message}
         </output>
       </AuthProvider>
     </ConfigContext.Provider>
+  );
+}
+
+/** Cher Ami's home until it has its own domain. */
+const CHERAMI_URL = "https://github.com/howarewoo/cherami";
+
+/**
+ * The "Powered by Cher Ami" notice on every page. The license (section 7(b) of LICENSE) requires it,
+ * so no config option or label hides it, and its text is fixed. The theme contract styles it.
+ */
+function PoweredBy() {
+  return (
+    <footer data-ca="footer">
+      <a data-ca="powered-by" href={CHERAMI_URL}>
+        Powered by <Pigeon />
+        <b>Cher Ami</b>
+      </a>
+    </footer>
   );
 }
 

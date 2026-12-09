@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // The `cherami` package: the board Worker factory, the platform-neutral handler, the adapters and
 // their built-in defaults. It runs on any platform with web-standard Request and Response; Node-only
 // code lives in `cherami/node`. `cherami/config` (defineConfig), `cherami/host` (the host's token

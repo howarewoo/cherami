@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // `cherami init`: writes a board's files into the current folder from a few answers. The files are
 // the ones the docs' Quick start shows (its "what init writes" reference); a test keeps them equal.
 import { randomBytes } from "node:crypto";
@@ -99,7 +101,10 @@ export const INIT_PATHS = [
   "logo.svg",
 ];
 
-/** Every file init writes, by path (INIT_PATHS), with its contents. */
+/**
+ * Every file init writes, by path (INIT_PATHS), with its contents. The host owns them, so each
+ * starts with an MIT SPDX header: they're under the MIT License, not the AGPL (see LICENSE).
+ */
 export function initFiles(answers: InitAnswers): Record<string, string> {
   const worker = workerName(answers.name);
   const { signIn } = answers;
@@ -134,12 +139,14 @@ export function initFiles(answers: InitAnswers): Record<string, string> {
     : `  // No host: a read-only board. Add one to let people sign in and post (see "Connect sign-in").
 `;
   return {
-    "src/worker.ts": `import { createWorker } from "cherami";
+    "src/worker.ts": `// SPDX-License-Identifier: MIT
+import { createWorker } from "cherami";
 import config from "../cherami.config";
 
 export default createWorker(config);
 `,
-    "wrangler.jsonc": `{
+    "wrangler.jsonc": `// SPDX-License-Identifier: MIT
+{
   "name": ${str(worker)},
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-01",
@@ -162,12 +169,14 @@ export default createWorker(config);
   ],
 ${routes}}
 `,
-    ".gitignore": `node_modules/
+    ".gitignore": `# SPDX-License-Identifier: MIT
+node_modules/
 dist/
 .wrangler/
 .dev.vars*
 `,
-    "cherami.config.ts": `import { defineConfig } from "cherami/config";
+    "cherami.config.ts": `// SPDX-License-Identifier: MIT
+import { defineConfig } from "cherami/config";
 
 export default defineConfig({
   url: ${str(location.url)},
@@ -178,14 +187,16 @@ export default defineConfig({
   theme: "./theme.css",
 ${host}});
 `,
-    "theme.css": `:root {
+    "theme.css": `/* SPDX-License-Identifier: MIT */
+:root {
   --ca-color-accent: light-dark(#a8660d, #f2c46b);
   --ca-color-accent-soft: light-dark(#fbefdc, #3a2c14);
   --ca-font-heading: Georgia, "Times New Roman", serif;
   --ca-radius-md: 4px;
 }
 `,
-    "logo.svg": `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#a8660d"/></svg>
+    "logo.svg": `<!-- SPDX-License-Identifier: MIT -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#a8660d"/></svg>
 `,
   };
 }

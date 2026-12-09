@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // In this repository only: what the example hosts' smoke tests share to run one board at two
 // locations, changing only its `url` and its route: its own host, and a path of an existing site.
 // At a path, nothing may reach the root of the host. `strayUrls` reads a page for root URLs, and

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import "@fontsource/lora/latin-400.css";
 import "@fontsource/lora/latin-600.css";
 import "@fontsource/source-sans-3/latin-400.css";

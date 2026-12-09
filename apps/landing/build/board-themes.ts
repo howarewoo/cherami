@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { readFile, readdir } from "node:fs/promises";
 import { createRequire } from "node:module";
 import type { Plugin } from "vite";

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { LOCAL_SITE_ORIGIN, readOrigins } from "../origins.ts";

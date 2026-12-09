@@ -2,6 +2,7 @@
   "name": "cherami-landing",
   "private": true,
   "description": "Cher Ami's landing page and docs: one prerendered Astro site served from Workers Static Assets.",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "dev": "astro dev --ignore-lock",

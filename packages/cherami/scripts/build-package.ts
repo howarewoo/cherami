@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // pnpm build:package: the installable package in the repository's dist/, built from empty so no
 // file from an earlier build (another branch's migration, say) can ship in a release.
 import { spawnSync } from "node:child_process";

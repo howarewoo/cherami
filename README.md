@@ -145,7 +145,6 @@ export default defineConfig({
   customCss: "./custom.css", // optional, loaded last
   files: ["./fonts/example-sans.woff2"], // optional: fonts and other files the theme loads
   colorScheme: "system", // or "light" / "dark"
-  poweredBy: true, // the footer credit
   labels: { statuses: { done: "Shipped" } },
   // Sign-in through the host app (leave it out for a read-only board). The board checks tokens
   // with CHERAMI_SECRET, a secret it shares with the app, set as a Worker secret or environment
@@ -273,3 +272,17 @@ The SQLite schema, for D1 and libSQL (`packages/cherami/src/worker/d1/migrations
 - `moderation_events`: each admin change to a post (new status, hidden, unhidden or edited), its admin and time. The old text isn't kept.
 
 Hidden posts never appear publicly: every public query filters them out, and a hidden post's page is a 404.
+
+## License
+
+Cher Ami is free and open source under the GNU Affero General Public License v3 (`AGPL-3.0-only`), with one additional term under its section 7(b): every page a board serves keeps the "Powered by Cher Ami" notice, with its link. The full terms are in [LICENSE](LICENSE).
+
+- You can run, change and self-host a board, including for a commercial product.
+- The notice is in the board's footer on every page. You can restyle it through the theme contract or custom CSS on `data-ca="powered-by"`, but you can't hide, remove or obscure it, and no setting turns it off.
+- If you change Cher Ami itself and people use your changed board over a network, the AGPL asks you to offer them the source of your changed version (its section 13).
+
+So that the AGPL doesn't reach your own app, these parts are MIT instead: `cherami/host` (`packages/cherami/src/host/`, and `packages/cherami/src/config/location.ts`, which it uses), and in a release their build (`dist/lib/host.js`, `dist/lib/host.d.ts` and the chunks they import that are built from those files); every file `cherami init` writes into your folder (`src/worker.ts`, `wrangler.jsonc`, `.gitignore`, `cherami.config.ts`, `theme.css` and `logo.svg`); and the `theme.css` that `cherami theme` writes. Each of those files starts with `SPDX-License-Identifier: MIT`; every other TypeScript, JavaScript, CSS and Astro source file starts with `SPDX-License-Identifier: AGPL-3.0-only`.
+
+Versions v0.1.0 to v0.4.0 were released under the MIT License and stay under it. The AGPL and the notice apply from v0.5.0.
+
+Outside contributions need a signed contributor license agreement: see [CONTRIBUTING.md](CONTRIBUTING.md).

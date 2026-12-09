@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* See LICENSE for the additional term under section 7(b). */
 /*
   Board components. Token-only: every colour, font, size, radius, space, shadow and duration
   comes from a --ca-* custom property (src/theme/contract.css). Stylelint rejects raw values.
@@ -605,15 +607,36 @@
     display: none;
   }
 
-  /* Footer */
+  /*
+    Footer: the "Powered by Cher Ami" notice the license requires on every page. Restyle it through
+    the theme contract or custom CSS, but keep it visible (LICENSE, section 7(b)). The link is a
+    44px-tall target, so the footer's own padding is smaller.
+  */
   [data-ca="footer"] {
-    padding: var(--ca-space-6) var(--ca-space-4);
+    padding: var(--ca-space-3) var(--ca-space-4);
     color: var(--ca-color-text-muted);
     font-size: var(--ca-font-size-xs);
     text-align: center;
   }
-  [data-ca="footer"] a {
+  [data-ca="powered-by"] {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ca-space-1);
+    min-height: var(--ca-size-target);
+    padding-inline: var(--ca-space-1);
+    border-radius: var(--ca-radius-sm);
     color: inherit;
+    text-decoration: none;
+  }
+  [data-ca="powered-by"] b {
+    font-weight: var(--ca-font-weight-medium);
+    text-underline-offset: var(--ca-link-underline-offset);
+  }
+  [data-ca="powered-by"]:hover {
+    color: var(--ca-color-text);
+  }
+  [data-ca="powered-by"]:hover b {
+    text-decoration: underline;
   }
 
   /* Phones: the status menu replaces the tabs, and the sort menu the Top/Trending/New segments. */

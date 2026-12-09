@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // The package build's record of its outputs. `pnpm build:package` empties dist/ and, after
 // building, writes dist/files.json listing every file it produced. The release script refuses to
 // commit dist/ when anything there isn't on that list, or something on it is missing.
@@ -61,7 +63,8 @@ export function releaseManifest(version: string, description: string) {
     name: "cherami",
     version,
     description,
-    license: "MIT",
+    // The cherami/host entry and the files init writes are MIT instead: see LICENSE.
+    license: "AGPL-3.0-only",
     repository: "github:howarewoo/cherami",
     type: "module",
     engines: { node: ">=22.18" },

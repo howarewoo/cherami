@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// MIT, not the AGPL, so the host app that runs it isn't covered by the AGPL: see LICENSE.
 // Where a board lives: at the root of its own host (https://feedback.example.com), or under a path
 // of an existing one (https://example.com/feedback). The config's `url` names it; the board, the
 // sign-in checks in `cherami/host` and the CLI all read it through these two functions.

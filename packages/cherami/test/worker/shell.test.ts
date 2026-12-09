@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { describe, expect, it } from "vitest";
 import { resolveConfig } from "../../src/config/resolve";
 import { renderShell } from "../../src/worker/html";

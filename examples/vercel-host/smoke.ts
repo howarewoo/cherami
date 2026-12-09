@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // The Vercel host's smoke test (pnpm build:package first; needs Docker for the Turso stand-in):
 //   pnpm --filter cherami-vercel-host smoke
 //   DATABASE_URL=postgres://… pnpm --filter cherami-vercel-host smoke   (an empty Postgres database)

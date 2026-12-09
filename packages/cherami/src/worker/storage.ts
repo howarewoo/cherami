@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 /**
  * The file storage adapter: where a board keeps uploaded images, behind one small interface, the
  * way `Database` holds its rows. R2 is the built-in adapter (`r2Storage`). Every adapter must pass

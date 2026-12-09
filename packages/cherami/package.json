@@ -3,7 +3,7 @@
   "version": "0.4.0",
   "private": true,
   "description": "Cher Ami: a self-hosted feedback board on a Cloudflare Worker with D1, a Node server with libSQL or Postgres, or Vercel.",
-  "license": "MIT",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "exports": {
     ".": "./src/index.ts",

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { createLocalJWKSet, decodeProtectedHeader, errors, jwtVerify, type JSONWebKeySet, type JWTPayload } from "jose";
 import type { ResolvedHost } from "../config/types";
 import { InvalidHandoff, SignInUnavailable, type AuthAdapter, type Handoff, type Launch } from "./auth";

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // The board on a Node server with a libSQL database (a local file, or Turso with an auth token) or
 // a Postgres one (Neon, Supabase or any Postgres). Apply migrations first with `cherami migrate`;
 // the server never does.

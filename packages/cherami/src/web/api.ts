@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import type { Sort, Status } from "../config/types";
 import type { ModerationChange, PostDetail, PostPage } from "../worker/posts";
 import { onBoard } from "./base";

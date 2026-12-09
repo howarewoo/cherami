@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* See LICENSE for the additional term under section 7(b). */
 /*
   Optional custom CSS, loaded last. Use it for deeper changes the theme contract doesn't cover,
   targeting the documented data-ca attributes. Prefer contract properties where they exist.

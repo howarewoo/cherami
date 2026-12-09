@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 /**
  * The board's token-only rule, applied to site CSS: every colour, font, size, radius, space, shadow
  * and duration comes from a --ca-* property. The invented demo brands' themes are host theme.css

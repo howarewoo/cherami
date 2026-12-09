@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +8,7 @@ import type { PostSummary } from "../../src/worker/posts";
 import { App } from "../../src/web/App";
 import { takeHandoff, type Handoff } from "../../src/web/auth";
 import example from "../../../../examples/demo-host/cherami.config";
+import { NOTICE, notice } from "./notice";
 
 // The example host config ("Lantern"), with sign-in through the host.
 const config = publicConfig(resolveConfig(example));
@@ -152,6 +155,8 @@ describe("a visitor without a session", () => {
     renderApp();
     await userEvent.click(await screen.findByRole("button", { name: "New post" }));
     const sheet = await screen.findByRole("dialog", { name: "Sign in to post" });
+    // The page behind the sheet keeps the Powered by Cher Ami notice.
+    expect(notice()).toEqual(NOTICE);
     await userEvent.click(within(sheet).getByRole("button", { name: "Not now" }));
     await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });

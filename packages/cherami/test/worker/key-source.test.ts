@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { env } from "cloudflare:test";
 import { generateKeyPair, type CryptoKey, type JSONWebKeySet } from "jose";
 import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from "vitest";

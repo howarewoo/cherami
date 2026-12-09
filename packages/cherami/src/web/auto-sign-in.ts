@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // Automatic sign-in (`host.autoSignIn`): someone already signed in to the host app opens the board
 // and is signed in, with no Sign in tap. On the first visit in a browser session with no board
 // session, the page asks the host's sign-in route once, marked "don't prompt" (`prompt=none`). The

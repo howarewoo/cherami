@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { createClient, type Client } from "@libsql/client";
 import { Client as PgClient, Pool } from "pg";
 import { afterAll, describe, expect, it } from "vitest";

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { env } from "cloudflare:test";
 import { describe, expect, it } from "vitest";
 import { d1Database, sqlDatabase, type SqlDatabase } from "../../src/worker/d1";

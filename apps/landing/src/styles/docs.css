@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* See LICENSE for the additional term under section 7(b). */
 /*
   The docs: Fumadocs UI, drawn in the board's look. Fumadocs' UI variables (--color-fd-*) and the
   Tailwind theme values it uses map onto the package's --ca-* contract, so the docs follow the same

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 const common = {
   className: "ca-icon",
   viewBox: "0 0 16 16",
@@ -104,5 +106,13 @@ export const Trash = () => (
 export const Expand = () => (
   <svg {...common}>
     <path d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9" />
+  </svg>
+);
+
+/** Cher Ami's mark, a carrier pigeon, as in the docs site's wordmark. */
+export const Pigeon = () => (
+  <svg {...common} viewBox="0 0 24 24">
+    <path d="M4 13.5c0-4.7 3.6-8.5 8.5-8.5 2.6 0 4.6 1 5.9 2.6L21 7l-1.2 2.6c.1.5.2 1 .2 1.5 0 4.6-3.8 7.9-8.5 7.9H4l2.2-2.4A7.6 7.6 0 0 1 4 13.5Z" />
+    <circle cx="15.2" cy="9.6" r=".9" fill="currentColor" stroke="none" />
   </svg>
 );

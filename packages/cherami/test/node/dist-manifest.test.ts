@@ -1,8 +1,10 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { buildFresh, distProblems, ENTRIES } from "../../scripts/dist-manifest";
+import { buildFresh, distProblems, ENTRIES, releaseManifest } from "../../scripts/dist-manifest";
 
 let dist: string;
 const write = (path: string, text = "") => {
@@ -68,5 +70,24 @@ describe("build:package outputs", () => {
   it("refuses a dist/ with no manifest", () => {
     build();
     expect(distProblems(dist)).toEqual(["files.json is missing or unreadable; run pnpm build:package"]);
+  });
+});
+
+describe("the license", () => {
+  it("is AGPL-3.0-only in the release package.json and every workspace package", () => {
+    expect(releaseManifest("9.9.9", "").license).toBe("AGPL-3.0-only");
+    const root = new URL("../../../../", import.meta.url);
+    for (const path of [
+      "package.json",
+      "packages/cherami/package.json",
+      "apps/app/package.json",
+      "apps/landing/package.json",
+      "examples/demo-host/package.json",
+      "examples/node-host/package.json",
+      "examples/vercel-host/package.json",
+    ]) {
+      const { license } = JSON.parse(readFileSync(new URL(path, root), "utf8")) as { license: string };
+      expect(`${path}: ${license}`).toBe(`${path}: AGPL-3.0-only`);
+    }
   });
 });

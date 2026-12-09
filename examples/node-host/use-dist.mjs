@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // In this repository only: runs the example against the built package in ../../dist (from
 // `pnpm build:package`), the files a host installs. In your own project, leave this out: import
 // `cherami` and run `cherami build` and `cherami migrate` from your installed package.

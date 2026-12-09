@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 /**
  * The "your colours" demo: one example board, four looks. Default is the package's default theme;
  * Fernway, Sumwise and Puddle are invented apps, each a small design system of its own (a theme in

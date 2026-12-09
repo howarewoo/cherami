@@ -21,7 +21,6 @@ export default defineConfig({
   customCss: "./custom.css",
   files: ["./fonts/lantern-sans.woff2"],
   colorScheme: "system",
-  poweredBy: true,
   mcp: true,
   images: false,
   labels: { statuses: { done: "Shipped" } },
@@ -67,11 +66,13 @@ The address decides three things for sign-in:
 | `name`        | `string`                          | required   | The product name in the header and the page title. Also the app name in "Sign in with \{app\}" unless `host.name` is set.                                                                                                                                                                                                                             |
 | `label`       | `string`                          | none       | A quiet label beside the name, such as "Feedback". Also starts the page title.                                                                                                                                                                                                                                                                        |
 | `colorScheme` | `"system"`, `"light"` or `"dark"` | `"system"` | `"system"` follows the visitor's setting. `"light"` or `"dark"` forces one.                                                                                                                                                                                                                                                                           |
-| `poweredBy`   | `boolean`                         | `true`     | Shows the "Feedback board by Cher Ami" credit in the footer.                                                                                                                                                                                                                                                                                          |
 | `backLink`    | `{ label, href }`                 | none       | A link back to your app in the header.                                                                                                                                                                                                                                                                                                                |
+| `poweredBy`   | `boolean`                         | none       | Deprecated and ignored: every page shows the "Powered by Cher Ami" notice, which the [license](/docs/reference/license/) requires. The board logs a warning when it's set.                                                                                                                                                                            |
 | `labels`      | object                            | `{}`       | Changes any text on the board. See [Labels](#labels).                                                                                                                                                                                                                                                                                                 |
 | `mcp`         | `boolean`                         | `true`     | Serves the read-only MCP server at `/mcp` under the board's address, so agents can read the board. `false` answers 404 there. See [Connect an agent](/docs/guides/mcp/).                                                                                                                                                                              |
 | `images`      | `boolean`                         | `false`    | Lets signed-in people attach up to 4 images to a new post. Needs an R2 bucket bound as `IMAGES`. Turning it off later stops new uploads only. See [Turn on image uploads](/docs/guides/images/).                                                                                                                                                      |
+
+Every page shows a "Powered by Cher Ami" link in its footer, which the [license](/docs/reference/license/) requires. No setting hides it. `poweredBy`, which used to turn the footer credit off, is deprecated and ignored: the board logs a warning when a config sets it, and you can remove it.
 
 `backLink` has two fields:
 
@@ -156,6 +157,8 @@ labels: {
 In the defaults, `{app}` is the app's name (`host.name`, or the board's `name`). Other placeholders, such as `{name}`, `{status}` or `{n}`, are filled in where the text is used; keep them in your own wording.
 
 <LabelsTable />
+
+The "Powered by Cher Ami" notice has fixed text, so it has no label. `labels.poweredBy` is deprecated and ignored, with the same warning as `poweredBy`.
 
 ## Errors
 

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { publicConfig } from "../config/resolve";
 import type { BoardConfig } from "../config/types";
 

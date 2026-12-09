@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import contract from "cherami/theme.css?raw";
 import type { TOCItemType } from "fumadocs-core/toc";
 import { parseThemeVars } from "./theme-vars";

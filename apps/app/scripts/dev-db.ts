@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // Gets the board's local D1 database ready before `pnpm dev` (this app's predev script).
 // A new database is migrated and seeded with the sample posts. An existing one only gets its
 // pending migrations, so local data is never wiped and the samples are never added twice.

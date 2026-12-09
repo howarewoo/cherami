@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // In this repository only: stages what a host's project would have installed and generated, so
 // `vercel build` can run here (pnpm build:package first):
 //   - .cherami/: the built package from ../../dist with its release package.json, which the

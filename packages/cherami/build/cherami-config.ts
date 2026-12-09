@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { runnerImport, type Plugin } from "vite";

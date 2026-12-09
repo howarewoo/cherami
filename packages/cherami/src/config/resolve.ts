@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { DEFAULT_LABELS } from "./defaults.ts";
 import { parseLocation, type BoardLocation } from "./location.ts";
 import type { BoardConfig, CheramiConfig, HostConfig, PublicConfig, ResolvedHost } from "./types.ts";
@@ -65,6 +67,7 @@ export function resolveConfig(config: CheramiConfig, assetUrl: (path: string) =>
   const location = configLocation(config);
   const origin = location?.origin ?? null;
   const basePath = location?.basePath ?? "";
+  const ignored = ignoredOptions(config);
   const asset = (path: string) => {
     const url = assetUrl(path);
     return url.startsWith("/") && !url.startsWith("//") ? `${basePath}${url}` : url;
@@ -87,6 +90,7 @@ export function resolveConfig(config: CheramiConfig, assetUrl: (path: string) =>
     theme: config.theme ? asset(config.theme) : null,
     customCss: config.customCss ? asset(config.customCss) : null,
     mcp: config.mcp ?? true,
+    ...(ignored.length > 0 ? { ignored } : {}),
     images: config.images ?? false,
     name: config.name,
     label: config.label ?? null,
@@ -100,10 +104,9 @@ export function resolveConfig(config: CheramiConfig, assetUrl: (path: string) =>
     favicon: config.favicon ? asset(config.favicon) : null,
     backLink: config.backLink ?? null,
     colorScheme: config.colorScheme ?? "system",
-    poweredBy: config.poweredBy ?? true,
     labels: {
       ...DEFAULT_LABELS,
-      ...labels,
+      ...withoutPoweredBy(labels),
       votes: { ...DEFAULT_LABELS.votes, ...labels.votes },
       imagesAdded: { ...DEFAULT_LABELS.imagesAdded, ...labels.imagesAdded },
       imagesCount: { ...DEFAULT_LABELS.imagesCount, ...labels.imagesCount },
@@ -140,6 +143,29 @@ function resolveHost(host: HostConfig, origin: string | null): ResolvedHost {
 
 /** The subset of the board config sent to the browser. */
 export function publicConfig(board: BoardConfig): PublicConfig {
-  const { origin: _origin, url: _url, host: _host, theme: _theme, customCss: _customCss, mcp: _mcp, ...rest } = board;
+  const {
+    origin: _origin,
+    url: _url,
+    host: _host,
+    theme: _theme,
+    customCss: _customCss,
+    mcp: _mcp,
+    ignored: _ignored,
+    ...rest
+  } = board;
   return rest;
+}
+
+/** The deprecated `labels.poweredBy`, dropped: the notice's text is fixed. */
+function withoutPoweredBy<T extends { poweredBy?: string }>(labels: T): Omit<T, "poweredBy"> {
+  const { poweredBy: _poweredBy, ...rest } = labels;
+  return rest;
+}
+
+/** Options a config sets that no longer do anything (deprecated, kept so old configs still compile). */
+function ignoredOptions(config: CheramiConfig): string[] {
+  return [
+    ...(config.poweredBy !== undefined ? ["poweredBy"] : []),
+    ...(config.labels?.poweredBy !== undefined ? ["labels.poweredBy"] : []),
+  ];
 }

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 /**
  * Token-only rule for component CSS: every colour, font, size, radius, space, shadow and duration
  * must come from a --ca-* custom property defined in src/theme/contract.css. Raw values belong in

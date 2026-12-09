@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import "../theme/contract.css";
 import "./styles/board.css";
 import "./styles/sign-in.css";

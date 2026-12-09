@@ -1,3 +1,5 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* See LICENSE for the additional term under section 7(b). */
 /*
   Sign-in, posting and voting: the header's sign-in state, notices, toasts, the vote toggle, the
   New post and sign-in sheets, and the post form. Token-only like board.css.

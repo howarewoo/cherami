@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // In this repository only: what the example hosts' smoke tests share to run `cherami check` against
 // their board. The real command runs in its own process, with check-routes.mjs sending the board's
 // public address to the local server and the board's host.signInUrl to a stand-in Lantern served

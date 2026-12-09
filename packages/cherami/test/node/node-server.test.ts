@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { createClient, type Client } from "@libsql/client";
 import { once } from "node:events";
 import { createServer as createNetServer, type AddressInfo } from "node:net";
