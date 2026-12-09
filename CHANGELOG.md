@@ -2,15 +2,45 @@
 
 All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://semver.org/); each release is a `vX.Y.Z` tag that hosts install with `pnpm add github:woostack-labs/cherami#vX.Y.Z`. To release, rename `Unreleased` to the version and date (`## [0.1.0] - 2027-01-15`), merge that to main, and run `pnpm release` (see the README).
 
-## [Unreleased]
+## [0.5.0] - 2026-12-09
 
-Cher Ami is now licensed under the GNU AGPL v3 (`AGPL-3.0-only`) instead of MIT, with one additional term: every page a board serves shows a "Powered by Cher Ami" link, which you can restyle but not hide. `cherami/host` and the files `cherami init` and `cherami theme` write into your folder stay MIT, so the AGPL doesn't reach your own app. v0.1.0 to v0.4.0 stay MIT. See the README's License section or the docs' [License](https://landing.cher-ami.workers.dev/docs/reference/license/) page.
+Cher Ami is now licensed under the GNU AGPL v3 (`AGPL-3.0-only`) instead of MIT, with one additional term under its section 7(b): every page a board serves shows the "Powered by Cher Ami" notice, with its link, and it can be restyled but not hidden, removed or obscured. No setting turns it off. v0.1.0 to v0.4.0 were released under the MIT License and stay under it. The repository also moved to [woostack-labs/cherami](https://github.com/woostack-labs/cherami), so the install line is now `pnpm add github:woostack-labs/cherami#v0.5.0`; the old path redirects.
+
+Boards on 0.4.0 keep working with no config change: the shared secret, a key pair and in-process `keys` sign in as before, and sessions survive the upgrade. This release has no new migration.
+
+### Upgrade from 0.4.0
+
+1. Read the license change below. The notice now shows on every page whatever the config says, and the AGPL's section 13 matters if you've modified Cher Ami's code and people use your version over a network.
+2. Install the new tag in the board, and in your app's server too if it uses `cherami/host`. In the board's folder, `pnpm exec cherami upgrade` installs it. The 0.4.0 `cherami upgrade` still installs from the old path, `github:howarewoo/cherami#v0.5.0`, which redirects and works; to record the new path, install by hand instead: `pnpm add github:woostack-labs/cherami#v0.5.0`.
+3. Deploy. There's no new migration: `dist/migrations` and `dist/migrations-postgres` are the same as in 0.4.0, so `wrangler d1 migrations apply` (or `cherami migrate`) has nothing to do, and running it is safe. On a Node server, rebuild with `pnpm exec cherami build` before the new version starts; on Vercel, the build command does it.
+4. Check the live board: `pnpm exec cherami check <board url>`.
+
+No config change is needed. If your config sets `poweredBy` or `labels.poweredBy`, it still type-checks and the board still starts, but the setting does nothing: the board logs one warning, on the first request it serves after it starts, naming the option and saying it can be removed. Remove it when you can.
+
+Type changes, for code beyond the config:
+
+- Breaking for code that reads `PublicConfig.poweredBy`: it's gone, since the notice always shows.
+- Breaking for code that reads the resolved `Labels.poweredBy` as a string: it's now optional and `@deprecated`, and it's left out of the resolved labels and of `DEFAULT_LABELS`.
+- `CheramiConfig.poweredBy` and the config's `labels.poweredBy` are `@deprecated` and ignored. They still compile.
+- New and optional, so existing code compiles: `BoardConfig.ignored`, the config options the board ignores and warns about.
 
 ### Changed
 
-- The repository moved to [woostack-labs/cherami](https://github.com/woostack-labs/cherami). Install lines are now `github:woostack-labs/cherami#<tag>`, and `cherami upgrade` and `cherami upgrade --check` read tags from there. Old URLs and install lines redirect, so boards that pin the old path keep working.
-- The license is `AGPL-3.0-only` with an additional term under its section 7(b) requiring the "Powered by Cher Ami" notice, with its link, on every page a board serves (LICENSE). The `license` field of the package and of the release `package.json` says so. `cherami/host` (`src/host/` and the `src/config/location.ts` it uses) and every file `cherami init` writes, plus the theme `cherami theme` writes, are MIT; each file now starts with an SPDX header saying which license it's under.
-- The footer's "Feedback board by Cher Ami" credit is now a "Powered by Cher Ami" link to the project, with the Cher Ami mark, on every page: the list, a post, an admin's views and behind the sign-in sheet. It's small and muted, a 44px tap target, and styled by the theme contract; custom CSS can restyle it through `data-ca="powered-by"`.
+#### License
+
+- The license is `AGPL-3.0-only`, with an additional term under its section 7(b): you must keep the "Powered by Cher Ami" notice, with its link, in the user interface of every page the board (or any work based on it) serves, legible to anyone using the board over a network. You may restyle it to match your design but may not hide, remove or obscure it. The full terms are in LICENSE; the README's License section and the docs' [License](https://landing.cher-ami.workers.dev/docs/reference/license/) page summarise them.
+- If you modify Cher Ami and people interact with your modified version over a network, the AGPL's section 13 says your version must prominently offer all of them an opportunity to receive its Corresponding Source, by providing access to it from a network server at no charge. LICENSE has the full conditions.
+- These parts stay under the MIT License, as LICENSE lists them: `cherami/host` (`packages/cherami/src/host/`, and `packages/cherami/src/config/location.ts`, which it uses) and, in a release, their build (`dist/lib/host.js`, `dist/lib/host.d.ts` and the chunks they import that are built from those files); every file `cherami init` writes into your folder; and the `theme.css` that `cherami theme` writes. Their source files, and the files `cherami init` and `cherami theme` write from now on, start with `SPDX-License-Identifier: MIT`; Cher Ami's other TypeScript, JavaScript, CSS and Astro source files start with `SPDX-License-Identifier: AGPL-3.0-only`. The copyright line is "Copyright (C) 2026 the Cher Ami authors".
+- The `license` field of the package and of the release `package.json` is `AGPL-3.0-only`.
+- Outside contributions need a signed contributor license agreement: see CONTRIBUTING.md and CLA.md.
+
+#### The notice
+
+- The footer's "Feedback board by Cher Ami" credit is now a "Powered by Cher Ami" link to the project, with the Cher Ami pigeon mark, on every page: the list, a post, an admin's views and behind the sign-in sheet. Its text is fixed. It's small and muted, a 44px tap target, and styled by the theme contract; custom CSS can restyle it through `data-ca="powered-by"`.
+
+#### Repository
+
+- The repository moved to [woostack-labs/cherami](https://github.com/woostack-labs/cherami). Install lines are now `github:woostack-labs/cherami#<tag>`, `cherami init` prints them, and `cherami upgrade` and `cherami upgrade --check` read tags from there and install from there. The release `package.json` has `repository: github:woostack-labs/cherami`. Old URLs and install lines redirect, so boards that pin the old path keep working.
 
 ### Deprecated
 
@@ -25,8 +55,7 @@ Cher Ami is now licensed under the GNU AGPL v3 (`AGPL-3.0-only`) instead of MIT,
 
 These change only how the repository is developed.
 
-- Outside contributions need a signed contributor license agreement: see CONTRIBUTING.md and CLA.md.
-- The landing page and docs moved to Cher Ami's own Cloudflare account as the `landing` Worker, at https://landing.cher-ami.workers.dev, still deployed by Workers Builds. The demo board (`apps/app`) is set up as the `app` Worker in the same account, not deployed yet. Both Wrangler configs pin the account. The landing build no longer reads `APP_ORIGIN`.
+- The landing page and docs moved to Cher Ami's own Cloudflare account as the `landing` Worker, at https://landing.cher-ami.workers.dev, still deployed by Workers Builds. The demo board (`apps/app`) is set up there as the `app` Worker, not deployed yet.
 
 ## [0.4.0] - 2026-12-08
 
