@@ -1,0 +1,905 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import { a as InvalidCursor, i as IMAGE_UPLOAD_TTL, n as IMAGE_DELETE_AFTER, o as InvalidImages, r as IMAGE_UNDO_WINDOW, t as IMAGE_CLAIM_RETRY } from "./database-OzWayrjs.js";
+// test/worker/database-contract.ts
+const T0 = Date.UTC(2026, 10, 1);
+const MINUTE = 6e4;
+const HOUR = 60 * MINUTE;
+const DAY = 24 * HOUR;
+function databaseContract(name, setup) {
+	describe(`database adapter contract: ${name}`, () => {
+		let db;
+		beforeEach(async () => {
+			({db} = await setup());
+		});
+		const user = (id, displayName = id) => db.upsertUser({
+			hostUserId: id,
+			displayName
+		}, T0);
+		const post = (authorId, title, at, details = "") => db.createPost(authorId, {
+			title,
+			details
+		}, at);
+		const list = (query = {}) => db.listPosts({
+			sort: "top",
+			status: null,
+			cursor: null,
+			limit: 50,
+			viewerId: null,
+			now: T0,
+			...query
+		});
+		const hidePost = async (id) => {
+			await db.moderatePost(id, await user("moderator"), { hidden: true }, T0);
+		};
+		describe("users", () => {
+			it("keeps one user per host user ID and refreshes the display name", async () => {
+				const first = await user("h1", "Maya");
+				const again = await db.upsertUser({
+					hostUserId: "h1",
+					displayName: "Maya Rossi"
+				}, T0 + 1);
+				expect(again).toBe(first);
+				expect((await post(first, "Idea", T0)).author.displayName).toBe("Maya Rossi");
+				expect(await user("h2")).not.toBe(first);
+			});
+		});
+		describe("posts", () => {
+			it("creates a live post with its author's vote", async () => {
+				const author = await user("h1", "Maya");
+				const created = await post(author, "Weekly summary", T0, "First.\n\nSecond.");
+				expect(created).toMatchObject({
+					title: "Weekly summary",
+					details: "First.\n\nSecond.",
+					status: "open",
+					voteCount: 1,
+					voted: true,
+					author: { displayName: "Maya" },
+					createdAt: new Date(T0).toISOString()
+				});
+				expect(await db.getPost(created.id, null)).not.toHaveProperty("voted");
+				expect((await db.getPost(created.id, await user("h2")))?.voted).toBe(false);
+				expect((await list()).posts[0]).toMatchObject({
+					id: created.id,
+					excerpt: "First."
+				});
+			});
+			it("writes a post and its author's vote together, or neither", async () => {
+				const author = await user("h1");
+				const created = await post(author, "Idea", T0);
+				expect((await db.setVote(created.id, author, true, T0))?.voteCount).toBe(1);
+				await expect(post(9999, "Orphan", T0)).rejects.toBeInstanceOf(Error);
+				const page = await list();
+				expect(page.posts.map((p) => p.title)).toEqual(["Idea"]);
+				expect(page.counts.all).toBe(1);
+			});
+			it("sorts by votes for Top and by time for New, filters by status, and counts", async () => {
+				const [a, b] = [await user("a"), await user("b")];
+				const older = await post(a, "Older, popular", T0);
+				const newer = await post(a, "Newer", T0 + MINUTE);
+				await db.setVote(older.id, b, true, T0);
+				expect((await list({ sort: "top" })).posts.map((p) => p.id)).toEqual([older.id, newer.id]);
+				expect((await list({ sort: "new" })).posts.map((p) => p.id)).toEqual([newer.id, older.id]);
+				expect((await list({ status: "planned" })).posts).toEqual([]);
+				const page = await list({ status: "open" });
+				expect(page.posts).toHaveLength(2);
+				expect(page.counts).toEqual({
+					all: 2,
+					open: 2,
+					planned: 0,
+					in_progress: 0,
+					done: 0,
+					declined: 0
+				});
+			});
+			it("never shows hidden posts", async () => {
+				const a = await user("a");
+				const visible = await post(a, "Visible", T0);
+				const hidden = await post(a, "Hidden", T0 + 1);
+				await hidePost(hidden.id);
+				const page = await list();
+				expect(page.posts.map((p) => p.id)).toEqual([visible.id]);
+				expect(page.counts.all).toBe(1);
+				expect(await db.getPost(hidden.id, null)).toBeNull();
+				expect(await db.getPost(9999, null)).toBeNull();
+			});
+			it("marks the viewer's votes", async () => {
+				const [a, b] = [await user("a"), await user("b")];
+				const p = await post(a, "Idea", T0);
+				expect((await list({ viewerId: b })).posts[0]?.voted).toBe(false);
+				expect((await list({ viewerId: a })).posts[0]?.voted).toBe(true);
+				expect((await list()).posts[0]).not.toHaveProperty("voted");
+				expect(p.voted).toBe(true);
+			});
+			it("pages with its own cursor, without repeats, and rejects a foreign cursor", async () => {
+				const a = await user("a");
+				for (let i = 0; i < 5; i++) await post(a, `Post ${i}`, T0 + i);
+				const seen = [];
+				let cursor = null;
+				do {
+					const page = await list({
+						sort: "new",
+						limit: 2,
+						cursor
+					});
+					seen.push(...page.posts.map((p) => p.id));
+					cursor = page.nextCursor;
+				} while (cursor);
+				expect(seen).toHaveLength(5);
+				expect(new Set(seen).size).toBe(5);
+				await expect(list({ cursor: "not-a-cursor" })).rejects.toBeInstanceOf(InvalidCursor);
+			});
+			it("searches title and details for every word, ignoring case, with % and _ as plain text", async () => {
+				const a = await user("a");
+				const dark = await post(a, "Dark mode", T0, "Easier on the eyes at night.");
+				const night = await post(a, "Night shift", T0 + 1, "A DARK theme for late work.");
+				const percent = await post(a, "Show 100% width", T0 + 2, "snake_case names");
+				const hidden = await post(a, "Dark hidden", T0 + 3);
+				await hidePost(hidden.id);
+				const ids = async (query, more = {}) => (await list({
+					sort: "new",
+					query,
+					...more
+				})).posts.map((p) => p.id);
+				expect(await ids("dark")).toEqual([night.id, dark.id]);
+				expect(await ids("  NIGHT   dark ")).toEqual([night.id, dark.id]);
+				expect(await ids("dark theme")).toEqual([night.id]);
+				expect(await ids("dark nothing")).toEqual([]);
+				expect(await ids("100%")).toEqual([percent.id]);
+				expect(await ids("%")).toEqual([percent.id]);
+				expect(await ids("e_c")).toEqual([percent.id]);
+				expect(await ids("_")).toEqual([percent.id]);
+				expect(await ids("\\")).toEqual([]);
+				expect(await ids("   ")).toHaveLength(3);
+				expect(await ids(null)).toHaveLength(3);
+				expect(await ids("dark", { status: "planned" })).toEqual([]);
+				const page = await list({
+					query: "dark",
+					limit: 1
+				});
+				expect(page.posts).toHaveLength(1);
+				expect(page.counts.all).toBe(3);
+				expect((await list({
+					query: "dark",
+					cursor: page.nextCursor
+				})).posts).toHaveLength(1);
+			});
+			it("ignores case for A to Z only", async () => {
+				const a = await user("a");
+				const cafe = await post(a, "Café ÉTÉ", T0);
+				const ids = async (query) => (await list({ query })).posts.map((p) => p.id);
+				expect(await ids("CAFé")).toEqual([cafe.id]);
+				expect(await ids("ÉTÉ")).toEqual([cafe.id]);
+				expect(await ids("été")).toEqual([]);
+				expect(await ids("CAFÉ")).toEqual([]);
+			});
+			it("limits titles and details by characters, not bytes", async () => {
+				const a = await user("a");
+				expect((await post(a, "😀".repeat(120), T0, "é".repeat(5e3))).title).toBe("😀".repeat(120));
+				await expect(post(a, "😀".repeat(121), T0)).rejects.toBeInstanceOf(Error);
+				await expect(post(a, "Idea", T0, "é".repeat(5001))).rejects.toBeInstanceOf(Error);
+				expect((await list()).counts.all).toBe(1);
+			});
+		});
+		describe("trending", () => {
+			const NOW = T0 + 30 * DAY;
+			const ids = async (query) => (await list({
+				now: NOW,
+				...query
+			})).posts.map((p) => p.id);
+			const voters = (n, prefix) => Promise.all(Array.from({ length: n }, (_, i) => user(`${prefix}${i}`)));
+			it("ranks a few votes this week above many old ones, and Top the other way", async () => {
+				const a = await user("a");
+				const old = await post(a, "Old favourite", T0);
+				for (const v of await voters(5, "old")) await db.setVote(old.id, v, true, T0 + DAY);
+				const fresh = await post(a, "Fresh", T0);
+				for (const v of await voters(2, "new")) await db.setVote(fresh.id, v, true, NOW - DAY);
+				expect(await ids({ sort: "trending" })).toEqual([fresh.id, old.id]);
+				expect(await ids({ sort: "top" })).toEqual([old.id, fresh.id]);
+			});
+			it("counts only votes in the 7 days up to now, and a removed vote lowers the rank", async () => {
+				const [a, b, c, d] = [
+					await user("a"),
+					await user("b"),
+					await user("c"),
+					await user("d")
+				];
+				const edge = await post(a, "Voted 7 days ago", T0);
+				const inside = await post(a, "Voted just inside the week", T0);
+				await db.setVote(edge.id, b, true, NOW - 7 * DAY);
+				await db.setVote(edge.id, c, true, NOW - 7 * DAY);
+				await db.setVote(inside.id, b, true, NOW - 7 * DAY + 1);
+				expect(await ids({ sort: "trending" })).toEqual([inside.id, edge.id]);
+				const rising = await post(a, "Rising", T0);
+				await db.setVote(rising.id, c, true, NOW - HOUR);
+				await db.setVote(rising.id, d, true, NOW - HOUR);
+				expect(await ids({ sort: "trending" })).toEqual([
+					rising.id,
+					inside.id,
+					edge.id
+				]);
+				await db.setVote(rising.id, c, false, NOW);
+				await db.setVote(rising.id, d, false, NOW);
+				expect(await ids({ sort: "trending" })).toEqual([
+					inside.id,
+					edge.id,
+					rising.id
+				]);
+				await db.setVote(rising.id, c, true, NOW + MINUTE);
+				expect(await ids({ sort: "trending" })).toEqual([
+					inside.id,
+					edge.id,
+					rising.id
+				]);
+			});
+			it("breaks ties by total votes, then the newer post, then the higher id", async () => {
+				const [a, b] = [await user("a"), await user("b")];
+				const first = await post(a, "First", T0);
+				const second = await post(a, "Second, same time", T0);
+				const newer = await post(a, "Newer", T0 + 1);
+				const popular = await post(a, "More votes in all", T0);
+				await db.setVote(popular.id, b, true, T0);
+				expect(await ids({ sort: "trending" })).toEqual([
+					popular.id,
+					newer.id,
+					second.id,
+					first.id
+				]);
+			});
+			it("pages through every post exactly once while the clock moves on", async () => {
+				const a = await user("a");
+				const people = await voters(6, "v");
+				const posts = [];
+				for (let i = 0; i < 7; i++) posts.push(await post(a, `Post ${i}`, T0 + i % 3));
+				for (const [i, p] of posts.entries()) {
+					for (const v of people.slice(0, i % 4)) await db.setVote(p.id, v, true, NOW - 7 * DAY + (i + 1) * HOUR);
+					if (i % 2) await db.setVote(p.id, people[5], true, T0);
+				}
+				const expected = await ids({ sort: "trending" });
+				const seen = [];
+				let cursor = null;
+				let now = NOW;
+				do {
+					const page = await list({
+						sort: "trending",
+						limit: 2,
+						cursor,
+						now
+					});
+					seen.push(...page.posts.map((p) => p.id));
+					cursor = page.nextCursor;
+					now += 2 * DAY;
+				} while (cursor);
+				expect(seen).toEqual(expected);
+				expect(new Set(seen).size).toBe(7);
+				const top = await list({
+					sort: "top",
+					limit: 1
+				});
+				await expect(list({
+					sort: "trending",
+					cursor: top.nextCursor
+				})).rejects.toBeInstanceOf(InvalidCursor);
+			});
+			it("works with a status filter, search words and the admin's hidden view", async () => {
+				const [a, b, admin] = [
+					await user("a"),
+					await user("b"),
+					await user("admin")
+				];
+				const planned = await post(a, "Dark mode", T0);
+				const open = await post(a, "Dark theme for charts", T0);
+				const hidden = await post(a, "Dark hidden", T0);
+				const other = await post(a, "Export", T0);
+				await db.moderatePost(planned.id, admin, { status: "planned" }, T0);
+				await db.setVote(open.id, b, true, NOW - HOUR);
+				await db.setVote(other.id, b, true, NOW - HOUR);
+				await db.setVote(hidden.id, b, true, NOW - HOUR);
+				await db.moderatePost(hidden.id, admin, { hidden: true }, T0);
+				expect(await ids({ sort: "trending" })).toEqual([
+					other.id,
+					open.id,
+					planned.id
+				]);
+				expect(await ids({
+					sort: "trending",
+					status: "planned"
+				})).toEqual([planned.id]);
+				expect(await ids({
+					sort: "trending",
+					query: "dark"
+				})).toEqual([open.id, planned.id]);
+				expect(await ids({
+					sort: "trending",
+					hidden: true,
+					moderation: true
+				})).toEqual([hidden.id]);
+			});
+		});
+		describe("moderation", () => {
+			it("lists hidden posts only when asked, and counts them only in the admin view", async () => {
+				const a = await user("a");
+				const visible = await post(a, "Visible", T0);
+				const hidden = await post(a, "Hidden", T0 + 1);
+				await hidePost(hidden.id);
+				const publicPage = await list();
+				expect(publicPage.counts).toEqual({
+					all: 1,
+					open: 1,
+					planned: 0,
+					in_progress: 0,
+					done: 0,
+					declined: 0
+				});
+				expect(publicPage.posts[0]).not.toHaveProperty("hidden");
+				const adminPage = await list({ moderation: true });
+				expect(adminPage.posts.map((p) => [p.id, p.hidden])).toEqual([[visible.id, false]]);
+				expect(adminPage.counts).toMatchObject({
+					all: 1,
+					open: 1,
+					hidden: 1
+				});
+				const hiddenPage = await list({
+					hidden: true,
+					moderation: true
+				});
+				expect(hiddenPage.posts.map((p) => [p.id, p.hidden])).toEqual([[hidden.id, true]]);
+				expect(hiddenPage.counts).toMatchObject({
+					all: 1,
+					hidden: 1
+				});
+			});
+			it("shows hidden posts only to the admin view of a post, with their history", async () => {
+				const [a, admin] = [await user("a"), await user("admin", "Rae T.")];
+				const p = await post(a, "Idea", T0);
+				await db.moderatePost(p.id, admin, { hidden: true }, T0 + MINUTE);
+				expect(await db.getPost(p.id, null)).toBeNull();
+				const seen = await db.getPost(p.id, null, { includeHidden: true });
+				expect(seen).toMatchObject({
+					id: p.id,
+					hidden: true
+				});
+				expect(seen?.history).toEqual([{
+					kind: "hidden",
+					status: null,
+					by: { displayName: "Rae T." },
+					at: new Date(T0 + MINUTE).toISOString()
+				}]);
+				expect(await db.getPost(9999, null, { includeHidden: true })).toBeNull();
+			});
+			it("applies status, visibility and text together and records who and when", async () => {
+				const [a, admin] = [await user("a"), await user("admin", "Rae T.")];
+				const p = await post(a, "Idea", T0, "Old details");
+				const at = T0 + MINUTE;
+				const changed = await db.moderatePost(p.id, admin, {
+					status: "planned",
+					hidden: true,
+					title: "Better title",
+					details: "New details"
+				}, at);
+				expect(changed).toMatchObject({
+					title: "Better title",
+					details: "New details",
+					status: "planned",
+					hidden: true,
+					author: { displayName: "a" },
+					updatedAt: new Date(at).toISOString()
+				});
+				const by = { displayName: "Rae T." };
+				expect(changed?.history?.map((e) => [
+					e.kind,
+					e.status,
+					e.by,
+					e.at
+				])).toEqual(expect.arrayContaining([
+					[
+						"status",
+						"planned",
+						by,
+						new Date(at).toISOString()
+					],
+					[
+						"hidden",
+						null,
+						by,
+						new Date(at).toISOString()
+					],
+					[
+						"edited",
+						null,
+						by,
+						new Date(at).toISOString()
+					]
+				]));
+				expect(changed?.history).toHaveLength(3);
+				expect(changed?.moderation).toEqual({
+					status: {
+						kind: "status",
+						status: "planned",
+						by,
+						at: new Date(at).toISOString()
+					},
+					visibility: {
+						kind: "hidden",
+						status: null,
+						by,
+						at: new Date(at).toISOString()
+					}
+				});
+			});
+			it("records nothing and keeps updatedAt for a change that changes nothing", async () => {
+				const [a, admin] = [await user("a"), await user("admin")];
+				const p = await post(a, "Idea", T0, "Details");
+				const same = await db.moderatePost(p.id, admin, {
+					status: "open",
+					hidden: false,
+					title: "Idea",
+					details: "Details"
+				}, T0 + MINUTE);
+				expect(same).toMatchObject({
+					status: "open",
+					hidden: false,
+					updatedAt: new Date(T0).toISOString()
+				});
+				expect(same?.history).toEqual([]);
+				expect(await db.moderatePost(p.id, admin, {}, T0 + MINUTE)).toMatchObject({ id: p.id });
+			});
+			it("shows the latest status and visibility change on each post in the admin list", async () => {
+				const [a, admin, other] = [
+					await user("a"),
+					await user("admin", "Rae T."),
+					await user("other", "Jules M.")
+				];
+				const p = await post(a, "Idea", T0);
+				await db.moderatePost(p.id, admin, { status: "planned" }, T0 + 1);
+				await db.moderatePost(p.id, other, { status: "in_progress" }, T0 + 2);
+				await db.moderatePost(p.id, admin, { hidden: true }, T0 + 3);
+				await db.moderatePost(p.id, other, { hidden: false }, T0 + 4);
+				const [row] = (await list({ moderation: true })).posts;
+				expect(row?.moderation).toEqual({
+					status: {
+						kind: "status",
+						status: "in_progress",
+						by: { displayName: "Jules M." },
+						at: new Date(T0 + 2).toISOString()
+					},
+					visibility: {
+						kind: "unhidden",
+						status: null,
+						by: { displayName: "Jules M." },
+						at: new Date(T0 + 4).toISOString()
+					}
+				});
+				const full = await db.getPost(p.id, null, { includeHidden: true });
+				expect(full?.history?.map((e) => e.kind)).toEqual([
+					"unhidden",
+					"hidden",
+					"status",
+					"status"
+				]);
+				await post(a, "Untouched", T0 + 5);
+				const untouched = (await list({
+					moderation: true,
+					sort: "new"
+				})).posts[0];
+				expect(untouched?.moderation).toEqual({
+					status: null,
+					visibility: null
+				});
+			});
+			it("moves a post between status filters and counts at once", async () => {
+				const [a, admin] = [await user("a"), await user("admin")];
+				const p = await post(a, "Idea", T0);
+				await db.moderatePost(p.id, admin, { status: "done" }, T0 + 1);
+				expect((await list({ status: "open" })).posts).toEqual([]);
+				const done = await list({ status: "done" });
+				expect(done.posts.map((x) => x.id)).toEqual([p.id]);
+				expect(done.counts).toMatchObject({
+					all: 1,
+					open: 0,
+					done: 1
+				});
+			});
+			it("keeps votes through hiding and brings them back on unhiding", async () => {
+				const [a, b, admin] = [
+					await user("a"),
+					await user("b"),
+					await user("admin")
+				];
+				const p = await post(a, "Idea", T0);
+				await db.setVote(p.id, b, true, T0);
+				await db.moderatePost(p.id, admin, { hidden: true }, T0 + 1);
+				expect(await db.setVote(p.id, b, false, T0 + 2)).toBeNull();
+				expect((await list()).posts).toEqual([]);
+				expect((await db.getPost(p.id, b, { includeHidden: true }))?.voteCount).toBe(2);
+				await db.moderatePost(p.id, admin, { hidden: false }, T0 + 3);
+				expect(await db.getPost(p.id, b)).toMatchObject({
+					voteCount: 2,
+					voted: true
+				});
+				expect((await list()).counts.all).toBe(1);
+			});
+			it("returns null for a missing post", async () => {
+				expect(await db.moderatePost(9999, await user("admin"), { status: "done" }, T0)).toBeNull();
+			});
+		});
+		describe("votes", () => {
+			it("toggles one vote per user, idempotently", async () => {
+				const [a, b] = [await user("a"), await user("b")];
+				const p = await post(a, "Idea", T0);
+				expect(await db.setVote(p.id, b, true, T0)).toEqual({
+					voted: true,
+					voteCount: 2
+				});
+				expect(await db.setVote(p.id, b, true, T0)).toEqual({
+					voted: true,
+					voteCount: 2
+				});
+				expect(await db.setVote(p.id, b, false, T0)).toEqual({
+					voted: false,
+					voteCount: 1
+				});
+				expect(await db.setVote(p.id, b, false, T0)).toEqual({
+					voted: false,
+					voteCount: 1
+				});
+			});
+			it("refuses hidden and missing posts", async () => {
+				const a = await user("a");
+				const p = await post(a, "Idea", T0);
+				await hidePost(p.id);
+				expect(await db.setVote(p.id, a, false, T0)).toBeNull();
+				expect(await db.setVote(9999, a, true, T0)).toBeNull();
+			});
+		});
+		describe("sign-in", () => {
+			it("accepts each handoff token ID once", async () => {
+				expect(await db.useHandoff("jti-1", T0 + MINUTE)).toBe(true);
+				expect(await db.useHandoff("jti-1", T0 + MINUTE)).toBe(false);
+				expect(await db.useHandoff("jti-2", T0 + MINUTE)).toBe(true);
+			});
+			it("accepts a handoff token ID once when it's used many times at once", async () => {
+				const results = await Promise.all(Array.from({ length: 10 }, () => db.useHandoff("jti-race", T0 + MINUTE)));
+				expect(results.filter(Boolean)).toHaveLength(1);
+			});
+			it("finds live sessions with their user, extends and deletes them", async () => {
+				const a = await user("h1", "Maya");
+				await db.createSession({
+					idHash: "hash-1",
+					userId: a,
+					expiresAt: T0 + MINUTE
+				}, T0);
+				expect(await db.findSession("hash-1", T0)).toEqual({
+					userId: a,
+					hostUserId: "h1",
+					displayName: "Maya",
+					expiresAt: T0 + MINUTE
+				});
+				expect(await db.findSession("hash-1", T0 + MINUTE)).toBeNull();
+				await db.extendSession("hash-1", T0 + 10 * MINUTE);
+				expect((await db.findSession("hash-1", T0 + MINUTE))?.expiresAt).toBe(T0 + 10 * MINUTE);
+				await db.deleteSession("hash-1");
+				expect(await db.findSession("hash-1", T0)).toBeNull();
+				expect(await db.findSession("unknown", T0)).toBeNull();
+			});
+		});
+		describe("rate limits", () => {
+			it("counts per key and window", async () => {
+				expect(await db.countRequest("post:u1", T0, T0 + MINUTE)).toBe(1);
+				expect(await db.countRequest("post:u1", T0, T0 + MINUTE)).toBe(2);
+				expect(await db.countRequest("post:u2", T0, T0 + MINUTE)).toBe(1);
+				expect(await db.countRequest("post:u1", T0 + MINUTE, T0 + 2 * MINUTE)).toBe(1);
+			});
+		});
+		describe("images", () => {
+			let images;
+			beforeEach(({ skip }) => {
+				if (!db.images) skip();
+				images = db.images;
+			});
+			let n = 0;
+			const upload = async (uploaderId, at = T0, size = {
+				width: 800,
+				height: 600
+			}) => {
+				const id = `img${String(++n).padStart(19, "0")}`;
+				await images.add({
+					id,
+					uploaderId,
+					type: "image/png",
+					size: 1234,
+					...size
+				}, at);
+				return id;
+			};
+			const withImages = (authorId, ids, at = T0) => db.createPost(authorId, {
+				title: "With images",
+				details: "",
+				images: ids
+			}, at);
+			it("attaches the author's uploads in order, and lists and counts them", async () => {
+				const a = await user("a");
+				const first = await upload(a, T0, {
+					width: 1600,
+					height: 900
+				});
+				const second = await upload(a, T0, {
+					width: 600,
+					height: 1300
+				});
+				expect(await images.find(first)).toEqual({
+					id: first,
+					type: "image/png",
+					size: 1234,
+					postId: null,
+					hidden: false,
+					removed: false
+				});
+				const created = await withImages(a, [second, first], T0 + MINUTE);
+				expect(created.imageCount).toBe(2);
+				expect(created.images).toEqual([{
+					id: second,
+					url: `/api/images/${second}`,
+					width: 600,
+					height: 1300
+				}, {
+					id: first,
+					url: `/api/images/${first}`,
+					width: 1600,
+					height: 900
+				}]);
+				expect((await db.getPost(created.id, null))?.images?.map((i) => i.id)).toEqual([second, first]);
+				expect((await list()).posts[0]).toMatchObject({
+					id: created.id,
+					imageCount: 2
+				});
+				expect(await images.find(first)).toMatchObject({
+					postId: created.id,
+					hidden: false,
+					removed: false
+				});
+				expect(await images.find("missing0000000000000000")).toBeNull();
+			});
+			it("leaves image fields out of posts without images", async () => {
+				const a = await user("a");
+				const plain = await post(a, "Plain", T0);
+				expect(plain).not.toHaveProperty("images");
+				expect(plain).not.toHaveProperty("imageCount");
+				expect((await list()).posts[0]).not.toHaveProperty("imageCount");
+			});
+			it("attaches all the images or none, and only the author's own live, unattached uploads", async () => {
+				const [a, b] = [await user("a"), await user("b")];
+				const mine = await upload(a);
+				const theirs = await upload(b);
+				await expect(withImages(a, [mine, theirs])).rejects.toBeInstanceOf(InvalidImages);
+				await expect(withImages(a, [mine, "missing0000000000000000"])).rejects.toBeInstanceOf(InvalidImages);
+				const old = await upload(a, T0 - IMAGE_UPLOAD_TTL);
+				await expect(withImages(a, [mine, old])).rejects.toBeInstanceOf(InvalidImages);
+				const five = [
+					mine,
+					await upload(a),
+					await upload(a),
+					await upload(a),
+					await upload(a)
+				];
+				await expect(withImages(a, five)).rejects.toBeInstanceOf(InvalidImages);
+				expect((await list()).counts.all).toBe(0);
+				expect(await images.find(mine)).toMatchObject({ postId: null });
+				const used = await withImages(a, [mine]);
+				await expect(withImages(a, [mine])).rejects.toBeInstanceOf(InvalidImages);
+				expect((await list()).posts.map((p) => p.id)).toEqual([used.id]);
+			});
+			it("counts images on hidden posts in the admin view and marks their records hidden", async () => {
+				const a = await user("a");
+				const id = await upload(a);
+				const created = await withImages(a, [id]);
+				await hidePost(created.id);
+				expect(await images.find(id)).toMatchObject({
+					postId: created.id,
+					hidden: true
+				});
+				expect((await list({
+					hidden: true,
+					moderation: true
+				})).posts[0]).toMatchObject({ imageCount: 1 });
+				expect((await db.getPost(created.id, null, { includeHidden: true }))?.images).toHaveLength(1);
+			});
+			it("removes one image: it's no longer listed or counted, and the history says who and when", async () => {
+				const [a, admin] = [await user("a"), await user("admin", "Rae T.")];
+				const [one, two] = [await upload(a), await upload(a)];
+				const created = await withImages(a, [one, two]);
+				await db.moderatePost(created.id, admin, { status: "planned" }, T0 + 1);
+				const at = T0 + MINUTE;
+				const after = await images.remove(created.id, one, admin, at);
+				expect(after?.images?.map((i) => i.id)).toEqual([two]);
+				expect(after?.imageCount).toBe(1);
+				expect(after?.history).toEqual([{
+					kind: "image_removed",
+					status: null,
+					by: { displayName: "Rae T." },
+					at: new Date(at).toISOString()
+				}, {
+					kind: "status",
+					status: "planned",
+					by: { displayName: "Rae T." },
+					at: new Date(T0 + 1).toISOString()
+				}]);
+				expect((await list()).posts[0]?.imageCount).toBe(1);
+				expect(await images.find(one)).toMatchObject({ removed: true });
+				expect(await images.remove(created.id, one, admin, at)).toBeNull();
+				expect(await images.remove(created.id + 1, two, admin, at)).toBeNull();
+				const last = await images.remove(created.id, two, admin, at + 1);
+				expect(last).not.toHaveProperty("images");
+				expect((await list()).posts[0]).not.toHaveProperty("imageCount");
+			});
+			it("puts a removed image back within the Undo window, and drops its history event", async () => {
+				const [a, admin] = [await user("a"), await user("admin")];
+				const id = await upload(a);
+				const created = await withImages(a, [id]);
+				await db.setVote(created.id, admin, true, T0);
+				const removed = await images.remove(created.id, id, admin, T0);
+				const back = await images.restore(created.id, id, admin, T0 + IMAGE_UNDO_WINDOW - 1);
+				expect(back?.images?.map((i) => i.id)).toEqual([id]);
+				expect(back?.history).toEqual([]);
+				expect(back).toMatchObject({
+					voted: true,
+					voteCount: 2,
+					hidden: false
+				});
+				const shape = (post) => Object.keys(post ?? {}).filter((key) => key !== "images" && key !== "imageCount").sort();
+				expect(shape(back)).toEqual(shape(removed));
+				expect(await images.find(id)).toMatchObject({ removed: false });
+				expect(await images.restore(created.id, id, admin, T0)).toBeNull();
+				await images.remove(created.id, id, admin, T0);
+				expect(await images.restore(created.id, id, admin, T0 + IMAGE_UNDO_WINDOW)).toBeNull();
+			});
+			it("claims expired uploads and removed images for deletion once, and never a live one", async () => {
+				const [a, admin] = [await user("a"), await user("admin")];
+				const stale = await upload(a, T0);
+				const fresh = await upload(a, T0 + IMAGE_UPLOAD_TTL);
+				const [kept, gone] = [await upload(a, T0 + IMAGE_UPLOAD_TTL), await upload(a, T0 + IMAGE_UPLOAD_TTL)];
+				const created = await withImages(a, [kept, gone], T0 + IMAGE_UPLOAD_TTL);
+				const removedAt = T0 + IMAGE_UPLOAD_TTL;
+				await images.remove(created.id, gone, admin, removedAt);
+				expect(await images.claimFiles(removedAt + IMAGE_DELETE_AFTER - 1)).toEqual([stale]);
+				const now = removedAt + IMAGE_DELETE_AFTER;
+				expect(await images.claimFiles(now)).toEqual([gone]);
+				expect(await images.claimFiles(now)).toEqual([]);
+				expect(await images.restore(created.id, gone, admin, removedAt + 1)).toBeNull();
+				const retry = now + IMAGE_CLAIM_RETRY + 1;
+				expect((await images.claimFiles(retry)).sort()).toEqual([gone, stale].sort());
+				await images.forgetFiles([stale, gone], retry);
+				expect(await images.find(stale)).toBeNull();
+				expect(await images.find(gone)).toMatchObject({
+					postId: created.id,
+					removed: true
+				});
+				expect(await images.find(fresh)).toMatchObject({
+					postId: null,
+					removed: false
+				});
+				expect(await images.find(kept)).toMatchObject({
+					postId: created.id,
+					removed: false
+				});
+				expect(await images.claimFiles(T0 + 2 * IMAGE_UPLOAD_TTL)).toEqual([fresh]);
+				const seen = await db.getPost(created.id, null, { includeHidden: true });
+				expect(seen?.history?.map((e) => e.kind)).toEqual(["image_removed"]);
+				expect(seen?.images?.map((i) => i.id)).toEqual([kept]);
+			});
+			it("never attaches an upload once it's claimed for deletion", async () => {
+				const a = await user("a");
+				const id = await upload(a, T0);
+				expect(await images.claimFiles(T0 + IMAGE_UPLOAD_TTL)).toEqual([id]);
+				await expect(withImages(a, [id], T0 + 1)).rejects.toBeInstanceOf(InvalidImages);
+				expect((await list()).counts.all).toBe(0);
+			});
+			it("lets a concurrent attach and claim of one upload settle on one winner", async () => {
+				const a = await user("a");
+				const id = await upload(a, T0);
+				const [attached, claimed] = await Promise.allSettled([withImages(a, [id], T0 + IMAGE_UPLOAD_TTL - 1), images.claimFiles(T0 + IMAGE_UPLOAD_TTL)]);
+				const won = attached.status === "fulfilled";
+				expect(claimed.status).toBe("fulfilled");
+				expect(won).toBe(claimed.status === "fulfilled" && claimed.value.length === 0);
+				expect(attached.status === "fulfilled" || attached.reason instanceof InvalidImages).toBe(true);
+				expect((await list()).counts.all).toBe(won ? 1 : 0);
+			});
+			it("refuses every post racing a claim of its upload with InvalidImages, never another error", async () => {
+				const a = await user("a");
+				for (let round = 0; round < 5; round++) {
+					const ids = [await upload(a, T0 + round), await upload(a, T0 + round)];
+					const at = T0 + round + IMAGE_UPLOAD_TTL;
+					const [attached] = await Promise.allSettled([
+						withImages(a, ids, at - 1),
+						images.claimFiles(at),
+						images.claimFiles(at)
+					]);
+					expect(attached.status === "fulfilled" || attached.reason instanceof InvalidImages).toBe(true);
+				}
+			});
+		});
+		describe("housekeeping", () => {
+			it("prunes only what has expired", async () => {
+				const a = await user("a");
+				await db.createSession({
+					idHash: "old",
+					userId: a,
+					expiresAt: T0
+				}, T0 - MINUTE);
+				await db.createSession({
+					idHash: "live",
+					userId: a,
+					expiresAt: T0 + MINUTE
+				}, T0);
+				await db.useHandoff("old-jti", T0);
+				await db.useHandoff("live-jti", T0 + MINUTE);
+				await db.countRequest("old", T0 - MINUTE, T0);
+				await db.countRequest("live", T0, T0 + MINUTE);
+				await db.pruneExpired(T0 + 1);
+				expect(await db.findSession("live", T0)).not.toBeNull();
+				expect(await db.useHandoff("live-jti", T0 + MINUTE)).toBe(false);
+				expect(await db.useHandoff("old-jti", T0)).toBe(true);
+				expect(await db.countRequest("old", T0 - MINUTE, T0)).toBe(1);
+				expect(await db.countRequest("live", T0, T0 + MINUTE)).toBe(2);
+			});
+		});
+	});
+}
+// test/worker/storage-contract.ts
+const bytes = (...values) => new Uint8Array(values);
+const read = async (body) => new Uint8Array(await new Response(body).arrayBuffer());
+function storageContract(name, setup) {
+	describe(`file storage adapter contract: ${name}`, () => {
+		let storage;
+		beforeEach(async () => {
+			({storage} = await setup());
+			await storage.delete([
+				"contract-a",
+				"contract-b",
+				"contract-c",
+				"contract-big"
+			]);
+		});
+		it("keeps a file's bytes, size and type under its key", async () => {
+			await storage.put("contract-a", bytes(255, 216, 255, 0, 1, 2), { contentType: "image/jpeg" });
+			const file = await storage.get("contract-a");
+			expect(file).not.toBeNull();
+			expect(file?.size).toBe(6);
+			expect(file?.contentType).toBe("image/jpeg");
+			expect(await read(file.body)).toEqual(bytes(255, 216, 255, 0, 1, 2));
+		});
+		it("answers null for a key with no file", async () => {
+			expect(await storage.get("contract-c")).toBeNull();
+		});
+		it("replaces a file put again under the same key", async () => {
+			await storage.put("contract-a", bytes(1, 2, 3), { contentType: "image/png" });
+			await storage.put("contract-a", bytes(4, 5), { contentType: "image/gif" });
+			const file = await storage.get("contract-a");
+			expect(file?.contentType).toBe("image/gif");
+			expect(await read(file.body)).toEqual(bytes(4, 5));
+		});
+		it("keeps a 5 MB file whole", { timeout: 3e4 }, async () => {
+			const big = /* @__PURE__ */ new Uint8Array(5242880);
+			for (let i = 0; i < big.length; i += 997) big[i] = i % 251;
+			await storage.put("contract-big", big, { contentType: "image/png" });
+			const file = await storage.get("contract-big");
+			expect(file?.size).toBe(big.length);
+			const digest = async (data) => new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+			expect(await digest(await read(file.body))).toEqual(await digest(big));
+		});
+		it("deletes several files at once, ignoring keys with no file", async () => {
+			await storage.put("contract-a", bytes(1), { contentType: "image/png" });
+			await storage.put("contract-b", bytes(2), { contentType: "image/png" });
+			await storage.put("contract-c", bytes(3), { contentType: "image/png" });
+			await storage.delete([
+				"contract-a",
+				"contract-b",
+				"contract-missing"
+			]);
+			expect(await storage.get("contract-a")).toBeNull();
+			expect(await storage.get("contract-b")).toBeNull();
+			expect(await storage.get("contract-c")).not.toBeNull();
+			await storage.delete([]);
+		});
+	});
+}
+export { databaseContract, storageContract };
