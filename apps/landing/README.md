@@ -30,14 +30,15 @@ The Worker answers only its configured hosts, so open the preview at `http://sit
 
 ## Topology
 
-Cher Ami's own Cloudflare account has two Workers, one per app, each on its own `workers.dev` host:
+Cher Ami's own Cloudflare account has three Workers, one per app, each on its own `workers.dev` host:
 
-| Worker    | App            | Host                                 | Serves                                                                       |
-| --------- | -------------- | ------------------------------------ | ---------------------------------------------------------------------------- |
-| `landing` | `apps/landing` | https://landing.cher-ami.workers.dev | The landing page and docs                                                    |
-| `app`     | `apps/app`     | https://app.cher-ami.workers.dev     | The demo board. Not deployed yet (see [the demo board](#the-demo-board-app)) |
+| Worker     | App             | Host                                  | Serves                                                                                                                                                              |
+| ---------- | --------------- | ------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `landing`  | `apps/landing`  | https://landing.cher-ami.workers.dev  | The landing page and docs                                                                                                                                           |
+| `app`      | `apps/app`      | https://app.cher-ami.workers.dev      | The demo board. Not deployed yet (see [the demo board](#the-demo-board-app))                                                                                        |
+| `feedback` | `apps/feedback` | https://feedback.cher-ami.workers.dev | Cher Ami's own feedback board, on a release tag, with sign-in with GitHub. Deployed by GitHub Actions, not Workers Builds (see its [README](../feedback/README.md)) |
 
-Both Wrangler configs pin the account with `account_id`, so a deploy can't reach any other account.
+Each Wrangler config pins the account with `account_id`, so a deploy can't reach any other account.
 
 The `landing` Worker answers only its own host, `SITE_ORIGIN`, and rejects any other host with 404. It runs before any asset lookup, because the assets binding matches paths, not hostnames (`worker/index.ts`). On its host it:
 
@@ -63,7 +64,7 @@ Search loads its static index from `/docs/search-index.json`.
 
 ## Deploy (Workers Builds)
 
-Cloudflare Workers Builds builds and deploys each Worker from `woostack-labs/cherami`, in Cher Ami's account. There's no deploy workflow in GitHub Actions and no deploy token in the repository. Each build runs from the repository root, so it installs the pnpm workspace from the root lockfile. pnpm's version comes from `packageManager` in the root `package.json`, and Node from the build image default.
+Cloudflare Workers Builds builds and deploys `landing` and `app` from `woostack-labs/cherami`, in Cher Ami's account, with no deploy workflow in GitHub Actions and no deploy token in GitHub. (`feedback` is the exception: a GitHub Actions workflow deploys it after a maintainer approves, as [its README](../feedback/README.md) explains.) Each build runs from the repository root, so it installs the pnpm workspace from the root lockfile. pnpm's version comes from `packageManager` in the root `package.json`, and Node from the build image default.
 
 To connect a Worker: in Cher Ami's account, open **Workers & Pages** > the Worker > **Settings** > **Build**, connect `woostack-labs/cherami`, and enter its settings below.
 

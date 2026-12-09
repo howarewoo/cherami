@@ -1,7 +1,3 @@
 /* SPDX-License-Identifier: MIT */
-:root {
-  --ca-color-accent: light-dark(#a8660d, #f2c46b);
-  --ca-color-accent-soft: light-dark(#fbefdc, #3a2c14);
-  --ca-font-heading: Georgia, "Times New Roman", serif;
-  --ca-radius-md: 4px;
-}
+/* Cher Ami's own look is the default theme (cherami/theme.css), the same as the landing's.
+   The logo, dark logo and favicon carry the brand, so this file sets nothing. */

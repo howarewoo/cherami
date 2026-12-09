@@ -1,0 +1,9 @@
+{
+  "extends": "../../tsconfig.base.json",
+  // Checked against the pinned release's types (node_modules/cherami/dist), as any host's project is.
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "types": ["@cloudflare/workers-types"]
+  },
+  "include": ["src", "dev", "test", "cherami.config.ts"]
+}

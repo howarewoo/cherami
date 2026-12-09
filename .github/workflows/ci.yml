@@ -3,8 +3,10 @@ name: CI
 # Runs on every pull request, on pushes to main and by hand, on GitHub-hosted runners. It runs
 # the same checks as `pnpm release`: `pnpm check` (lint with the token-only Stylelint rule,
 # formatting, typecheck and the tests, including the landing's docs coverage test), the landing
-# build, the package build and its dist/ manifest check. The tests include the Postgres adapter's
-# contract suite and migrations, on a real Postgres in a service container. Three more jobs run the
+# build, the package build and its dist/ manifest check. It also builds the feedback board
+# (apps/feedback) with `wrangler deploy --dry-run`, which needs no account (feedback.yml deploys
+# it). The tests include the Postgres adapter's contract suite and migrations, on a real Postgres
+# in a service container. Three more jobs run the
 # example hosts as smoke tests: the demo board (apps/app with examples/demo-host's config) in
 # workerd through `wrangler dev`, with no Cloudflare account; examples/node-host on Node on the built
 # package, once on a libSQL file and once on Postgres; and examples/vercel-host through `vercel
@@ -54,6 +56,9 @@ jobs:
       - run: pnpm exec turbo --version
       - run: pnpm check
       - run: pnpm --filter cherami-landing build
+      - run: pnpm --filter cherami-feedback build:check
+        env:
+          WRANGLER_SEND_METRICS: "false"
       - run: pnpm build:package
       - name: Check dist/ against the build's files.json
         run: |

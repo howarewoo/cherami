@@ -1,5 +1,23 @@
 // SPDX-License-Identifier: MIT
-import { createWorker } from "cherami";
+import { createWorker, type Env } from "cherami";
+import type { CheramiConfig } from "cherami/config";
 import config from "../cherami.config";
+import { githubSignIn, type GitHubEnv, type GitHubOptions } from "./github";
 
-export default createWorker(config);
+export type FeedbackEnv = Env & GitHubEnv;
+
+/** The board, with sign-in with GitHub on /auth/github and /auth/github/callback. */
+export function feedbackWorker(
+  boardConfig: CheramiConfig,
+  options: Omit<GitHubOptions, "config"> = {},
+): ExportedHandler<FeedbackEnv> {
+  const board = createWorker(boardConfig);
+  const github = githubSignIn({ ...options, config: boardConfig });
+  return {
+    async fetch(request, env, context) {
+      return (await github(request, env)) ?? board.fetch!(request, env, context);
+    },
+  };
+}
+
+export default feedbackWorker(config);

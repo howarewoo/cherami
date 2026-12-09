@@ -1,8 +1,15 @@
 // SPDX-License-Identifier: MIT
 {
-  "name": "cher-ami-feedback",
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // The Worker's name sets its address: https://feedback.cher-ami.workers.dev. The account pins
+  // deploys to Cher Ami's own account.
+  "name": "feedback",
+  "account_id": "9476449d5c78b13237a8bac6fe9d3455",
   "main": "src/worker.ts",
   "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
   // Copies the prebuilt UI and your brand files into dist/client before every dev and deploy.
   "build": { "command": "cherami build" },
   "assets": {
@@ -14,14 +21,10 @@
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "cher-ami-feedback",
-      // Local runs don't need a real ID. Before you deploy, use the one wrangler d1 create prints.
-      "database_id": "replace-on-deploy",
+      "database_name": "feedback",
+      "database_id": "c8b39a56-08ab-4111-b267-552dfdc252ee",
+      // The pinned release's own migrations.
       "migrations_dir": "node_modules/cherami/dist/migrations",
     },
-  ],
-  // The board on its own hostname, as a Custom Domain.
-  "routes": [
-    { "pattern": "feedback.cher-ami.workers.dev", "custom_domain": true },
   ],
 }

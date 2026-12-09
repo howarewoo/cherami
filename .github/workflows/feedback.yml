@@ -1,0 +1,102 @@
+name: Feedback board
+
+# Deploys Cher Ami's own feedback board (apps/feedback) to the `feedback` Worker,
+# https://feedback.cher-ami.workers.dev, on GitHub-hosted runners. It runs when the board's files
+# change on main (usually a bump to a new release tag after each release) and by hand.
+#
+# The board only ever runs a release tag. The pin job refuses anything else: the cherami dependency
+# must be exactly github:woostack-labs/cherami#vX.Y.Z, and the lockfile must hold that tag's commit.
+# Then the deploy job waits in the `feedback` environment for a maintainer to approve it. Only that
+# job can read the environment's secret, CLOUDFLARE_API_TOKEN, and only from main. It applies the
+# tag's D1 migrations, deploys, and runs `cherami check` on the live board (read-only, no secret).
+#
+# Never add pull_request or pull_request_target here: no pull request may reach the deploy token.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/feedback/**"
+      - ".github/workflows/feedback.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# One deploy at a time; a deploy in progress is never cancelled.
+concurrency:
+  group: feedback-deploy
+  cancel-in-progress: false
+
+jobs:
+  pin:
+    name: Check the release pin
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - name: The board pins an exact release tag, and the lockfile holds that tag's commit
+        run: |
+          # shellcheck disable=SC2016 # the single-quoted script is JavaScript
+          node --input-type=module -e '
+            import { readFileSync, writeFileSync } from "node:fs";
+            const spec = JSON.parse(readFileSync("apps/feedback/package.json", "utf8")).dependencies?.cherami ?? "";
+            const tag = /^github:woostack-labs\/cherami#(v\d+\.\d+\.\d+)$/.exec(spec)?.[1];
+            if (!tag) {
+              console.log(`::error::apps/feedback must pin a release tag, github:woostack-labs/cherami#vX.Y.Z, not "${spec}"`);
+              process.exit(1);
+            }
+            const lock = readFileSync("pnpm-lock.yaml", "utf8");
+            const importer = /^  apps\/feedback:\n((?: {4}.*\n|\n)*)/m.exec(lock)?.[1] ?? "";
+            const entry = /^ {6}cherami:\n {8}specifier: (.+)\n {8}version: https:\/\/codeload\.github\.com\/woostack-labs\/cherami\/tar\.gz\/([0-9a-f]{40})\b/m.exec(importer);
+            if (!entry || entry[1] !== spec) {
+              console.log("::error::pnpm-lock.yaml has no codeload commit for the cherami pin in apps/feedback");
+              process.exit(1);
+            }
+            writeFileSync("pin.txt", `${tag} ${entry[2]}\n`);
+          '
+          read -r tag locked < pin.txt
+          # The tag's commit: the peeled ^{} line for an annotated tag, or the tag itself.
+          remote=$(git ls-remote https://github.com/woostack-labs/cherami "refs/tags/$tag" "refs/tags/$tag^{}")
+          commit=$(printf '%s\n' "$remote" | awk -v ref="refs/tags/$tag^{}" '$2 == ref { print $1 }')
+          [ -n "$commit" ] || commit=$(printf '%s\n' "$remote" | awk -v ref="refs/tags/$tag" '$2 == ref { print $1 }')
+          if [ -z "$commit" ]; then
+            echo "::error::There's no tag $tag in woostack-labs/cherami"
+            exit 1
+          fi
+          if [ "$commit" != "$locked" ]; then
+            echo "::error::The lockfile pins $locked, but $tag is $commit. Run pnpm exec cherami upgrade in apps/feedback."
+            exit 1
+          fi
+          echo "apps/feedback runs $tag ($commit)"
+
+  deploy:
+    name: Deploy the board
+    needs: pin
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # Waits for a required reviewer's approval; the environment allows main only.
+    environment:
+      name: feedback
+      url: https://feedback.cher-ami.workers.dev
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      # The tag's D1 migrations first (a failure stops here), then wrangler deploy, which runs
+      # cherami build. The Worker keeps its secrets across deploys.
+      - name: Migrate and deploy
+        run: pnpm --filter cherami-feedback run deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          WRANGLER_SEND_METRICS: "false"
+      # Read-only: the page, its health route and the sign-in route, as a visitor sees them.
+      - name: Check the live board
+        run: pnpm --filter cherami-feedback exec cherami check https://feedback.cher-ami.workers.dev
