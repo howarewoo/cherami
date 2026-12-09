@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // The GitHub sign-in route end to end, with GitHub stubbed: fetch is injected, so nothing leaves the test.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import config from "../cherami.config";

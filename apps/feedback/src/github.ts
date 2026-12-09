@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // Sign-in with GitHub, the board's sign-in route (host.signInUrl), in the board's own Worker.
 //
 //   GET /auth/github?return_to=…  signInHandler from cherami/host. Someone signed out goes to GitHub

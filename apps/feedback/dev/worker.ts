@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // `pnpm dev`: the board at http://localhost:8787 with a stand-in for GitHub, so sign-in, posting,
 // voting and moderating all work locally with no OAuth app. Never deployed: wrangler deploy uses
 // src/worker.ts. The stand-in's sign-in page lets you pick who to be, or cancel, or make GitHub fail.
