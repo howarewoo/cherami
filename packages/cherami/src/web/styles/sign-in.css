@@ -438,6 +438,20 @@
     border-radius: var(--ca-radius-md);
     font-size: var(--ca-font-size-sm);
   }
+  /* The host's note at the top of the New post sheet (`newPostNote`): an aside, so the Post button stays the sheet's one accent. */
+  [data-ca="post-note"] {
+    margin: 0;
+    color: var(--ca-color-text-muted);
+    font-size: var(--ca-font-size-sm);
+  }
+  [data-ca="post-note"] a {
+    color: var(--ca-color-link);
+    text-decoration: underline;
+    text-underline-offset: var(--ca-link-underline-offset);
+  }
+  [data-ca="post-note"] a:hover {
+    text-decoration-thickness: calc(var(--ca-border-width) * 2);
+  }
   .ca-form-actions {
     display: flex;
     flex-wrap: wrap;

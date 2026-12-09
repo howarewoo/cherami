@@ -290,6 +290,31 @@ describe("signed in", () => {
     expect(first?.textContent).toBe("Weekly summary");
   });
 
+  it("shows the host's note with its link at the top of the New post sheet, and nothing without one", async () => {
+    const note = {
+      text: "Found a bug?",
+      link: { label: "Report it on GitHub", href: "https://lantern.example/issues" },
+    };
+    render(<App config={{ ...config, newPostNote: note }} />);
+    await userEvent.click(await screen.findByRole("button", { name: "New post" }));
+    const sheet = await screen.findByRole("dialog", { name: "Suggest an idea" });
+    const shown = sheet.querySelector('[data-ca="post-note"]');
+    expect(shown?.textContent).toBe("Found a bug? Report it on GitHub");
+    const link = within(sheet).getByRole("link", { name: "Report it on GitHub" });
+    expect(link.getAttribute("href")).toBe("https://lantern.example/issues");
+    expect(link.getAttribute("target")).toBe("_blank");
+    expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+    // Above the Title field, so it's read before anything is typed.
+    expect(shown?.nextElementSibling?.contains(within(sheet).getByLabelText("Title"))).toBe(true);
+    cleanup();
+
+    renderApp();
+    await userEvent.click(await screen.findByRole("button", { name: "New post" }));
+    const plain = await screen.findByRole("dialog", { name: "Suggest an idea" });
+    expect(plain.querySelector('[data-ca="post-note"]')).toBeNull();
+    expect(within(plain).queryByRole("link")).toBeNull();
+  });
+
   it("keeps the text and says when posting works again after too many posts", async () => {
     server.fail["POST /api/posts"] = { status: 429, body: { error: "rate_limited", retryAfter: 540 } };
     renderApp();

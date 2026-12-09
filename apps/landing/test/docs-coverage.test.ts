@@ -60,6 +60,9 @@ describe("docs coverage", () => {
       "logo.alt",
       "backLink.label",
       "backLink.href",
+      ...fields(types, "NewPostNote").map((f) => `newPostNote.${f}`),
+      "newPostNote.link.label",
+      "newPostNote.link.href",
     ];
     assert.ok(names.length > 20);
     const missing = names.filter((name) => !new RegExp(`\\| ${name.replace(".", "\\.")}\\s+\\|`).test(reference));

@@ -98,3 +98,43 @@ describe("the deprecated poweredBy options", () => {
     warn.mockRestore();
   });
 });
+
+describe("the New post note", () => {
+  const note = {
+    text: "Found a bug?",
+    link: { label: "Report it on GitHub", href: "https://github.com/lantern/app/issues" },
+  };
+
+  it("is sent to the browser as written, and left out entirely when unset", () => {
+    expect(publicConfig(resolveConfig({ ...base, newPostNote: note })).newPostNote).toEqual(note);
+    expect(publicConfig(resolveConfig({ ...base, newPostNote: { text: "Posts are public." } })).newPostNote).toEqual({
+      text: "Posts are public.",
+    });
+    expect(publicConfig(resolveConfig(base))).not.toHaveProperty("newPostNote");
+  });
+
+  it("is in the page only when set", async () => {
+    const shell =
+      '<!doctype html><html lang="en"><head><title>x</title></head><body><div id="root"></div></body></html>';
+    const page = async (config: CheramiConfig) =>
+      renderShell(new Response(shell, { headers: { "content-type": "text/html" } }), resolveConfig(config)).text();
+    expect(await page(base)).not.toContain("newPostNote");
+    expect(await page({ ...base, newPostNote: note })).toContain('"newPostNote"');
+  });
+
+  it("refuses a link that isn't a full http(s) address", () => {
+    const message = /`newPostNote\.link\.href` must be a full http\(s\) address/;
+    for (const href of [
+      "/issues",
+      "github.com/lantern/app/issues",
+      "javascript:alert(1)",
+      "mailto:you@example.com",
+      "",
+    ]) {
+      expect(() => resolveConfig({ ...base, newPostNote: { ...note, link: { ...note.link, href } } })).toThrow(message);
+    }
+    expect(
+      resolveConfig({ ...base, newPostNote: { ...note, link: { ...note.link, href: "http://localhost:5174/" } } }),
+    ).toBeTruthy();
+  });
+});

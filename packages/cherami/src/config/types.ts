@@ -206,6 +206,12 @@ export interface Labels {
 /** Labels with a form for one and a form for more, such as `votes`. */
 type PluralLabel = "votes" | "imagesAdded" | "imagesCount" | "hiddenNoticeBody";
 
+/** The note on the New post sheet: its text, then an optional link. */
+export interface NewPostNote {
+  text: string;
+  link?: { label: string; href: string };
+}
+
 export interface BrandAsset {
   /** Path relative to the config file, or an absolute URL. */
   src: string;
@@ -270,6 +276,12 @@ export interface CheramiConfig {
   favicon?: string;
   /** The "back to <app>" link in the header. */
   backLink?: { label: string; href: string };
+  /**
+   * A short note at the top of the New post sheet, such as "Found a bug? Report it on GitHub", with
+   * an optional link after the text that opens in a new tab. `link.href` must be a full http(s)
+   * address. Not shown on an admin's Edit post sheet.
+   */
+  newPostNote?: NewPostNote;
   /** The host's theme.css: sets any of the --ca-* custom properties. Loaded after the defaults. */
   theme?: string;
   /** Optional CSS loaded last, for deeper overrides through the data-ca attributes. */
@@ -312,6 +324,8 @@ export interface PublicConfig {
   logo: { src: string; srcDark: string | null; alt: string } | null;
   favicon: string | null;
   backLink: { label: string; href: string } | null;
+  /** There only when the config sets `newPostNote`, so a board without it gets the same page as before. */
+  newPostNote?: NewPostNote;
   colorScheme: "system" | "light" | "dark";
   /**
    * How to sign in through the host app, or null when the board is read-only. `origin` is the

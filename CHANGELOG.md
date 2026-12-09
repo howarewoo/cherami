@@ -2,6 +2,12 @@
 
 All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://semver.org/); each release is a `vX.Y.Z` tag that hosts install with `pnpm add github:woostack-labs/cherami#vX.Y.Z`. To release, rename `Unreleased` to the version and date (`## [0.1.0] - 2027-01-15`), merge that to main, and run `pnpm release` (see the README).
 
+## [Unreleased]
+
+### Added
+
+- `newPostNote`, an optional note at the top of the New post sheet, above the Title field, with an optional link after its text: `newPostNote: { text: "Found a bug?", link: { label: "Tell Lantern support", href: "https://lantern.example/support" } }`. It's muted small text with only the link underlined, and the link opens in a new tab. An admin's Edit post sheet doesn't show it, and custom CSS can restyle it through the new page part `data-ca="post-note"`. `link.href` must be a full http(s) address: anything else stops `cherami build` and the Worker's start with "cherami: `newPostNote.link.href` must be a full http(s) address, such as https://example.com/issues". Boards that don't set it get the same page as before. New types: `NewPostNote`, and the optional `CheramiConfig.newPostNote` and `PublicConfig.newPostNote`.
+
 ## [0.5.0] - 2026-12-09
 
 Cher Ami is now licensed under the GNU AGPL v3 (`AGPL-3.0-only`) instead of MIT, with one additional term under its section 7(b): every page a board serves shows the "Powered by Cher Ami" notice, with its link, and it can be restyled but not hidden, removed or obscured. No setting turns it off. v0.1.0 to v0.4.0 were released under the MIT License and stay under it. The repository also moved to [woostack-labs/cherami](https://github.com/woostack-labs/cherami), so the install line is now `pnpm add github:woostack-labs/cherami#v0.5.0`; the old path redirects.
