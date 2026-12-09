@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // A real Postgres server for the Postgres tests, from CHERAMI_TEST_POSTGRES_URL (CI runs a
 // postgres service container). Without it the tests are skipped locally and fail in CI.
 //   docker run -d --rm --name cherami-pg -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:5433:5432 postgres:17

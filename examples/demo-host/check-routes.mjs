@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // In this repository only: lets the smoke tests run the real `cherami check` against a board that
 // answers on a local port but is configured at its public address (https://feedback.example.test).
 // Loaded with `node --import`, it sends each fetch for an origin in CHERAMI_CHECK_ROUTES (a JSON

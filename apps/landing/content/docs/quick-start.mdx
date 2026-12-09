@@ -62,6 +62,7 @@ It never replaces a file that's already there: it lists them and stops, unless y
 Open `cherami.config.ts`:
 
 ```ts title="apps/feedback/cherami.config.ts"
+// SPDX-License-Identifier: MIT
 import { defineConfig } from "cherami/config";
 
 export default defineConfig({
@@ -86,6 +87,7 @@ export default defineConfig({
 Open `theme.css`. A theme sets any of the board's `--ca-*` variables; this one changes the accent colour, the heading font and the corners:
 
 ```css title="apps/feedback/theme.css"
+/* SPDX-License-Identifier: MIT */
 :root {
   --ca-color-accent: light-dark(#a8660d, #f2c46b);
   --ca-color-accent-soft: light-dark(#fbefdc, #3a2c14);

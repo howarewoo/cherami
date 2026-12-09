@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // Cuts a release from main: checks, builds the package, commits the build on a release tag,
 // pushes the tag and creates the GitHub release with the changelog's notes.
 //

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { Hono, type Context } from "hono";
 import { SORTS, STATUSES, type BoardConfig, type Sort, type Status } from "../config/types";
 import { InvalidHandoff, SignInUnavailable, type Launch } from "./auth";

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // The docs must name every config field and every sign-in failure message the code has, with the
 // same wording. These tests read the package's source, so a new field or message fails until the
 // docs mention it. (Labels and theme variables are generated into the docs, so they need no check.)

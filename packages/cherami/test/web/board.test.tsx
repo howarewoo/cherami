@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -6,6 +8,7 @@ import type { CheramiConfig, Status } from "../../src/config/types";
 import type { PostPage, PostSummary } from "../../src/worker/posts";
 import { App } from "../../src/web/App";
 import example from "../../../../examples/demo-host/cherami.config";
+import { NOTICE, notice } from "./notice";
 
 const post = (id: number, title: string, status: Status, voteCount: number, createdAt: string): PostSummary => ({
   id,
@@ -248,7 +251,6 @@ describe("brand config", () => {
     const back = example.backLink ?? { label: "missing", href: "missing" };
     renderApp({
       ...example,
-      poweredBy: false,
       labels: { ...example.labels, sortTop: "Most wanted", sortTrending: "Hot", sortTrendingHint: "Rising this week" },
     });
     expect(await screen.findByRole("heading", { level: 1, name: "Feedback" })).toBeTruthy();
@@ -269,11 +271,37 @@ describe("brand config", () => {
     expect(
       within(screen.getByRole("navigation", { name: "Status" })).getByRole("link", { name: "Shipped" }),
     ).toBeTruthy();
-    expect(screen.queryByText("Feedback board by Cher Ami")).toBeNull();
+  });
+});
+
+describe("the Powered by Cher Ami notice", () => {
+  it("is on the list, a post page and the not-found page", async () => {
+    renderApp();
+    await screen.findByRole("heading", { level: 2, name: "Export as CSV" });
+    expect(notice()).toEqual(NOTICE);
+    cleanup();
+    history.replaceState(null, "", "/posts/1");
+    renderApp();
+    await screen.findByRole("heading", { level: 1, name: "Export as CSV" });
+    expect(notice()).toEqual(NOTICE);
+    cleanup();
+    history.replaceState(null, "", "/posts/99");
+    renderApp();
+    await screen.findByRole("heading", { level: 1, name: "This post isn’t here" });
+    expect(notice()).toEqual(NOTICE);
   });
 
-  it("shows the footer credit by default", async () => {
-    renderApp();
-    expect(await screen.findByText("Feedback board by Cher Ami")).toBeTruthy();
+  it("can't be hidden or reworded by the config or labels", async () => {
+    for (const hide of [
+      { poweredBy: false },
+      { labels: { poweredBy: "" } },
+      { labels: { poweredBy: " " } },
+      { labels: { poweredBy: "Made by us" } },
+    ] satisfies Partial<CheramiConfig>[]) {
+      renderApp({ name: "Acme", ...hide });
+      await screen.findByRole("heading", { level: 2, name: "Export as CSV" });
+      expect(notice()).toEqual(NOTICE);
+      cleanup();
+    }
   });
 });

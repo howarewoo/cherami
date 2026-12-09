@@ -1,4 +1,6 @@
 #!/usr/bin/env node
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // The `cherami` command, installed with the package:
 //   cherami build [--config cherami.config.ts] [--out dist/client]
 //   cherami theme <tokens.json…> --map <mapping.json> [--out theme.css]

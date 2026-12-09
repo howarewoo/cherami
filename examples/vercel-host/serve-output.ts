@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // In this repository only: serves `vercel build` output (.vercel/output) on localhost the way
 // Vercel routes it, for the smoke test, with no Vercel account:
 //   node serve-output.ts [port]        (8792 by default; DATABASE_URL as for the function)

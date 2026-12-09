@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import bundledConfig from "virtual:cherami/board-config";
 import type { BoardConfig } from "../config/types";
 import type { AuthAdapter } from "./auth";
@@ -124,6 +126,17 @@ function withoutImages(db: Database): Database {
   };
 }
 
+let warnedIgnored = false;
+
+/** Warns once that options the config sets no longer do anything, such as `poweredBy`. */
+function warnIgnored(config: BoardConfig) {
+  if (warnedIgnored || !config.ignored?.length) return;
+  warnedIgnored = true;
+  console.warn(
+    `cherami: ${config.ignored.map((option) => `\`${option}\``).join(" and ")} no longer ${config.ignored.length === 1 ? "does" : "do"} anything and can be removed: every page shows the "Powered by Cher Ami" notice, which the license requires`,
+  );
+}
+
 /**
  * The one place a request's board is resolved: its settings and the platform's inputs for it.
  * Today a deploy serves one board: the config a host passes to its platform entry, or in this
@@ -134,6 +147,7 @@ function withoutImages(db: Database): Database {
 export function loadBoard(inputs: InputsFor, _request: Request, hostConfig?: BoardConfig): Board {
   const config = hostConfig ?? bundledConfig;
   if (!config) throw new Error("cherami: no board config; pass your cherami.config to createWorker");
+  warnIgnored(config);
   const board = inputs(config);
   const { database, assets, storage = null } = board;
   const signIn = checkInputs(config, board);

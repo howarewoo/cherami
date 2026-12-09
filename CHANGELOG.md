@@ -4,10 +4,22 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
 
 ## [Unreleased]
 
+Cher Ami is now licensed under the GNU AGPL v3 (`AGPL-3.0-only`) instead of MIT, with one additional term: every page a board serves shows a "Powered by Cher Ami" link, which you can restyle but not hide. `cherami/host` and the files `cherami init` and `cherami theme` write into your folder stay MIT, so the AGPL doesn't reach your own app. v0.1.0 to v0.4.0 stay MIT. See the README's License section or the docs' [License](https://landing.cher-ami.workers.dev/docs/reference/license/) page.
+
+### Changed
+
+- The license is `AGPL-3.0-only` with an additional term under its section 7(b) requiring the "Powered by Cher Ami" notice, with its link, on every page a board serves (LICENSE). The `license` field of the package and of the release `package.json` says so. `cherami/host` (`src/host/` and the `src/config/location.ts` it uses) and every file `cherami init` writes, plus the theme `cherami theme` writes, are MIT; each file now starts with an SPDX header saying which license it's under.
+- The footer's "Feedback board by Cher Ami" credit is now a "Powered by Cher Ami" link to the project, with the Cher Ami mark, on every page: the list, a post, an admin's views and behind the sign-in sheet. It's small and muted, a 44px tap target, and styled by the theme contract; custom CSS can restyle it through `data-ca="powered-by"`.
+
+### Deprecated
+
+- `poweredBy` and `labels.poweredBy` are ignored: no setting hides the notice or changes its text. They still type-check, and the board logs a warning once when a config sets either; remove them.
+
 ### Contributors
 
 These change only how the repository is developed.
 
+- Outside contributions need a signed contributor license agreement: see CONTRIBUTING.md and CLA.md.
 - The landing page and docs moved to Cher Ami's own Cloudflare account as the `landing` Worker, at https://landing.cher-ami.workers.dev, still deployed by Workers Builds. The demo board (`apps/app`) is set up as the `app` Worker in the same account, not deployed yet. Both Wrangler configs pin the account. The landing build no longer reads `APP_ORIGIN`.
 
 ## [0.4.0] - 2026-12-08

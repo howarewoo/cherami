@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 /**
  * Search engines may index the site. Off until the first release: every page sends noindex (a meta
  * tag here and an X-Robots-Tag header from the Worker, worker/index.ts), and there's no sitemap.

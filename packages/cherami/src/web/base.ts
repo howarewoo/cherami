@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // The path the board is served under: "" at the root of its host, or such as "/feedback". The page
 // carries it in its config; every link, API call and image URL the web app makes goes under it.
 let base = "";

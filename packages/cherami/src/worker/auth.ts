@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 /**
  * The auth adapter: turns the host app's sign-in handoff into a verified user, and says whether a
  * user is an admin. The built-in adapter verifies a signed JWT against the host's JWKS

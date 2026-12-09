@@ -1,0 +1,29 @@
+---
+title: License
+description: Cher Ami's license, AGPL-3.0 with a required "Powered by Cher Ami" notice, which parts are MIT so the AGPL doesn't reach your app, and how contributions work.
+---
+
+## The short version
+
+Cher Ami is free and open source under the [GNU Affero General Public License v3](https://www.gnu.org/licenses/agpl-3.0.html) (`AGPL-3.0-only`), with one additional term under its section 7(b): every page a board serves keeps the "Powered by Cher Ami" notice, with its link. The full terms are in [LICENSE](https://github.com/howarewoo/cherami/blob/main/LICENSE).
+
+- You can run, change and self-host a board, including for a commercial product.
+- The notice is in the board's footer on every page. You can restyle it to match your design, through the [theme variables](/docs/reference/theme-variables/) or custom CSS on [`data-ca="powered-by"`](/docs/reference/page-parts/), but you can't hide, remove or obscure it. No setting turns it off.
+- If you change Cher Ami itself and people use your changed board over a network, the AGPL asks you to offer them the source of your changed version (its section 13).
+
+## What's MIT instead
+
+These parts are under the MIT License instead, so the AGPL doesn't reach your own app:
+
+- `cherami/host`, the sign-in code your app's server imports (`packages/cherami/src/host/`, and `packages/cherami/src/config/location.ts`, which it uses).
+- Every file [`cherami init`](/docs/reference/cli/) writes into your folder (`src/worker.ts`, `wrangler.jsonc`, `.gitignore`, `cherami.config.ts`, `theme.css` and `logo.svg`), and the `theme.css` that `cherami theme` writes. They're yours.
+
+Each of those files starts with `SPDX-License-Identifier: MIT`. Every other TypeScript, JavaScript, CSS and Astro source file starts with `SPDX-License-Identifier: AGPL-3.0-only`.
+
+## Earlier versions
+
+Versions v0.1.0 to v0.4.0 were released under the MIT License and stay under it. The AGPL and the notice apply from v0.5.0.
+
+## Contributing
+
+Outside contributions need a signed contributor license agreement, so the project can keep offering other licenses later. See [CONTRIBUTING.md](https://github.com/howarewoo/cherami/blob/main/CONTRIBUTING.md).

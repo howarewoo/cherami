@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // The board as a Vercel Function (Node.js runtime). vercel.json sends every request here except
 // the files `cherami build` wrote under /assets/ and /brand/, which Vercel's CDN serves
 // (vercel-path.json does the same under /feedback/, for a board on a path).

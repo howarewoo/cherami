@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // `cherami check <board url>`: tests a live board's setup from the outside, as a visitor and the
 // host app would reach it, and names the problem. With no secret it only reads: the board's page,
 // its public health route and the host app's sign-in route, asked as someone signed out. With the

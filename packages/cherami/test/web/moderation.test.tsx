@@ -1,4 +1,6 @@
-import { act, render, screen, within } from "@testing-library/react";
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
+import { act, cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { publicConfig, resolveConfig } from "../../src/config/resolve";
@@ -6,6 +8,7 @@ import type { Status } from "../../src/config/types";
 import type { ModerationEvent, PostDetail, PostSummary } from "../../src/worker/posts";
 import { App } from "../../src/web/App";
 import example from "../../../../examples/demo-host/cherami.config";
+import { NOTICE, notice } from "./notice";
 
 // The example host config ("Lantern"): it renames Done to Shipped and Declined to Not planned.
 const config = publicConfig(resolveConfig(example));
@@ -253,6 +256,24 @@ describe("the admin's More menu", () => {
     await userEvent.click(within(menu).getByRole("menuitemradio", { name: "Open" }));
     expect(await screen.findByText(/Couldn’t save that change/)).toBeTruthy();
     expect(within(row("Export as CSV")).getByText("Planned")).toBeTruthy();
+  });
+});
+
+describe("the Powered by Cher Ami notice", () => {
+  it("is on the admin's list, Hidden filter and post page", async () => {
+    renderApp();
+    await screen.findByRole("button", { name: "More for Export as CSV" });
+    expect(notice()).toEqual(NOTICE);
+    cleanup();
+    history.replaceState(null, "", "/?status=hidden");
+    renderApp();
+    await screen.findByText("Buy followers");
+    expect(notice()).toEqual(NOTICE);
+    cleanup();
+    history.replaceState(null, "", "/posts/1");
+    renderApp();
+    await screen.findByRole("button", { name: "More for Export as CSV" });
+    expect(notice()).toEqual(NOTICE);
   });
 });
 

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { STATUSES, type Sort, type Status } from "../../config/types";
 import {
   IMAGE_CLAIM_RETRY,

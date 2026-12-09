@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // The secret the demo board (apps/app) and the stand-in Lantern (dev-host.mjs) share, for local
 // development only. It lives in apps/app/.dev.vars, which Wrangler reads and git ignores. Both
 // processes start together under `pnpm dev`, so whichever comes first makes it: an exclusive create,

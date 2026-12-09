@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 /** The five fixed post statuses. Hosts rename them through `labels.statuses`. */
 export const STATUSES = ["open", "planned", "in_progress", "done", "declined"] as const;
 export type Status = (typeof STATUSES)[number];
@@ -38,7 +40,11 @@ export interface Labels {
   skipToPosts: string;
   postedBy: string;
   statusPrefix: string;
-  poweredBy: string;
+  /**
+   * @deprecated Ignored since 0.5.0: the "Powered by Cher Ami" notice has fixed text, which the
+   * license requires (LICENSE, section 7(b)). The board logs a warning when it's set.
+   */
+  poweredBy?: string;
   statuses: Record<Status, string>;
   // Sign-in, posting and voting. {app} is the host app's name; other {placeholders} are noted.
   signIn: string;
@@ -278,7 +284,10 @@ export interface CheramiConfig {
   colorScheme?: "system" | "light" | "dark";
   /** Sign-in through the host app. Without it the board is read-only. Requires `url` (or `origin`). */
   host?: HostConfig;
-  /** Show the "Feedback board by Cher Ami" footer credit. Defaults to true. */
+  /**
+   * @deprecated Ignored since 0.5.0: every page shows the "Powered by Cher Ami" notice, which the
+   * license requires (LICENSE, section 7(b)). The board logs a warning when it's set.
+   */
   poweredBy?: boolean;
   /** Serve the read-only MCP server at /mcp under the board's address, so agents can read it. Defaults to true. */
   mcp?: boolean;
@@ -304,7 +313,6 @@ export interface PublicConfig {
   favicon: string | null;
   backLink: { label: string; href: string } | null;
   colorScheme: "system" | "light" | "dark";
-  poweredBy: boolean;
   /**
    * How to sign in through the host app, or null when the board is read-only. `origin` is the
    * board's. `auto` is there, as true, only when `host.autoSignIn` is on.
@@ -338,4 +346,6 @@ export interface BoardConfig extends PublicConfig {
   customCss: string | null;
   /** Whether /mcp serves the read-only MCP server. */
   mcp: boolean;
+  /** Options the config sets that no longer do anything, such as `poweredBy`; the board warns about them once. */
+  ignored?: string[];
 }

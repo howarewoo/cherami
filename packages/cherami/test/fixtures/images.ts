@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // Tiny real images for the upload tests, 3 × 2 pixels each (5 × 4 for the lossless WebP), made
 // with Pillow, and a way to add the metadata a phone writes: EXIF with a GPS position and XMP.
 const decode = (base64: string) => Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));

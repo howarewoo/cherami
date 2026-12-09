@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // A stand-in for the Lantern app, for local development only. Its sign-in route is cherami/host's
 // signInHandler, with the secret it shares with the board (dev-secret.mjs), the way a real host's
 // server would do it:

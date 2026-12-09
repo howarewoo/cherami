@@ -1,6 +1,9 @@
-import { describe, expect, it } from "vitest";
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
+import { describe, expect, it, vi } from "vitest";
 import { publicConfig, resolveConfig } from "../../src/config/resolve";
 import type { CheramiConfig } from "../../src/config/types";
+import type { Database } from "../../src/worker/database";
 import { renderShell } from "../../src/worker/html";
 
 const host = {
@@ -65,5 +68,33 @@ describe("host sign-in config", () => {
     expect(() => resolveConfig({ ...base, host: { ...host, jwksUrl: "not a url" } })).toThrow(/jwksUrl/);
     expect(() => resolveConfig({ ...base, host: { ...host, algorithms: ["HS256"] } })).toThrow(/public-key/);
     expect(() => resolveConfig({ ...base, host: { ...host, algorithms: ["none"] } })).toThrow(/public-key/);
+  });
+});
+
+describe("the deprecated poweredBy options", () => {
+  it("are ignored: the labels keep no poweredBy, and the browser gets no switch", () => {
+    const board = resolveConfig({ name: "Acme", poweredBy: false, labels: { poweredBy: "", sortTop: "Most wanted" } });
+    expect(board.ignored).toEqual(["poweredBy", "labels.poweredBy"]);
+    expect(board.labels).not.toHaveProperty("poweredBy");
+    expect(board.labels.sortTop).toBe("Most wanted");
+    const sent = publicConfig(board) as unknown as Record<string, unknown>;
+    expect(sent).not.toHaveProperty("poweredBy");
+    expect(sent).not.toHaveProperty("ignored");
+    expect(resolveConfig({ name: "Acme" })).not.toHaveProperty("ignored");
+  });
+
+  it("make loadBoard warn once that they do nothing", async () => {
+    const { loadBoard } = await import("../../src/worker/board");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const config = resolveConfig({ name: "Acme", poweredBy: false, labels: { poweredBy: "" } });
+    const inputs = () => ({ database: {} as Database, auth: null, assets: { fetch: async () => new Response() } });
+    const request = new Request("https://feedback.example.com/");
+    loadBoard(inputs, request, config);
+    loadBoard(inputs, request, config);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn.mock.calls[0]![0]).toBe(
+      'cherami: `poweredBy` and `labels.poweredBy` no longer do anything and can be removed: every page shows the "Powered by Cher Ami" notice, which the license requires',
+    );
+    warn.mockRestore();
   });
 });

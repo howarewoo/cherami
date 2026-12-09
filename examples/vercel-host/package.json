@@ -2,6 +2,7 @@
   "name": "cherami-vercel-host",
   "private": true,
   "description": "Example host running the board as a Vercel Function with Turso (libSQL) or Postgres, against the built package in dist/ (pnpm build:package, then pnpm stage). Used by the CI smoke test.",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "stage": "node stage.ts",

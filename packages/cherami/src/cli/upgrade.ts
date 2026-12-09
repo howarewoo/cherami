@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // `cherami upgrade`: moves the board in the current folder to another release tag. It finds the
 // tags with `git ls-remote` (no token), installs with the folder's package manager, and prints the
 // changelog in between from the newly installed package. It never applies migrations or deploys.

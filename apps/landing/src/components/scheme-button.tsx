@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { useTheme } from "fumadocs-ui/provider/base";
 
 /** One button that switches between light and dark, like the landing page's (instead of Fumadocs' pill). */

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { useLayoutEffect, useRef, useState } from "react";
 import { ApiError, vote } from "../api";
 import { useAuth } from "../auth";

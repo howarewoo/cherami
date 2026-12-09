@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import cherami from "cherami/package.json" with { type: "json" };
 
 /** A release install spec in the docs, such as `github:howarewoo/cherami#v0.1.0`. */

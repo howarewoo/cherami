@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import type { Labels } from "./types.ts";
 
 export const DEFAULT_LABELS: Labels = {
@@ -28,7 +30,6 @@ export const DEFAULT_LABELS: Labels = {
   skipToPosts: "Skip to posts",
   postedBy: "Posted by",
   statusPrefix: "Status",
-  poweredBy: "Feedback board by Cher Ami",
   statuses: {
     open: "Open",
     planned: "Planned",

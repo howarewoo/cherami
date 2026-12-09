@@ -76,6 +76,7 @@ Change `zone_name` if your domain is under a two-part suffix such as `example.co
 These are the files for the [Quick start](/docs/quick-start/)'s answers: Lantern, with the board on `http://localhost:8787`, Lantern on `http://localhost:8788` and sign-in. Your answers change the names and addresses.
 
 ```ts title="src/worker.ts"
+// SPDX-License-Identifier: MIT
 import { createWorker } from "cherami";
 import config from "../cherami.config";
 
@@ -83,6 +84,7 @@ export default createWorker(config);
 ```
 
 ```jsonc title="wrangler.jsonc"
+// SPDX-License-Identifier: MIT
 {
   "name": "lantern-feedback",
   "main": "src/worker.ts",
@@ -110,6 +112,7 @@ export default createWorker(config);
 The Worker and the database are named after `--name`. `migrations_dir` is where the package keeps its migrations, so Wrangler finds a new release's by itself.
 
 ```text title=".gitignore"
+# SPDX-License-Identifier: MIT
 node_modules/
 dist/
 .wrangler/
@@ -117,6 +120,7 @@ dist/
 ```
 
 ```ts title="cherami.config.ts"
+// SPDX-License-Identifier: MIT
 import { defineConfig } from "cherami/config";
 
 export default defineConfig({
@@ -143,6 +147,7 @@ CHERAMI_SECRET=<43 random base64url characters>
 With `--admin`, `host` also gets `adminUserIds`. With `--jwks-url`, it gets `jwksUrl` in place of the comment, and `issuer` with `--issuer`. With `--no-sign-in`, the board is read-only and the config has no `host`:
 
 ```ts title="cherami.config.ts (--no-sign-in)"
+// SPDX-License-Identifier: MIT
 import { defineConfig } from "cherami/config";
 
 export default defineConfig({
@@ -157,6 +162,7 @@ export default defineConfig({
 ```
 
 ```css title="theme.css"
+/* SPDX-License-Identifier: MIT */
 :root {
   --ca-color-accent: light-dark(#a8660d, #f2c46b);
   --ca-color-accent-soft: light-dark(#fbefdc, #3a2c14);
@@ -166,6 +172,7 @@ export default defineConfig({
 ```
 
 ```xml title="logo.svg"
+<!-- SPDX-License-Identifier: MIT -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="#a8660d"/></svg>
 ```
 

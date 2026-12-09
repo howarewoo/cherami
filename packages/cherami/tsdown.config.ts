@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { defineConfig } from "tsdown";
 
 // The package's JavaScript and types, for hosts: built into the repository's dist/ beside the

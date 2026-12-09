@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 /**
  * Checking an uploaded image from its bytes alone: its type (JPEG, PNG, WebP or GIF, never SVG or
  * anything else), its size in pixels, and a copy without the metadata a phone writes into it, such

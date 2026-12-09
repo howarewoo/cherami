@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // `cherami migrate`: applies the board's pending migrations to a database a Node (or, later,
 // Vercel) host runs on: libSQL or Postgres. Workers hosts keep `wrangler d1 migrations apply`. It runs only when the
 // host runs it, from its own deploy script: never when a server starts, and never from init or

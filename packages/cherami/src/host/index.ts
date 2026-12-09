@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: MIT
+// MIT, not the AGPL, so the host app that runs it isn't covered by the AGPL: see LICENSE.
 // `cherami/host`: what a host app's server needs to sign its users in to a board. `signInHandler`
 // is the whole sign-in route. Under it: checking the board's return URL, minting the handoff token
 // the board verifies (src/worker/handoff.ts) with the shared secret or a private key, and

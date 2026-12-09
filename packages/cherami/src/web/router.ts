@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { useCallback, useSyncExternalStore } from "react";
 import { SORTS, STATUSES, type Sort, type Status } from "../config/types";
 import { boardPath, onBoard } from "./base";

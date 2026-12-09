@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import react from "@astrojs/react";
 import fumadocs from "@fumadocs/astro";
 import tailwindcss from "@tailwindcss/vite";

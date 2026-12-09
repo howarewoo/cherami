@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { defineConfig } from "cherami/config";
 
 // The "Lantern" example host's board, on a Node server. The brand files are the demo host's.

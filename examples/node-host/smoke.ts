@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // The Node host's smoke test, run in CI on the built package (pnpm build:package first):
 //   pnpm --filter cherami-node-host smoke
 //   DATABASE_URL=postgres://… pnpm --filter cherami-node-host smoke   (an empty Postgres database)

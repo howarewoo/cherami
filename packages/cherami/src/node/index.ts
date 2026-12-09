@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // `cherami/node`: the board on a plain Node server (22 or later), for Docker, Fly, Railway,
 // Render or any VPS. It serves the files `cherami build` wrote and never applies migrations:
 // the host runs `cherami migrate` from its deploy script.

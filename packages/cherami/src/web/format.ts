@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import type { Labels } from "../config/types";
 
 export function formatDate(iso: string, now = new Date()) {

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 // The Workers smoke test: the demo board (apps/app, this folder's config) built and run in workerd
 // by `wrangler dev`, with a local D1 database and R2 bucket. No Cloudflare account or login:
 //   pnpm --filter cherami-demo-host smoke

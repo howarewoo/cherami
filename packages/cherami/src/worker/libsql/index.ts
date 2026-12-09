@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { sqlDatabase, type SqlDatabase, type SqlStatement } from "../d1";
 import type { Database } from "../database";
 

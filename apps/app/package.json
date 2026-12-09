@@ -2,6 +2,7 @@
   "name": "cherami-app",
   "private": true,
   "description": "The board as a runnable app, built from the cherami library with the example host config. Local development only for now.",
+  "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
     "predev": "node scripts/dev-db.ts",

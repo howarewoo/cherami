@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 /**
  * Reads the theme contract (packages/cherami/src/theme/contract.css) into the theme variables
  * reference. The comment directly above a property is its description; a comment followed by a

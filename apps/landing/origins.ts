@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 /**
  * The one loader for the site's origin, read from configuration and never hard-coded. Astro
  * (canonical and social URLs), the assembly script (the Worker's vars) and the Worker (hostname

@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// See LICENSE for the additional term under section 7(b).
 import { useEffect, useRef, useState, type ClipboardEvent, type FormEvent } from "react";
 import { ApiError, createPost, moderate, type PostDetail } from "../api";
 import { useAuth } from "../auth";
