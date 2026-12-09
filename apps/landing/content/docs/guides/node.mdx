@@ -20,10 +20,10 @@ You need:
 mkdir -p apps/feedback && cd apps/feedback
 pnpm init
 pnpm pkg set type=module
-pnpm add github:howarewoo/cherami#v0.4.0 @libsql/client
+pnpm add github:woostack-labs/cherami#v0.4.0 @libsql/client
 ```
 
-`@libsql/client` is the libSQL driver. For Postgres, install `pg` instead of it: `pnpm add github:howarewoo/cherami#v0.4.0 pg`. A Worker needs neither, so the package leaves the driver to you.
+`@libsql/client` is the libSQL driver. For Postgres, install `pg` instead of it: `pnpm add github:woostack-labs/cherami#v0.4.0 pg`. A Worker needs neither, so the package leaves the driver to you.
 
 ## 2. Write the config
 

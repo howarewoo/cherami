@@ -2,7 +2,7 @@
 
 Version 1.0
 
-Thank you for contributing to Cher Ami (the "Project"), maintained at https://github.com/howarewoo/cherami. This agreement says what you allow the Project to do with your contributions. You keep the copyright in what you contribute. Please read it before you sign.
+Thank you for contributing to Cher Ami (the "Project"), maintained at https://github.com/woostack-labs/cherami. This agreement says what you allow the Project to do with your contributions. You keep the copyright in what you contribute. Please read it before you sign.
 
 "You" means the person or legal entity signing this agreement. "Maintainer" means the owner of the Project's repository at the address above, and any successor to whom it transfers the Project. A "Contribution" is any work you submit to the Project, in a pull request, patch, issue or other message, intended for inclusion in it, other than something you clearly mark "Not a Contribution".
 

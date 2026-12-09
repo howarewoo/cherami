@@ -65,7 +65,7 @@ export function releaseManifest(version: string, description: string) {
     description,
     // The cherami/host entry and the files init writes are MIT instead: see LICENSE.
     license: "AGPL-3.0-only",
-    repository: "github:howarewoo/cherami",
+    repository: "github:woostack-labs/cherami",
     type: "module",
     engines: { node: ">=22.18" },
     exports: {

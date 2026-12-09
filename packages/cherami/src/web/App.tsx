@@ -99,7 +99,7 @@ export function App({
 }
 
 /** Cher Ami's home until it has its own domain. */
-const CHERAMI_URL = "https://github.com/howarewoo/cherami";
+const CHERAMI_URL = "https://github.com/woostack-labs/cherami";
 
 /**
  * The "Powered by Cher Ami" notice on every page. The license (section 7(b) of LICENSE) requires it,

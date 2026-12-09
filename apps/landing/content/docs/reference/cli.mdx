@@ -193,7 +193,7 @@ Run it in the board's folder to move to the latest release:
 pnpm exec cherami upgrade
 ```
 
-It finds the newest `vX.Y.Z` tag of [howarewoo/cherami](https://github.com/howarewoo/cherami) with `git ls-remote`, which needs no token, and compares it with the installed version. If there's a newer one, it installs that tag with the folder's package manager, found from the lockfile here or in a folder above (pnpm, npm, Yarn or Bun). Then it prints the changelog sections between the two versions, from the newly installed `CHANGELOG.md`, with any breaking changes and new migrations called out.
+It finds the newest `vX.Y.Z` tag of [woostack-labs/cherami](https://github.com/woostack-labs/cherami) with `git ls-remote`, which needs no token, and compares it with the installed version. If there's a newer one, it installs that tag with the folder's package manager, found from the lockfile here or in a folder above (pnpm, npm, Yarn or Bun). Then it prints the changelog sections between the two versions, from the newly installed `CHANGELOG.md`, with any breaking changes and new migrations called out.
 
 It never applies migrations or deploys. It prints those as the next steps: the `deploy` script if `init` added it, or the Wrangler commands.
 

@@ -65,7 +65,7 @@ describe("cherami init", () => {
     expect(output).toContain("pnpm exec wrangler secret put CHERAMI_SECRET");
     // The board's secret is set before the first deploy: a secret-only board can't start without it.
     expect(output.indexOf("wrangler secret put CHERAMI_SECRET")).toBeLessThan(output.indexOf("pnpm run deploy"));
-    expect(output).toContain("pnpm add github:howarewoo/cherami#v9.9.9");
+    expect(output).toContain("pnpm add github:woostack-labs/cherami#v9.9.9");
   });
 
   it("marks every file it writes MIT, not AGPL: the host owns them (LICENSE)", async () => {

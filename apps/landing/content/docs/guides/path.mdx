@@ -91,7 +91,7 @@ The board's project builds its files under the path and routes the path to the f
 - The first route sends the path to the function, except its files: `{ "src": "/feedback(?:/(?!assets/|brand/).*)?", "dest": "/api/board" }`.
 - Each header rule after `"handle": "hit"` matches the files under the path: `/feedback/(assets|brand)/.*` instead of `/(assets|brand)/.*`.
 
-[`examples/vercel-host/vercel-path.json`](https://github.com/howarewoo/cherami/blob/main/examples/vercel-host/vercel-path.json) is the whole file. Then send the path to the board's deployment from your site's own Vercel project, keeping the path, with a rewrite in its `vercel.json`:
+[`examples/vercel-host/vercel-path.json`](https://github.com/woostack-labs/cherami/blob/main/examples/vercel-host/vercel-path.json) is the whole file. Then send the path to the board's deployment from your site's own Vercel project, keeping the path, with a rewrite in its `vercel.json`:
 
 ```json
 {
