@@ -10,6 +10,11 @@ export default defineConfig({
   logo: { src: "./logo.svg", srcDark: "./logo-dark.svg", alt: "" },
   favicon: "./favicon.svg",
   backLink: { label: "Back to Cher Ami", href: "https://landing.cher-ami.workers.dev" },
+  // At the top of the New post sheet, so a bug report goes to GitHub issues before anyone types it.
+  newPostNote: {
+    text: "Found a bug?",
+    link: { label: "Report it on GitHub", href: "https://github.com/woostack-labs/cherami/issues" },
+  },
   theme: "./theme.css",
   // The GitHub mark on "Sign in with GitHub" instead of the logo.
   customCss: "./custom.css",
