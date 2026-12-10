@@ -1,6 +1,6 @@
 # Cher Ami's feedback board
 
-Cher Ami's own feedback board, at https://feedback.cher-ami.workers.dev: ideas and requests for Cher Ami, and where each one stands. Bugs go to [GitHub issues](https://github.com/woostack-labs/cherami/issues), and the board's intro says so.
+Cher Ami's own feedback board, at https://feedback.cher-ami.workers.dev: ideas and requests for Cher Ami, and where each one stands. Bugs go to [GitHub issues](https://github.com/woostack-labs/cherami/issues), as the board's intro and the note on its New post sheet say.
 
 It's an ordinary Cher Ami host. It started as the output of `cherami init` (the first commit that added this folder), and it runs a **release tag** of the library, `github:woostack-labs/cherami#vX.Y.Z`, not the workspace's `packages/cherami`. People sign in with GitHub, through a route in the board's own Worker.
 

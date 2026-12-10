@@ -12,7 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "cherami": "github:woostack-labs/cherami#v0.5.0"
+    "cherami": "github:woostack-labs/cherami#v0.6.0"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261203.1",
