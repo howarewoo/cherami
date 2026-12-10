@@ -55,6 +55,17 @@ describe("routes under a base path", () => {
       page: "board",
       sort: "new",
       status: "all",
+      q: "",
+    });
+    // The search: trimmed, at most 200 characters.
+    expect(parseRoute({ pathname: "/feedback/", search: "?status=planned&q=+dark+mode+" })).toEqual({
+      page: "board",
+      sort: "top",
+      status: "planned",
+      q: "dark mode",
+    });
+    expect(parseRoute({ pathname: "/feedback/", search: `?q=${"a".repeat(250)}` })).toMatchObject({
+      q: "a".repeat(200),
     });
     expect(parseRoute({ pathname: "/feedback", search: "" })).toMatchObject({ page: "board" });
     expect(parseRoute({ pathname: "/feedback/posts/7", search: "" })).toEqual({ page: "post", id: 7 });
@@ -63,6 +74,8 @@ describe("routes under a base path", () => {
     }
     expect(boardHref("top", "all")).toBe("/feedback/");
     expect(boardHref("new", "planned")).toBe("/feedback/?sort=new&status=planned");
+    expect(boardHref("new", "planned", " dark mode ")).toBe("/feedback/?sort=new&status=planned&q=dark+mode");
+    expect(boardHref("top", "all", "  ")).toBe("/feedback/");
     expect(postHref(7)).toBe("/feedback/posts/7");
   });
 

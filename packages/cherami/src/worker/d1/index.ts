@@ -506,12 +506,13 @@ async function listPosts(db: SqlDatabase, query: PostQuery): Promise<PostPage> {
   }
   const words = queryWords(query.query);
   if (words.length) {
-    // One parameter for every word (D1 limits a statement's parameters): a JSON list of LIKE
-    // patterns with backslash, % and _ escaped. LIKE ignores case for A to Z.
+    // One parameter for every word (D1 limits a statement's parameters): a JSON list of the words,
+    // lowered A to Z, as SQLite's lower() does. instr finds plain text (no % or _ wildcards) and,
+    // unlike LIKE, has no pattern length limit (D1 refuses LIKE patterns over 50 bytes).
     where.push(
-      `NOT EXISTS (SELECT 1 FROM json_each(?) w WHERE NOT (p.title LIKE w.value ESCAPE '\\' OR p.details LIKE w.value ESCAPE '\\'))`,
+      `NOT EXISTS (SELECT 1 FROM json_each(?) w WHERE NOT (instr(lower(p.title), w.value) > 0 OR instr(lower(p.details), w.value) > 0))`,
     );
-    params.push(JSON.stringify(words.map((word) => `%${word.replace(/[\\%_]/g, "\\$&")}%`)));
+    params.push(JSON.stringify(words.map((word) => word.replace(/[A-Z]/g, (letter) => letter.toLowerCase()))));
   }
   if (cursor) {
     // Every key sorts descending, so the next page is the rows below the last one's keys.

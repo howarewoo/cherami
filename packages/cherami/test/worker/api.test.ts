@@ -122,6 +122,52 @@ describe("GET /api/posts", () => {
     expect(second.nextCursor).toBeNull();
   });
 
+  it("searches with q: every word in the title or details, any case, counts unchanged", async () => {
+    const page = await json<PostPage>(`/api/posts?q=${encodeURIComponent("  PARAGRAPH popular ")}`);
+    expect(page.posts.map((p) => p.id)).toEqual([1]);
+    expect(page.counts).toEqual({ all: 3, open: 1, planned: 1, in_progress: 0, done: 1, declined: 0 });
+    // Both words must match; hidden posts stay out.
+    expect((await json<PostPage>("/api/posts?q=newest+spam")).posts).toEqual([]);
+    expect((await json<PostPage>("/api/posts?q=spam")).posts).toEqual([]);
+    // With a sort and a status.
+    expect((await json<PostPage>("/api/posts?sort=new&q=o")).posts.map((p) => p.id)).toEqual([2, 1, 4]);
+    expect((await json<PostPage>("/api/posts?status=open&q=o")).posts.map((p) => p.id)).toEqual([2]);
+    expect((await json<PostPage>("/api/posts?status=done&q=newest")).posts).toEqual([]);
+    // An empty q is no filter.
+    expect((await json<PostPage>("/api/posts?q=+")).posts).toHaveLength(3);
+  });
+
+  it("pages through search results with a cursor, keeping the status", async () => {
+    await env.DB.batch(
+      Array.from({ length: 60 }, (_, i) =>
+        env.DB.prepare(
+          "INSERT INTO posts (title, status, author_id, created_at, updated_at) VALUES (?, ?, 1, ?, ?)",
+        ).bind(i % 2 ? `Dark mode ${i}` : `Light mode ${i}`, i < 56 ? "open" : "planned", T0 + i, T0 + i),
+      ),
+    );
+    const path = "/api/posts?sort=new&status=open&q=dark+MODE";
+    const first = await json<PostPage>(path);
+    expect(first.posts).toHaveLength(28);
+    expect(first.nextCursor).toBeNull();
+    const all = await json<PostPage>("/api/posts?sort=new&q=mode");
+    expect(all.posts).toHaveLength(50);
+    const second = await json<PostPage>(
+      `/api/posts?sort=new&q=mode&cursor=${encodeURIComponent(all.nextCursor ?? "")}`,
+    );
+    expect(second.posts).toHaveLength(10);
+    expect(second.nextCursor).toBeNull();
+    const ids = [...all.posts, ...second.posts].map((p) => p.id);
+    expect(new Set(ids).size).toBe(60);
+    expect(all.counts.all).toBe(63);
+  });
+
+  it("rejects a q over 200 characters", async () => {
+    const response = await get(`/api/posts?q=${"a".repeat(201)}`);
+    expect(response.status).toBe(400);
+    expect(await response.json()).toEqual({ error: "q must be at most 200 characters" });
+    expect((await get(`/api/posts?q=${"a".repeat(200)}`)).status).toBe(200);
+  });
+
   it("rejects unknown sorts, statuses and cursors", async () => {
     const unknown = await get("/api/posts?sort=hot");
     expect(unknown.status).toBe(400);

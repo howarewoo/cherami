@@ -156,6 +156,14 @@ export function databaseContract(name: string, setup: () => Promise<ContractSubj
         expect((await list({ query: "dark", cursor: page.nextCursor })).posts).toHaveLength(1);
       });
 
+      it("searches for one word as long as a search can be (200 characters)", async () => {
+        const a = await user("a");
+        const word = "x".repeat(200);
+        const long = await post(a, "Long word", T0, `See ${word.toUpperCase()} here.`);
+        await post(a, "Short word", T0 + 1, "x".repeat(199));
+        expect((await list({ query: word })).posts.map((p) => p.id)).toEqual([long.id]);
+      });
+
       it("ignores case for A to Z only", async () => {
         const a = await user("a");
         const cafe = await post(a, "Café ÉTÉ", T0);

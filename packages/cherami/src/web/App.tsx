@@ -34,9 +34,9 @@ export function App({
   const [message, setMessage] = useState("");
   const { labels } = config;
 
-  // The post page's back link returns to the board as it was left (sort and filter).
+  // The post page's back link returns to the board as it was left (sort, filter and search).
   const [home, setHome] = useState(() => boardHref("top", "all"));
-  const boardUrl = route.page === "board" ? boardHref(route.sort, route.status) : null;
+  const boardUrl = route.page === "board" ? boardHref(route.sort, route.status, route.q) : null;
   if (boardUrl && boardUrl !== home) setHome(boardUrl);
   const pageKey = route.page === "post" ? `post:${route.id}` : route.page;
 
@@ -82,7 +82,7 @@ export function App({
           <SignInNotice />
           <LaunchBanner page={pageKey} />
           {route.page === "board" ? (
-            <Board sort={route.sort} status={route.status} navigate={navigate} announce={announce} />
+            <Board sort={route.sort} status={route.status} q={route.q} navigate={navigate} announce={announce} />
           ) : route.page === "post" ? (
             <PostPage id={route.id} backHref={home} navigate={navigate} />
           ) : (

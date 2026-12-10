@@ -112,6 +112,7 @@ export function resolveConfig(config: CheramiConfig, assetUrl: (path: string) =>
       votes: { ...DEFAULT_LABELS.votes, ...labels.votes },
       imagesAdded: { ...DEFAULT_LABELS.imagesAdded, ...labels.imagesAdded },
       imagesCount: { ...DEFAULT_LABELS.imagesCount, ...labels.imagesCount },
+      searchCount: { ...DEFAULT_LABELS.searchCount, ...labels.searchCount },
       hiddenNoticeBody:
         typeof labels.hiddenNoticeBody === "string"
           ? { one: labels.hiddenNoticeBody, other: labels.hiddenNoticeBody }

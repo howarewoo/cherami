@@ -158,6 +158,10 @@ describe("hiding", () => {
     // Trending works under Hidden too: post 1's votes are this week's.
     const trending = await getJson<PostPage>("/api/posts?hidden=true&sort=trending", admin);
     expect(trending.posts.map((p) => p.id)).toEqual([1, 2]);
+    // And a search under Hidden.
+    const searched = await getJson<PostPage>("/api/posts?hidden=true&q=spam", admin);
+    expect(searched.posts.map((p) => p.id)).toEqual([2]);
+    expect(searched.counts).toMatchObject({ all: 0, hidden: 2 });
     const { post } = await getJson<{ post: PostDetail }>("/api/posts/1", admin);
     expect(post).toMatchObject({ hidden: true, voteCount: 3 });
     expect(post.history?.[0]).toMatchObject({ kind: "hidden", by: { displayName: "Rae T." } });

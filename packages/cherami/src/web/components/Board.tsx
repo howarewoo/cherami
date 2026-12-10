@@ -16,6 +16,7 @@ import { Link } from "./Link";
 import { HiddenBadge, PostMenu, useModerate } from "./Moderation";
 import { StatusBadge } from "./parts";
 import { PostSheet } from "./PostSheet";
+import { SearchField } from "./Search";
 import { VoteButton } from "./Vote";
 
 const SORT_LABELS = { top: "sortTop", trending: "sortTrending", new: "sortNew" } as const satisfies Record<
@@ -50,6 +51,14 @@ function recount(counts: PostPage["counts"], before: PostSummary, after: PostSum
   return next;
 }
 
+/** After a search: "3 posts match “dark”", plus the status when one is picked. */
+function searchAnnouncement(labels: Labels, query: string, status: Filter, n: number, more: boolean) {
+  const which = status === "all" ? "" : `, ${status === "hidden" ? labels.hidden : labels.statuses[status]}`;
+  if (n === 0) return `${fill(labels.searchEmptyTitle, { query })}${which}`;
+  const count = more ? labels.searchCountMore : n === 1 ? labels.searchCount.one : labels.searchCount.other;
+  return `${fill(count, { n, query })}${which}`;
+}
+
 const excerptOf = (details: string) => details.split(/\n\s*\n/)[0]?.trim() ?? "";
 const toSummary = ({ details, updatedAt: _updatedAt, history: _history, ...rest }: PostDetail): PostSummary => ({
   ...rest,
@@ -59,6 +68,8 @@ const toSummary = ({ details, updatedAt: _updatedAt, history: _history, ...rest 
 interface BoardProps {
   sort: Sort;
   status: Filter;
+  /** The search (`?q=`), or "". */
+  q: string;
   navigate: (href: string, options?: { replace?: boolean }) => void;
   announce: (message: string) => void;
 }
@@ -68,7 +79,7 @@ type State =
   | { kind: "error" }
   | { kind: "ready"; posts: PostSummary[]; counts: PostPage["counts"]; nextCursor: string | null };
 
-export function Board({ sort, status: requested, navigate, announce }: BoardProps) {
+export function Board({ sort, status: requested, q, navigate, announce }: BoardProps) {
   const { labels } = useConfig();
   const auth = useAuth();
   const admin = auth.viewer?.admin === true;
@@ -77,12 +88,14 @@ export function Board({ sort, status: requested, navigate, announce }: BoardProp
   const moderate = useModerate();
   const [attempt, setAttempt] = useState(0);
   // Signing in or out reloads the list, with the viewer's votes.
-  const request = `${sort} ${status} ${attempt} ${auth.generation}`;
+  const request = `${sort} ${status} ${attempt} ${auth.generation} ${q}`;
   const [composing, setComposing] = useState(false);
   const [fresh, setFresh] = useState<number | null>(null);
   const [result, setResult] = useState<{ request: string; state: State }>({ request: "", state: { kind: "loading" } });
   const [loadingMore, setLoadingMore] = useState(false);
   const userChange = useRef(false);
+  const searchChange = useRef(false);
+  const searchInput = useRef<HTMLInputElement>(null);
   // The in-flight Show more request; a new sort, filter or retry cancels it.
   const moreRequest = useRef<AbortController | null>(null);
   // While a new sort or filter loads, the previous list stays on screen, marked busy.
@@ -92,10 +105,16 @@ export function Board({ sort, status: requested, navigate, announce }: BoardProp
   useEffect(() => {
     moreRequest.current?.abort();
     const controller = new AbortController();
-    fetchPosts({ sort, status }, controller.signal)
+    fetchPosts({ sort, status, q }, controller.signal)
       .then((page) => {
         setResult({ request, state: { kind: "ready", ...page } });
-        if (userChange.current) {
+        // A search, or a sort or status change while searching, announces how many posts match.
+        if ((searchChange.current || userChange.current) && q) {
+          searchChange.current = false;
+          userChange.current = false;
+          announce(searchAnnouncement(labels, q, status, page.posts.length, page.nextCursor !== null));
+        } else if (userChange.current) {
+          searchChange.current = false;
           userChange.current = false;
           const n = page.posts.length;
           const which =
@@ -107,7 +126,7 @@ export function Board({ sort, status: requested, navigate, announce }: BoardProp
         if (!controller.signal.aborted) setResult({ request, state: { kind: "error" } });
       });
     return () => controller.abort();
-  }, [request, sort, status, labels, announce]);
+  }, [request, sort, status, q, labels, announce]);
 
   const listRef = useRef<HTMLOListElement>(null);
   const posts = state.kind === "ready" ? state.posts : [];
@@ -116,7 +135,19 @@ export function Board({ sort, status: requested, navigate, announce }: BoardProp
   const go = (nextSort: Sort, nextStatus: Filter) => {
     userChange.current = true;
     animateNextChange();
-    navigate(boardHref(nextSort, nextStatus), { replace: true });
+    navigate(boardHref(nextSort, nextStatus, q), { replace: true });
+  };
+
+  // A new search keeps the sort and status, and replaces the history entry instead of adding one.
+  const search = (next: string) => {
+    if (next) searchChange.current = true;
+    else userChange.current = true;
+    animateNextChange();
+    navigate(boardHref(sort, status, next), { replace: true });
+  };
+  const clearSearch = () => {
+    search("");
+    searchInput.current?.focus();
   };
 
   const showMore = async () => {
@@ -126,10 +157,14 @@ export function Board({ sort, status: requested, navigate, announce }: BoardProp
     moreRequest.current = controller;
     setLoadingMore(true);
     try {
-      const page = await fetchPosts({ sort, status, cursor: state.nextCursor }, controller.signal);
+      const page = await fetchPosts({ sort, status, q, cursor: state.nextCursor }, controller.signal);
       // A sort, filter or retry since the click makes this page out of date: drop it.
       if (controller.signal.aborted) return;
       setResult({ request, state: { ...state, posts: [...state.posts, ...page.posts], nextCursor: page.nextCursor } });
+      if (q) {
+        const n = state.posts.length + page.posts.length;
+        announce(searchAnnouncement(labels, q, status, n, page.nextCursor !== null));
+      }
     } catch {
       if (!controller.signal.aborted) announce(labels.loadErrorTitle);
     } finally {
@@ -139,8 +174,11 @@ export function Board({ sort, status: requested, navigate, announce }: BoardProp
   };
 
   const newPostButton = useRef<HTMLButtonElement>(null);
+  // The New post button that opened the sheet (the header's, or the no-results state's).
+  const composerOpener = useRef<HTMLButtonElement | null>(null);
   const justPosted = useRef(false);
-  const openComposer = () => {
+  const openComposer = (event: { currentTarget: HTMLButtonElement }) => {
+    composerOpener.current = event.currentTarget;
     justPosted.current = false;
     if (auth.viewer) setComposing(true);
     else auth.promptSignIn("post");
@@ -307,7 +345,13 @@ export function Board({ sort, status: requested, navigate, announce }: BoardProp
         onClose={() => setComposing(false)}
         onPosted={posted}
         // After a post, focus moves to it in the list instead of back to New post.
-        returnFocus={() => (justPosted.current ? false : newPostButton.current)}
+        returnFocus={() =>
+          justPosted.current
+            ? false
+            : composerOpener.current?.isConnected
+              ? composerOpener.current
+              : newPostButton.current
+        }
       />
       {editSheet}
     </div>
@@ -357,11 +401,12 @@ export function Board({ sort, status: requested, navigate, announce }: BoardProp
     <div className="ca-page" data-ca="board">
       {head}
       <div data-ca="board-controls">
+        <SearchField query={q} onSearch={search} inputRef={searchInput} />
         <nav data-ca="status-filter" aria-label={labels.statusFilter}>
           {STATUS_FILTERS.map((filter) => (
             <Link
               key={filter}
-              href={boardHref(sort, filter)}
+              href={boardHref(sort, filter, q)}
               aria-current={filter === status ? "page" : undefined}
               navigate={() => go(sort, filter)}
             >
@@ -372,7 +417,7 @@ export function Board({ sort, status: requested, navigate, announce }: BoardProp
             <>
               <span className="ca-filter-divider" aria-hidden="true" />
               <Link
-                href={boardHref(sort, "hidden")}
+                href={boardHref(sort, "hidden", q)}
                 aria-current={status === "hidden" ? "page" : undefined}
                 navigate={() => go(sort, "hidden")}
               >
@@ -407,7 +452,28 @@ export function Board({ sort, status: requested, navigate, announce }: BoardProp
         <SortMenu value={sort} onChange={(next) => go(next, status)} />
       </div>
 
-      {posts.length === 0 && status === "hidden" ? (
+      {posts.length === 0 && q ? (
+        <div data-ca="empty" data-reason="search">
+          <h2>{fill(labels.searchEmptyTitle, { query: q })}</h2>
+          <p>{labels.searchEmptyBody}</p>
+          <p className="ca-empty-actions">
+            {auth.available ? (
+              <button type="button" className="ca-button" onClick={openComposer}>
+                <Plus />
+                {labels.newPost}
+              </button>
+            ) : null}
+            <button type="button" className="ca-button" onClick={clearSearch}>
+              {labels.clearSearch}
+            </button>
+            {status !== "all" ? (
+              <button type="button" className="ca-link-button" onClick={() => go(sort, "all")}>
+                {labels.filterEmptyAction}
+              </button>
+            ) : null}
+          </p>
+        </div>
+      ) : posts.length === 0 && status === "hidden" ? (
         <div data-ca="empty">
           <h2>{labels.hiddenEmptyTitle}</h2>
           <p>{labels.hiddenEmptyBody}</p>
