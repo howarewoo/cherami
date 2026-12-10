@@ -102,8 +102,10 @@ export interface Labels {
   /** {n} is the new count. */
   unvoted: string;
   // Moderation, seen only by admins. {placeholders} are noted.
-  /** The account menu's line under an admin's name. */
+  /** An admin's role in the account menu, read by screen readers in place of the short badge. */
   adminRole: string;
+  /** The short badge beside an admin's name in the account menu. */
+  adminBadge: string;
   /** The Hidden filter, the Hidden badge. */
   hidden: string;
   hiddenEmptyTitle: string;

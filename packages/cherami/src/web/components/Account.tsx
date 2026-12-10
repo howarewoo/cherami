@@ -53,14 +53,39 @@ export function Account() {
         <Menu.Portal>
           <Menu.Positioner className="ca-menu-positioner" align="end" sideOffset={4}>
             <Menu.Popup data-ca="account-menu">
-              <p>
-                {fill(labels.signedInWith, { app: auth.appName })}
-                <b>{name}</b>
-                {auth.viewer.admin ? <span className="ca-role">{labels.adminRole}</span> : null}
-              </p>
-              <Menu.Item data-ca="sign-out" onClick={() => void auth.signOut()}>
-                {labels.signOut}
-              </Menu.Item>
+              {/*
+                The summary labels a group around Sign out, so moving to Sign out announces who is
+                signed in. The label stays in the tree (Base UI hides it by default) so the visible
+                "Admin" can be hidden from it and the full role read once instead.
+              */}
+              <Menu.Group className="ca-account-group">
+                <Menu.GroupLabel data-ca="account-summary" aria-hidden={undefined}>
+                  <span className="ca-avatar" aria-hidden="true">
+                    {initials(name)}
+                  </span>
+                  <p className="ca-account-summary-text">
+                    <span className="ca-account-summary-name">
+                      <b>{name}</b>
+                      {auth.viewer.admin ? (
+                        <>
+                          {" "}
+                          <span className="ca-admin-badge">
+                            <span className="ca-admin-badge-short" aria-hidden="true">
+                              {labels.adminBadge}
+                            </span>
+                            <span className="ca-visually-hidden">{labels.adminRole}</span>
+                          </span>
+                        </>
+                      ) : null}
+                    </span>{" "}
+                    <span className="ca-account-summary-via">{fill(labels.signedInWith, { app: auth.appName })}</span>
+                  </p>
+                </Menu.GroupLabel>
+                <Menu.Separator className="ca-menu-separator" />
+                <Menu.Item data-ca="sign-out" onClick={() => void auth.signOut()}>
+                  {labels.signOut}
+                </Menu.Item>
+              </Menu.Group>
             </Menu.Popup>
           </Menu.Positioner>
         </Menu.Portal>

@@ -343,6 +343,7 @@ Each main part of the page carries a `data-ca` attribute that custom CSS can tar
 | `data-ca="account"`            | Signed-in indicator                                                                     |
 | `data-ca="account-button"`     | Its button (initials and display name)                                                  |
 | `data-ca="account-menu"`       | Its menu, with Sign out                                                                 |
+| `data-ca="account-summary"`    | The menu's summary: initials, name, an Admin badge for admins, and "Signed in with …"   |
 | `data-ca="sign-out"`           | Sign out                                                                                |
 | `data-ca="notice"`             | Page-top message; `data-tone="progress"` while signing in, `"hidden"` on a hidden post  |
 | `data-ca="toast"`              | Short confirmations and refusals near the bottom of the page                            |

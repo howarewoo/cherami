@@ -151,13 +151,23 @@
     color: currentColor;
   }
 
-  /* The admin line in the account menu. */
-  [data-ca="account-menu"] .ca-role {
-    display: block;
-    margin-block-start: var(--ca-space-1);
-    color: var(--ca-color-text-muted);
+  /* The Admin badge beside an admin's name in the account menu: soft accent, pill like the other badges. */
+  .ca-admin-badge {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    padding: var(--ca-badge-padding);
+    border-radius: var(--ca-badge-radius);
+    background: var(--ca-color-accent-soft);
+    color: var(--ca-color-accent);
     font-size: var(--ca-font-size-xs);
-    font-weight: var(--ca-font-weight-regular);
+    font-weight: var(--ca-font-weight-medium);
+    line-height: var(--ca-line-height-body);
+    white-space: nowrap;
+  }
+  /* The short visible word stays out of copied text; the full role (visually hidden) is copied once. */
+  .ca-admin-badge-short {
+    user-select: none;
   }
 
   /* A toast's action, such as Undo after hiding. */

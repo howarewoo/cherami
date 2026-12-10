@@ -6,6 +6,7 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
 
 ### Added
 
+- A clearer account menu. Its top is now one summary row, the same initials as the header button, then the name with "Signed in with …" under it, and a line separating it from Sign out. Admins see a short Admin badge beside their name, and screen readers hear the full role ("Admin on this board") once. Long names end in an ellipsis, and the menu stays at most six targets wide (264px by default). New label `adminBadge` (default "Admin"); `adminRole` is now what screen readers read for the badge. Custom CSS can restyle the row through the new page part `data-ca="account-summary"`; the old `.ca-role` class is gone.
 - `newPostNote`, an optional note at the top of the New post sheet, above the Title field, with an optional link after its text: `newPostNote: { text: "Found a bug?", link: { label: "Tell Lantern support", href: "https://lantern.example/support" } }`. It's muted small text with only the link underlined, and the link opens in a new tab. An admin's Edit post sheet doesn't show it, and custom CSS can restyle it through the new page part `data-ca="post-note"`. `link.href` must be a full http(s) address: anything else stops `cherami build` and the Worker's start with "cherami: `newPostNote.link.href` must be a full http(s) address, such as https://example.com/issues". Boards that don't set it get the same page as before. New types: `NewPostNote`, and the optional `CheramiConfig.newPostNote` and `PublicConfig.newPostNote`.
 
 ## [0.5.0] - 2026-12-09

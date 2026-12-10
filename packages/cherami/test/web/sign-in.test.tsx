@@ -348,6 +348,48 @@ describe("signed in", () => {
   });
 });
 
+describe("the account menu's summary", () => {
+  /** Opens the account menu and returns the group its summary labels, around Sign out. */
+  async function openSummary() {
+    renderApp();
+    await userEvent.click(await screen.findByRole("button", { name: /^Account: / }));
+    const menu = await screen.findByRole("menu");
+    return { menu, group: within(menu).getByRole("group") };
+  }
+
+  it("reads an admin's name, full role and sign-in line in order, then a separator and Sign out", async () => {
+    server.viewer = { displayName: "Ada Admin", admin: true };
+    const { menu, group } = await openSummary();
+    expect(group.getAttribute("aria-labelledby")).toBeTruthy();
+    // Separate words, the role in full: the visible "Admin" and the initials are hidden from it.
+    expect(within(menu).getByRole("group", { name: "Ada Admin Admin on this board Signed in with Lantern" })).toBe(
+      group,
+    );
+    const summary = menu.querySelector('[data-ca="account-summary"]');
+    expect(summary?.getAttribute("aria-hidden")).toBeNull();
+    expect(summary?.querySelector(".ca-avatar")?.textContent).toBe("AA");
+    expect(summary?.querySelector(".ca-avatar")?.getAttribute("aria-hidden")).toBe("true");
+    const badge = summary?.querySelector(".ca-admin-badge");
+    expect(badge?.closest(".ca-account-summary-name")?.querySelector("b")?.textContent).toBe("Ada Admin");
+    // The badge shows "Admin" and is named "Admin on this board".
+    const short = within(badge as HTMLElement).getByText("Admin");
+    expect(short.getAttribute("aria-hidden")).toBe("true");
+    expect(within(badge as HTMLElement).getByText("Admin on this board").className).toBe("ca-visually-hidden");
+    const parts = [...group.children].map((child) => child.getAttribute("role") ?? child.getAttribute("data-ca"));
+    expect(parts).toEqual(["account-summary", "separator", "menuitem"]);
+    expect(within(group).getByRole("menuitem", { name: "Sign out" })).toBeTruthy();
+  });
+
+  it("shows a non-admin the same row without the badge", async () => {
+    server.viewer = { displayName: "Maya R.", admin: false };
+    const { menu, group } = await openSummary();
+    expect(within(menu).getByRole("group", { name: "Maya R. Signed in with Lantern" })).toBe(group);
+    expect(menu.querySelector(".ca-admin-badge")).toBeNull();
+    expect(within(menu).queryByText("Admin on this board")).toBeNull();
+    expect(menu.querySelector('[data-ca="account-summary"] .ca-avatar')?.textContent).toBe("MR");
+  });
+});
+
 describe("a board without host sign-in", () => {
   it("stays read-only: counts, no vote buttons, no New post", async () => {
     const { host: _host, ...readOnly } = example;
