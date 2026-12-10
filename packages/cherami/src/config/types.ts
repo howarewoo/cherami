@@ -32,6 +32,18 @@ export interface Labels {
   /** Shown when a status filter matches nothing. `{status}` is replaced with the status name. */
   filterEmptyTitle: string;
   filterEmptyAction: string;
+  /** The board's search field: its label (read by screen readers) and the text shown while it's empty. */
+  searchLabel: string;
+  searchPlaceholder: string;
+  /** The field's clear button, and the action in the no-results state. */
+  clearSearch: string;
+  /** Shown when a search matches nothing. `{query}` is the search. */
+  searchEmptyTitle: string;
+  searchEmptyBody: string;
+  /** Announced after a search; {n} is how many posts match and {query} is the search. */
+  searchCount: { one: string; other: string };
+  /** Announced after a search when Show more has more to load. */
+  searchCountMore: string;
   notFoundTitle: string;
   notFoundBody: string;
   loadErrorTitle: string;
@@ -206,7 +218,7 @@ export interface Labels {
 }
 
 /** Labels with a form for one and a form for more, such as `votes`. */
-type PluralLabel = "votes" | "imagesAdded" | "imagesCount" | "hiddenNoticeBody";
+type PluralLabel = "votes" | "imagesAdded" | "imagesCount" | "searchCount" | "hiddenNoticeBody";
 
 /** The note on the New post sheet: its text, then an optional link. */
 export interface NewPostNote {

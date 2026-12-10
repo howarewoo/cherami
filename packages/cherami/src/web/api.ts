@@ -15,15 +15,16 @@ async function getJson<T>(url: string, signal?: AbortSignal): Promise<T> {
   return (await response.json()) as T;
 }
 
-/** The board's list. `hidden` (admins only) lists hidden posts, the Hidden filter. */
+/** The board's list. `hidden` (admins only) lists hidden posts, the Hidden filter. `q` searches. */
 export function fetchPosts(
-  query: { sort: Sort; status: Status | "all" | "hidden"; cursor?: string | null },
+  query: { sort: Sort; status: Status | "all" | "hidden"; q?: string; cursor?: string | null },
   signal?: AbortSignal,
 ) {
   const params =
     query.status === "hidden"
       ? new URLSearchParams({ sort: query.sort, hidden: "true" })
       : new URLSearchParams({ sort: query.sort, status: query.status });
+  if (query.q) params.set("q", query.q);
   if (query.cursor) params.set("cursor", query.cursor);
   return getJson<PostPage>(`/api/posts?${params}`, signal);
 }

@@ -213,6 +213,76 @@
     gap: var(--ca-space-3);
     margin-block-end: var(--ca-space-4);
   }
+  /* Search: its own full-width row above the status filter and sort, with the New post sheet's field roles. */
+  [data-ca="search"] {
+    display: flex;
+    flex: 1 0 100%;
+    align-items: center;
+    min-width: 0;
+  }
+  [data-ca="search"] form {
+    position: relative;
+    display: flex;
+    flex: 1;
+    align-items: center;
+    min-width: 0;
+    margin: 0;
+  }
+  .ca-search-icon {
+    position: absolute;
+    inset-inline-start: var(--ca-space-3);
+    display: inline-flex;
+    color: var(--ca-color-text-muted);
+    pointer-events: none;
+  }
+  [data-ca="search-input"] {
+    width: 100%;
+    min-width: 0;
+    min-height: var(--ca-size-target);
+    margin: 0;
+    padding-block: 0;
+    padding-inline: calc(var(--ca-space-3) + var(--ca-size-icon) + var(--ca-space-2)) var(--ca-size-target);
+    border: var(--ca-border-width) solid var(--ca-field-border);
+    border-radius: var(--ca-radius-md);
+    background: var(--ca-field-surface);
+    color: var(--ca-color-text);
+    font: inherit;
+    /* 16px or more stops iOS zooming into the field. */
+    font-size: var(--ca-font-size-md);
+    caret-color: var(--ca-color-accent);
+    appearance: none;
+  }
+  [data-ca="search-input"]::placeholder {
+    color: var(--ca-color-text-muted);
+  }
+  [data-ca="search-input"]:focus-visible {
+    outline-offset: 0;
+  }
+  /* The browser's own clear control: the field has a labelled one instead. */
+  [data-ca="search-input"]::-webkit-search-cancel-button,
+  [data-ca="search-input"]::-webkit-search-decoration {
+    appearance: none;
+  }
+  [data-ca="search-clear"] {
+    position: absolute;
+    inset-block: 0;
+    inset-inline-end: 0;
+    display: inline-grid;
+    place-items: center;
+    width: var(--ca-size-target);
+    padding: 0;
+    border: 0;
+    border-radius: var(--ca-radius-md);
+    background: none;
+    color: var(--ca-color-text-muted);
+    cursor: pointer;
+  }
+  [data-ca="search-clear"]:hover {
+    color: var(--ca-color-text);
+  }
+  [data-ca="search-clear"]:focus-visible {
+    outline-offset: calc(var(--ca-focus-ring-width) * -1);
+  }
   [data-ca="status-filter"] {
     display: flex;
     gap: var(--ca-filter-gap);
@@ -565,6 +635,17 @@
     color: var(--ca-color-text);
     font-size: var(--ca-font-size-lg);
   }
+  /* No results for a search: its own copy, New post, Clear search and (with a status) every status. */
+  [data-ca="empty"][data-reason="search"] h2 {
+    overflow-wrap: anywhere;
+  }
+  .ca-empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ca-space-2) var(--ca-space-4);
+    margin-block-start: var(--ca-space-2);
+  }
   [data-ca="not-found"] {
     display: grid;
     gap: var(--ca-space-3);
@@ -653,14 +734,13 @@
     .ca-page {
       padding-block-start: var(--ca-space-6);
     }
-    [data-ca="board-controls"] {
-      flex-wrap: nowrap;
-    }
     [data-ca="board-controls"] [data-ca="status-filter"] {
       display: none;
     }
+    /* The search keeps its own row; the status and sort menus always share the one under it. */
     [data-ca="status-menu"] {
       display: block;
+      flex: 1 1 0;
       min-width: 0;
     }
     [data-ca="board-controls"] [data-ca="sort"] {

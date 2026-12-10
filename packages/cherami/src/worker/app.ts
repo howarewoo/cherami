@@ -9,7 +9,7 @@ import { renderShell } from "./html";
 import { checkImage, IMAGE_MAX_BYTES, isImageId, newImageId } from "./images";
 import { handleMcp } from "./mcp";
 import { can, getViewer, publicViewer, type Action, type Viewer } from "./identity";
-import { PAGE_SIZE, parseModerationInput, parsePostInput, withoutNul } from "./posts";
+import { PAGE_SIZE, QUERY_MAX, parseModerationInput, parsePostInput, withoutNul } from "./posts";
 import { consume, type LimitName } from "./rate-limit";
 import { clearedSessionCookie, readSessionToken, sessionCookie, sha256, startSession } from "./session";
 
@@ -275,15 +275,17 @@ export function boardRoutes(boardConfig?: BoardConfig) {
   // Posts
 
   // The public list. Admins get the admin view (hidden flags, latest changes, the hidden count),
-  // and `hidden=true` lists only hidden posts, for admins alone.
+  // and `hidden=true` lists only hidden posts, for admins alone. `q` searches the titles and details.
   app.get("/api/posts", async (c) => {
     const sort = c.req.query("sort") ?? "top";
     const status = c.req.query("status") ?? "all";
     const cursorParam = c.req.query("cursor");
     const hidden = c.req.query("hidden");
+    const query = c.req.query("q")?.trim() ?? "";
     if (!isSort(sort)) return c.json({ error: "sort must be top, trending or new" }, 400);
     if (status !== "all" && !isStatus(status)) return c.json({ error: "unknown status" }, 400);
     if (hidden !== undefined && hidden !== "true") return c.json({ error: "hidden must be true" }, 400);
+    if (query.length > QUERY_MAX) return c.json({ error: `q must be at most ${QUERY_MAX} characters` }, 400);
     if (hidden) {
       const refused = denied(c, "admin");
       if (refused) return refused;
@@ -292,6 +294,7 @@ export function boardRoutes(boardConfig?: BoardConfig) {
       const page = await c.get("board").db.listPosts({
         sort,
         status: status === "all" ? null : status,
+        query: query || null,
         cursor: cursorParam ?? null,
         limit: PAGE_SIZE,
         viewerId: viewerId(c.get("viewer")),

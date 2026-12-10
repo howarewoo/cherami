@@ -330,6 +330,10 @@ async function checkBoard(
     planned.ok && ((await planned.json()) as { post: { status: string } }).post.status === "planned",
     "the admin plans it",
   );
+  const search = `/api/posts?status=planned&q=${encodeURIComponent(`DARK ${title.split(" ").at(-1)}`)}`;
+  const found = (await (await board(search)).json()) as { posts: { id: number }[] };
+  check(found.posts.length === 1 && found.posts[0]?.id === post.id, "a search finds it");
+  check((await board(`/api/posts?q=${"x".repeat(200)}`)).status === 200, "a 200-character search word works");
   await api(admin, "PATCH", `/api/posts/${post.id}`, { hidden: true });
   const hidden = (await (await board("/api/posts")).json()) as { posts: { id: number }[] };
   check(!hidden.posts.some((listed) => listed.id === post.id), "the admin hides it from everyone");

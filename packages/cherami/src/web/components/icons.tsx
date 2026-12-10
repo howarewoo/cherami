@@ -47,6 +47,13 @@ export const Close = () => (
   </svg>
 );
 
+export const Search = () => (
+  <svg {...common}>
+    <circle cx="7" cy="7" r="4.25" />
+    <path d="m10.25 10.25 3.25 3.25" />
+  </svg>
+);
+
 export const More = () => (
   <svg {...common} fill="currentColor" stroke="none">
     <circle cx="3.5" cy="8" r="1.3" />

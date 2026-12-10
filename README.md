@@ -2,7 +2,7 @@
 
 A self-hosted feedback board. Each project deploys its own board, usually at `feedback.<domain>`, as one Cloudflare Worker with one D1 database, on a Node server (Docker, Fly, Railway, Render or any VPS) with a libSQL database (a SQLite file or Turso) or Postgres (Neon, Supabase or any Postgres), or on Vercel with Turso or Postgres. Anyone can read the board. People already signed in to the host app arrive signed in, with no second login, and can post suggestions and vote; the board has no accounts of its own. Admins named in the config moderate it from the board itself.
 
-It has the public board (Top, Trending or New, filtered by status, which doubles as the roadmap), the post page, posting and voting through a sign-in handoff from the host app, optional image uploads (up to 4 per post, in an R2 bucket), and a theme contract that lets a host restyle everything from its own design system. The docs for host projects are in `apps/landing/content/docs/`, served at `/docs/` on the project site.
+It has the public board (Top, Trending or New, filtered by status, which doubles as the roadmap, and searchable), the post page, posting and voting through a sign-in handoff from the host app, optional image uploads (up to 4 per post, in an R2 bucket), and a theme contract that lets a host restyle everything from its own design system. The docs for host projects are in `apps/landing/content/docs/`, served at `/docs/` on the project site.
 
 Ideas and requests: [the feedback board](https://feedback.cher-ami.workers.dev). Found a bug? [Open a GitHub issue](https://github.com/woostack-labs/cherami/issues).
 
@@ -195,7 +195,7 @@ The session cookie is `__Host-cherami_session`: HttpOnly, Secure, SameSite=Lax, 
 
 Limits: titles 1 to 120 characters, details up to 5,000. Each user can post 5 times in 10 minutes and 20 times a day, and change votes 60 times a minute; each address can exchange 20 tokens a minute and make 60 MCP requests a minute. A refused request gets 429 with `Retry-After` and doesn't count against the longer windows. Expired counters, sessions and token IDs are pruned after every write.
 
-API: `GET`, `POST` and `DELETE /api/session`; `POST /api/posts` (a new post goes live at once with its author's vote); `PUT` and `DELETE /api/posts/:id/vote` (idempotent). Lists and the post page include `voted` for a signed-in viewer.
+API: `GET`, `POST` and `DELETE /api/session`; `GET /api/posts` with `sort` (`top`, `trending` or `new`), `status`, `q` (a search: a post matches when every word is in its title or details, in any case; at most 200 characters, longer gets 400) and the previous page's `cursor`, where counts ignore `q` and `status`; `POST /api/posts` (a new post goes live at once with its author's vote); `PUT` and `DELETE /api/posts/:id/vote` (idempotent). Lists and the post page include `voted` for a signed-in viewer.
 
 ## MCP for agents
 

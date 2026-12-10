@@ -7,8 +7,11 @@ import { boardPath, onBoard } from "./base";
 /** A board filter: every status, one status, or (admins only) the hidden posts. */
 export type Filter = Status | "all" | "hidden";
 
+/** The longest search, in characters: the API's QUERY_MAX (longer gets a 400). */
+export const SEARCH_MAX = 200;
+
 export type Route =
-  | { page: "board"; sort: Sort; status: Filter }
+  | { page: "board"; sort: Sort; status: Filter; q: string }
   | { page: "post"; id: number }
   | { page: "not-found" };
 
@@ -25,13 +28,16 @@ export function parseRoute(location: { pathname: string; search: string }): Rout
     sort: (SORTS as readonly (string | null)[]).includes(sort) ? (sort as Sort) : "top",
     status:
       status === "hidden" || (STATUSES as readonly (string | null)[]).includes(status) ? (status as Filter) : "all",
+    // The search, trimmed, and no longer than the API takes.
+    q: (params.get("q") ?? "").trim().slice(0, SEARCH_MAX).trim(),
   };
 }
 
-export function boardHref(sort: Sort, status: Filter) {
+export function boardHref(sort: Sort, status: Filter, q = "") {
   const params = new URLSearchParams();
   if (sort !== "top") params.set("sort", sort);
   if (status !== "all") params.set("status", status);
+  if (q.trim()) params.set("q", q.trim());
   const query = params.toString();
   return onBoard(query ? `/?${query}` : "/");
 }

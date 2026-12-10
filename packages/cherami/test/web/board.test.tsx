@@ -35,6 +35,7 @@ const requests: string[] = [];
 function respond(url: string): Response {
   requests.push(url);
   const { pathname, searchParams } = new URL(url, location.origin);
+  if (pathname === "/api/session") return Response.json({ viewer: null });
   const one = /^\/api\/posts\/(\d+)$/.exec(pathname);
   if (one) {
     const found = board.find((p) => p.id === Number(one[1]));
@@ -45,8 +46,11 @@ function respond(url: string): Response {
   }
   const sort = searchParams.get("sort");
   const status = searchParams.get("status");
+  // The adapters' search: every word in the title or details, in any case.
+  const words = (searchParams.get("q") ?? "").toLowerCase().split(/\s+/).filter(Boolean);
   const posts = board
     .filter((p) => status === "all" || p.status === status)
+    .filter((p) => words.every((word) => `${p.title} ${p.excerpt}`.toLowerCase().includes(word)))
     .sort((a, b) =>
       sort === "new"
         ? b.createdAt.localeCompare(a.createdAt)
@@ -61,6 +65,10 @@ function respond(url: string): Response {
 
 const renderApp = (config: CheramiConfig = { name: "Acme", label: "Feedback" }) =>
   render(<App config={publicConfig(resolveConfig(config))} />);
+
+const live = () => document.querySelector('output[aria-live="polite"]')?.textContent ?? "";
+const searchField = () => screen.getByRole("searchbox", { name: "Search posts" }) as HTMLInputElement;
+const statusMenu = () => screen.getByRole("combobox", { name: "Status" });
 
 const lastList = () => requests.filter((url) => url.startsWith("/api/posts?")).at(-1);
 
@@ -187,6 +195,140 @@ describe("board list", () => {
     expect(link.getAttribute("href")).toBe("/posts/1");
     const row = link.closest("li");
     expect(row?.textContent).toMatch(/Export as CSV.*Status: Planned.*Maya R\..*128 votes/);
+  });
+});
+
+describe("search", () => {
+  it("narrows the list after a pause in typing, keeps ?q= in place and the counts unchanged", async () => {
+    renderApp();
+    await screen.findByText("Sync with Health");
+    expect(statusMenu().textContent).toBe("All3");
+    const before = history.length;
+    await userEvent.type(searchField(), "export CSV");
+    // Nothing is asked for until typing pauses.
+    expect(lastList()).not.toContain("q=");
+    await vi.waitFor(() => expect(titles()).toEqual(["Export as CSV"]));
+    expect(lastList()).toContain("q=export+CSV");
+    expect(location.search).toBe("?q=export+CSV");
+    expect(history.length).toBe(before);
+    expect(requests.filter((url) => url.includes("q=")).length).toBe(1);
+    expect(statusMenu().textContent).toBe("All3");
+    expect(live()).toBe("1 post matches “export CSV”");
+  });
+
+  it("searches at once on Enter, and keeps the sort and status", async () => {
+    history.replaceState(null, "", "/?sort=new&status=planned");
+    renderApp();
+    await vi.waitFor(() => expect(titles()).toEqual(["Export as CSV"]));
+    await userEvent.type(searchField(), "csv{Enter}");
+    expect(location.search).toBe("?sort=new&status=planned&q=csv");
+    await vi.waitFor(() => expect(live()).toBe("1 post matches “csv”, Planned"));
+    expect(lastList()).toMatch(/sort=new&status=planned&q=csv/);
+    // The status tabs keep the search.
+    const nav = screen.getByRole("navigation", { name: "Status" });
+    expect(within(nav).getByRole("link", { name: "Open" }).getAttribute("href")).toBe("/?sort=new&status=open&q=csv");
+  });
+
+  it("clears with × or Escape, keeping focus in the field and bringing back the full list", async () => {
+    history.replaceState(null, "", "/?q=widget");
+    renderApp();
+    await vi.waitFor(() => expect(titles()).toEqual(["Widget for today"]));
+    expect(searchField().value).toBe("widget");
+
+    await userEvent.click(screen.getByRole("button", { name: "Clear search" }));
+    await vi.waitFor(() => expect(titles()).toEqual(["Sync with Health", "Export as CSV", "Widget for today"]));
+    expect(location.search).toBe("");
+    expect(searchField().value).toBe("");
+    expect(document.activeElement).toBe(searchField());
+    expect(live()).toBe("3 posts, All, Top");
+    expect(screen.queryByRole("button", { name: "Clear search" })).toBeNull();
+
+    await userEvent.type(searchField(), "sync{Enter}");
+    await vi.waitFor(() => expect(titles()).toEqual(["Sync with Health"]));
+    await userEvent.keyboard("{Escape}");
+    await vi.waitFor(() => expect(titles()).toHaveLength(3));
+    expect(location.search).toBe("");
+    expect(document.activeElement).toBe(searchField());
+  });
+
+  it("shows its own no-results state, with New post and Clear search", async () => {
+    renderApp(example);
+    await screen.findByText("Sync with Health");
+    await userEvent.type(searchField(), "heart rate{Enter}");
+    expect(await screen.findByRole("heading", { level: 2, name: "No ideas match “heart rate” yet" })).toBeTruthy();
+    expect(screen.getByText("Try other words. If it’s new, post it so others can vote for it.")).toBeTruthy();
+    expect(screen.queryByText("No feedback yet")).toBeNull();
+    expect(screen.queryByText(/Nothing in/)).toBeNull();
+    expect(live()).toBe("No ideas match “heart rate” yet");
+    expect(statusMenu().textContent).toBe("All3");
+
+    const empty = screen.getByRole("heading", { name: /No ideas match/ }).closest<HTMLElement>('[data-ca="empty"]')!;
+    expect(empty.dataset.reason).toBe("search");
+    // Signed out, New post asks to sign in first, as the board's own New post does.
+    await userEvent.click(within(empty).getByRole("button", { name: "New post" }));
+    const sheet = await screen.findByRole("dialog", { name: "Sign in to post" });
+    await userEvent.click(within(sheet).getByRole("button", { name: "Not now" }));
+    await vi.waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+
+    await userEvent.click(within(empty).getByRole("button", { name: "Clear search" }));
+    await vi.waitFor(() => expect(titles()).toHaveLength(3));
+    expect(searchField().value).toBe("");
+    expect(document.activeElement).toBe(searchField());
+  });
+
+  it("offers every status when a search finds nothing in one status", async () => {
+    history.replaceState(null, "", "/?status=open&q=csv");
+    renderApp();
+    expect(await screen.findByRole("heading", { level: 2, name: "No ideas match “csv” yet" })).toBeTruthy();
+    await userEvent.click(screen.getByRole("button", { name: "Show every status" }));
+    await vi.waitFor(() => expect(titles()).toEqual(["Export as CSV"]));
+    expect(location.search).toBe("?q=csv");
+  });
+
+  it("keeps the search through a reload and Back from a post", async () => {
+    history.replaceState(null, "", "/?q=sync");
+    const first = renderApp();
+    await vi.waitFor(() => expect(titles()).toEqual(["Sync with Health"]));
+    first.unmount();
+    renderApp();
+    await vi.waitFor(() => expect(titles()).toEqual(["Sync with Health"]));
+    expect(searchField().value).toBe("sync");
+
+    await userEvent.click(screen.getByRole("link", { name: "Sync with Health" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Sync with Health" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "All feedback" }).getAttribute("href")).toBe("/?q=sync");
+    await act(async () => {
+      history.back();
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    await vi.waitFor(() => expect(location.search).toBe("?q=sync"));
+    await vi.waitFor(() => expect(titles()).toEqual(["Sync with Health"]));
+    expect(searchField().value).toBe("sync");
+  });
+
+  it("pages through the results with Show more", async () => {
+    board = Array.from({ length: 4 }, (_, i) =>
+      post(i + 1, `Dark mode ${i + 1}`, "open", 10 - i, "2026-10-02T00:00:00Z"),
+    ).concat(post(9, "Light mode", "open", 1, "2026-10-02T00:00:00Z"));
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string) => {
+        const page = (await respond(url).json()) as PostPage;
+        const cursor = new URL(url, location.origin).searchParams.get("cursor");
+        // Two posts a page, so Show more appears.
+        const start = Number(cursor ?? 0);
+        const next = start + 2 < page.posts.length ? String(start + 2) : null;
+        return Response.json({ ...page, posts: page.posts.slice(start, start + 2), nextCursor: next });
+      }),
+    );
+    history.replaceState(null, "", "/?q=dark");
+    renderApp();
+    await vi.waitFor(() => expect(titles()).toEqual(["Dark mode 1", "Dark mode 2"]));
+    await userEvent.click(screen.getByRole("button", { name: "Show more" }));
+    await vi.waitFor(() => expect(titles()).toHaveLength(4));
+    expect(lastList()).toMatch(/q=dark.*cursor=2|cursor=2.*q=dark/);
+    expect(live()).toBe("4 posts match “dark”");
+    expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
   });
 });
 
