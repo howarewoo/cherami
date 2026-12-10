@@ -98,9 +98,11 @@
   [data-ca="account-summary"] .ca-avatar {
     user-select: none;
   }
+  /* Its own padding as well as the row's: the roomier spacing of the approved design. */
   .ca-account-summary-text {
     display: grid;
     min-width: 0;
+    padding: var(--ca-space-2) var(--ca-space-3);
   }
   .ca-account-summary-name {
     display: flex;
