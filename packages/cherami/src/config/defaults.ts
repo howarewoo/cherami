@@ -79,6 +79,7 @@ export const DEFAULT_LABELS: Labels = {
   voted: "Voted. {n} votes.",
   unvoted: "Vote removed. {n} votes.",
   adminRole: "Admin on this board",
+  adminBadge: "Admin",
   hidden: "Hidden",
   hiddenEmptyTitle: "Nothing hidden",
   hiddenEmptyBody: "Posts you hide show up here, and you can bring them back.",

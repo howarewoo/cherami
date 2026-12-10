@@ -36,4 +36,22 @@ describe("the header and account menu layout", () => {
     });
     expect(rule(styles("board.css"), "p")).toEqual({ margin: "0" });
   });
+
+  it("caps the account menu at six targets, truncating a long name instead of wrapping the Admin badge", () => {
+    const signIn = styles("sign-in.css");
+    expect(rule(signIn, '[data-ca="account-menu"]')).toMatchObject({
+      width: "max-content",
+      "max-width": "calc(var(--ca-size-target) * 6)",
+    });
+    expect(rule(signIn, ".ca-account-summary-name b,\n  .ca-account-summary-via")).toMatchObject({
+      overflow: "hidden",
+      "text-overflow": "ellipsis",
+      "white-space": "nowrap",
+    });
+    expect(rule(styles("moderation.css"), ".ca-admin-badge")).toMatchObject({
+      flex: "none",
+      "white-space": "nowrap",
+      "border-radius": "var(--ca-badge-radius)",
+    });
+  });
 });
