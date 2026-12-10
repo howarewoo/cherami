@@ -1,7 +1,7 @@
 ---
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
-import { REPO_URL } from "../lib/site";
+import { FEEDBACK_URL, REPO_URL } from "../lib/site";
 import { Wordmark } from "./wordmark";
 ---
 
@@ -11,6 +11,7 @@ import { Wordmark } from "./wordmark";
     <a href="/" class="s-home"><Wordmark /></a>
     <nav class="s-nav" aria-label="Site">
       <a href="/docs/">Docs</a>
+      <a class="s-hide-phone" href={FEEDBACK_URL}>Ideas and requests</a>
       <a class="s-hide-phone" href={REPO_URL}>Source</a>
       <button type="button" class="s-icon-button" data-scheme-toggle aria-label="Switch to dark mode">
         <svg class="s-icon s-sun" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
@@ -31,6 +32,7 @@ import { Wordmark } from "./wordmark";
     <span>Cher Ami is open source, under the <a href="/docs/reference/license/">AGPL-3.0 licence</a>.</span>
     <nav aria-label="Footer">
       <a href="/docs/">Docs</a>
+      <a href={FEEDBACK_URL}>Ideas and requests</a>
       <a href={REPO_URL}>Source</a>
       <a href={`${REPO_URL}/releases`}>Releases</a>
     </nav>

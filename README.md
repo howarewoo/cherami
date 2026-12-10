@@ -4,6 +4,8 @@ A self-hosted feedback board. Each project deploys its own board, usually at `fe
 
 It has the public board (Top, Trending or New, filtered by status, which doubles as the roadmap), the post page, posting and voting through a sign-in handoff from the host app, optional image uploads (up to 4 per post, in an R2 bucket), and a theme contract that lets a host restyle everything from its own design system. The docs for host projects are in `apps/landing/content/docs/`, served at `/docs/` on the project site.
 
+Ideas and requests: [the feedback board](https://feedback.cher-ami.workers.dev). Found a bug? [Open a GitHub issue](https://github.com/woostack-labs/cherami/issues).
+
 ## Quick start
 
 The full walkthrough, with a check after each step, is the docs' [Quick start](apps/landing/content/docs/quick-start.mdx) (served at `/docs/quick-start/` on the docs site). In short, for a host app called Lantern, with Node 22.18 or later and pnpm 10:
@@ -120,6 +122,7 @@ packages/cherami/  the library that releases ship; it has no dev server of its o
   build/           Vite plugin that reads cherami.config.ts at build time
 apps/app/          the board as a runnable app with the example config: dev server, local D1, seed/
 apps/landing/      the project's landing page and docs (Astro, Fumadocs); see apps/landing/README.md
+apps/feedback/     Cher Ami's own feedback board, a host on a release tag with GitHub sign-in; see apps/feedback/README.md
 examples/demo-host/  example host: config, theme.css, custom.css, logo, favicon, dev-host.mjs, tokens/; smoke.ts is CI's Workers test
 examples/node-host/  example host on a Node server with libSQL, run on the built package; smoke.ts is CI's test
 examples/vercel-host/  example host on Vercel with Turso or Postgres, built with `vercel build`; smoke.ts is CI's test

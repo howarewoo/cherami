@@ -1,6 +1,6 @@
 # Contributing to Cher Ami
 
-Thanks for helping. Bug reports and ideas are welcome as [issues](https://github.com/woostack-labs/cherami/issues). This page covers code and docs changes.
+Thanks for helping. Ideas and requests go to [the feedback board](https://feedback.cher-ami.workers.dev), where others can vote for them. Bug reports go to [GitHub issues](https://github.com/woostack-labs/cherami/issues). This page covers code and docs changes.
 
 ## Before your first pull request: the CLA
 
