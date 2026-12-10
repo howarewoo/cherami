@@ -2,17 +2,64 @@
 
 All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://semver.org/); each release is a `vX.Y.Z` tag that hosts install with `pnpm add github:woostack-labs/cherami#vX.Y.Z`. To release, rename `Unreleased` to the version and date (`## [0.1.0] - 2027-01-15`), merge that to main, and run `pnpm release` (see the README).
 
-## [Unreleased]
+## [0.6.0] - 2026-12-09
+
+People can search the board: a "Search posts" field above the status filter and sort narrows the list as they type, and the search lives in the address, so a link keeps it. The account menu is clearer, with the person's initials, name and how they signed in in one row, and a short Admin badge for admins. And `newPostNote` puts an optional note, with a link, at the top of the New post sheet, such as "Found a bug? Tell Lantern support". Install it with `pnpm add github:woostack-labs/cherami#v0.6.0`.
+
+Boards on 0.5.0 keep working with no config change: sign-in with the shared secret, a key pair or in-process `keys` works as before, and sessions survive the upgrade. Search shows on every board that has posts, with no setting to turn on. This release has no new migration. If your custom CSS styles the account menu's `.ca-role` class, see "If you use custom CSS" below: that class is gone.
+
+### Upgrade from 0.5.0
+
+1. Install the new tag in the board. In the board's folder, `pnpm exec cherami upgrade` installs it; by hand, it's `pnpm add github:woostack-labs/cherami#v0.6.0`. `cherami/host` hasn't changed in this release, so your app's server can stay on 0.5.0 or move with the board.
+2. Deploy. There's no new migration: `dist/migrations` and `dist/migrations-postgres` are the same as in 0.5.0 (and 0.4.0), so `wrangler d1 migrations apply` (or `cherami migrate`) has nothing to do, and running it is safe. On a Node server, rebuild with `pnpm exec cherami build` before the new version starts; on Vercel, the build command does it.
+3. Check the live board: `pnpm exec cherami check <board url>`.
+
+No config change is needed. A board on 0.4.0 can come straight to 0.6.0: read 0.5.0's upgrade notes for its license change, which still apply, and there's no migration since 0.4.0 either.
+
+#### If you use custom CSS
+
+- **The `.ca-role` class is gone.** It was the "Admin on this board" line under an admin's name in the account menu. That line is now a short Admin badge beside the name, `.ca-admin-badge`, in the menu's new summary row, `data-ca="account-summary"`. A rule on `[data-ca="account-menu"] .ca-role` now matches nothing and is safe to leave, but it no longer styles anything: move it to `[data-ca="account-summary"]` for the row or `.ca-admin-badge` for the badge.
+- The account menu's summary is laid out anew: the initials (`.ca-avatar`, as on the header button), then the name over "Signed in with …", then a separator before Sign out. Rules on `[data-ca="account-menu"] p` still match the name and "Signed in with …" text; check that they still look right.
+- The search field's row sits inside `data-ca="board-controls"`, above the status filter and sort, and on phones the status and sort menus now sit on the row under it. If your CSS lays out the controls row, check it on a phone and a wider screen.
+
+If your config renames `labels.adminRole`, set `labels.adminBadge` too: `adminRole` is now what screen readers read for the badge, and the badge itself shows `adminBadge` ("Admin" unless you change it).
+
+Type changes, for code beyond the config:
+
+- Breaking only for code that builds a whole `Labels` object, such as a test fixture: it has new required labels, `searchLabel`, `searchPlaceholder`, `clearSearch`, `searchEmptyTitle`, `searchEmptyBody`, `searchCount` (`{ one, other }`), `searchCountMore` and `adminBadge`. A config's `labels` takes any of them, all optional, so configs compile as before, and code that starts from `DEFAULT_LABELS` gets them.
+- New: the `NewPostNote` type (`{ text, link?: { label, href } }`), exported from `cherami/config`, and the optional `CheramiConfig.newPostNote` and `PublicConfig.newPostNote`, so existing code compiles.
+- Nothing else changed: `cherami/host`, `cherami/node`, `cherami/vercel`, `cherami/testing` and the adapter types (`Database`, `PostQuery`, `AuthAdapter`, `FileStorage`) are as in 0.5.0.
 
 ### Added
 
-- Search on the board. A "Search posts" field sits on its own row above the status filter and sort, on phones and wider screens, whenever the board has posts. The list narrows as people type (after a 250 ms pause, or at once on Enter), keeps the chosen sort and status, and pages through the results with Show more. × or Escape clears it. The search lives in the URL as `?q=`, so links, reloads and Back keep it, and typing replaces the history entry instead of adding one per keystroke. A search with no matches gets its own state, "No ideas match “…” yet", with New post and Clear search. Screen readers hear the number of matches; the status counts don't change while searching. `GET /api/posts` takes the search as `q` (every word in the title or details, in any case; at most 200 characters, longer gets 400), alongside `sort`, `status`, `cursor` and the admin's `hidden=true`. New labels: `searchLabel`, `searchPlaceholder`, `clearSearch`, `searchEmptyTitle`, `searchEmptyBody`, `searchCount` (`.one` and `.other`) and `searchCountMore`. New page parts: `data-ca="search"`, `"search-input"` and `"search-clear"`; the no-results state is `data-ca="empty"` with `data-reason="search"`. On phones, the status and sort menus now sit on the row under the field.
-- A clearer account menu. Its top is now one summary row, the same initials as the header button, then the name with "Signed in with …" under it, and a line separating it from Sign out. Admins see a short Admin badge beside their name, and screen readers hear the full role ("Admin on this board") once. Long names end in an ellipsis, and the menu stays at most six targets wide (264px by default). New label `adminBadge` (default "Admin"); `adminRole` is now what screen readers read for the badge. Custom CSS can restyle the row through the new page part `data-ca="account-summary"`; the old `.ca-role` class is gone.
-- `newPostNote`, an optional note at the top of the New post sheet, above the Title field, with an optional link after its text: `newPostNote: { text: "Found a bug?", link: { label: "Tell Lantern support", href: "https://lantern.example/support" } }`. It's muted small text with only the link underlined, and the link opens in a new tab. An admin's Edit post sheet doesn't show it, and custom CSS can restyle it through the new page part `data-ca="post-note"`. `link.href` must be a full http(s) address: anything else stops `cherami build` and the Worker's start with "cherami: `newPostNote.link.href` must be a full http(s) address, such as https://example.com/issues". Boards that don't set it get the same page as before. New types: `NewPostNote`, and the optional `CheramiConfig.newPostNote` and `PublicConfig.newPostNote`.
+#### Search
+
+- A "Search posts" field on its own row above the status filter and sort, on phones and wider screens, whenever the board has posts. The list narrows as people type (after a 250 ms pause, or at once on Enter), keeps the chosen sort and status, and pages through the results with Show more. × or Escape clears it. Screen readers hear the number of matches; the status counts don't change while searching.
+- The search lives in the URL as `?q=`, so links, reloads and Back keep it, and typing replaces the history entry instead of adding one per keystroke.
+- A search with no matches gets its own state, "No ideas match “…” yet", with New post and Clear search.
+- `GET /api/posts` takes the search as `q`: a post matches when every word is in its title or details, in any case. At most 200 characters; longer gets 400. It works alongside `sort`, `status`, `cursor` and the admin's `hidden=true`.
+- New labels: `searchLabel`, `searchPlaceholder`, `clearSearch`, `searchEmptyTitle`, `searchEmptyBody`, `searchCount` (`.one` and `.other`) and `searchCountMore`. New page parts: `data-ca="search"`, `"search-input"` and `"search-clear"`; the no-results state is `data-ca="empty"` with `data-reason="search"`.
+
+#### A clearer account menu
+
+- Its top is now one summary row: the same initials as the header button, then the name with "Signed in with …" under it, and a line separating it from Sign out. Admins see a short Admin badge beside their name, and screen readers hear the full role ("Admin on this board") once. Long names end in an ellipsis, and the menu stays at most six targets wide (264px by default).
+- New label `adminBadge` (default "Admin"); `adminRole` is now what screen readers read for the badge. Custom CSS can restyle the row through the new page part `data-ca="account-summary"` and the badge through `.ca-admin-badge`. The old `.ca-role` class is gone.
+
+#### The New post note
+
+- `newPostNote`, an optional note at the top of the New post sheet, above the Title field, with an optional link after its text: `newPostNote: { text: "Found a bug?", link: { label: "Tell Lantern support", href: "https://lantern.example/support" } }`. It's muted small text with only the link underlined, and the link opens in a new tab. An admin's Edit post sheet doesn't show it, and custom CSS can restyle it through the new page part `data-ca="post-note"`. Boards that don't set it get the same page as before.
+- `link.href` must be a full http(s) address: anything else stops `cherami build` and the Worker's start with "cherami: `newPostNote.link.href` must be a full http(s) address, such as https://example.com/issues".
 
 ### Fixed
 
 - A search word longer than 48 characters, such as a pasted address, no longer fails on D1 with "LIKE or GLOB pattern too complex". MCP `list_posts` answered with an error for one. The D1 and libSQL adapters now match words with `instr` instead of `LIKE`, with the same results: every word in the title or details, A to Z in any case, and `%` and `_` as plain characters.
+
+### Contributors
+
+These change only how the repository is developed.
+
+- Cher Ami has its own feedback board, `apps/feedback`, at https://feedback.cher-ami.workers.dev: an ordinary host on a release tag, with GitHub sign-in. CI builds it, and `.github/workflows/feedback.yml` deploys it after an approval.
+- The landing page, the docs, the README and CONTRIBUTING link to it for ideas and requests; bugs still go to GitHub issues.
 
 ## [0.5.0] - 2026-12-09
 
