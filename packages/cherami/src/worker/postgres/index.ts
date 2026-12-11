@@ -25,6 +25,9 @@ import {
   IMAGE_EVENTS_SQL,
   imageCountColumn,
   postState,
+  timelineEvent,
+  timelineEventsParams,
+  timelineEventsSql,
   imageRecord,
   IMAGES_SQL,
   postPage,
@@ -292,6 +295,14 @@ export function postgresDatabase(pool: PostgresPool): Database {
         ]);
         const [count] = rows(counted) as { n: number }[];
         return commentPage(rows(listed) as unknown as CommentRow[], limit, count?.n ?? 0);
+      },
+
+      async events(postId, options) {
+        const result = await pool.query(
+          numbered(timelineEventsSql(options.includeAdminOnly)),
+          timelineEventsParams(postId, options),
+        );
+        return (rows(result) as unknown as (EventRow & { id: string })[]).map(timelineEvent);
       },
 
       async postState(postId) {

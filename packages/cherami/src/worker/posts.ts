@@ -103,6 +103,43 @@ export interface CommentPage {
   count: number;
 }
 
+/**
+ * The recorded changes everyone sees on a post's page, among its comments: a new status, locking
+ * or unlocking its comments, and an edit, each with who made it. Every other change is admin-only.
+ */
+export const PUBLIC_EVENT_KINDS = ["status", "comments_locked", "comments_unlocked", "edited"] as const;
+
+/** One recorded change on a post's page, as this viewer may see it. */
+export interface TimelineEvent {
+  /** Stable for the row: "m" and the record entry's id, or "i" and the removed image's id. */
+  id: string;
+  kind: ModerationEvent["kind"];
+  /** The new status, for `kind: "status"`. */
+  status?: Status;
+  by: { displayName: string };
+  at: string;
+  /** For `comment_hidden` and `comment_unhidden`: the comment, and who wrote it. */
+  comment?: { id: number; author: { displayName: string } };
+  /** A change only admins see (any kind outside `PUBLIC_EVENT_KINDS`). */
+  adminOnly?: true;
+}
+
+/** A comment or a recorded change, in a post's timeline. */
+export type TimelineEntry = { type: "comment"; comment: PostComment } | { type: "event"; event: TimelineEvent };
+
+/**
+ * A page of a post's timeline: its comments and its recorded changes in one list, oldest first. A
+ * page holds up to a page of comments and the changes among them, and ends just before the next
+ * page's first comment, so every later page starts with a comment. A change made at the same
+ * moment as a comment comes before it.
+ */
+export interface TimelinePage {
+  entries: TimelineEntry[];
+  nextCursor: string | null;
+  /** The post's visible comments, the number list rows show. */
+  count: number;
+}
+
 export interface PostPage {
   posts: PostSummary[];
   nextCursor: string | null;

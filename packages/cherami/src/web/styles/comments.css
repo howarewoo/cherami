@@ -1,7 +1,149 @@
 /* SPDX-License-Identifier: AGPL-3.0-only */
 /* See LICENSE for the additional term under section 7(b). */
-/* Comments: the comment count in list rows. Token-only. */
+/* Comments under a post, with the post's changes among them, and the comment count in list rows. Token-only. */
 @layer cherami.components {
+  /* ── The section under the post ────────────────────────────────────────────────────────── */
+  [data-ca="comments"] {
+    display: grid;
+    gap: var(--ca-space-4);
+    margin-block-start: var(--ca-space-10);
+    padding-block-start: var(--ca-space-6);
+    border-block-start: var(--ca-border-width) solid var(--ca-color-border);
+  }
+  [data-ca="comments-heading"] {
+    font-size: var(--ca-font-size-lg);
+    font-weight: var(--ca-font-weight-heading);
+    text-transform: var(--ca-text-transform-heading);
+  }
+  [data-ca="comments-heading"]:focus {
+    outline: none;
+  }
+  [data-ca="comments-heading"] .ca-count {
+    font-weight: var(--ca-font-weight-regular);
+  }
+  [data-ca="comments-empty"],
+  [data-ca="comments-note"],
+  [data-ca="comments-error"] p {
+    color: var(--ca-color-text-muted);
+    font-size: var(--ca-font-size-sm);
+  }
+  [data-ca="comments-error"] {
+    display: grid;
+    gap: var(--ca-space-2);
+    justify-items: start;
+  }
+
+  /* ── The list: flat, oldest first, a rule between comments ─────────────────────────────── */
+  [data-ca="comment-list"] {
+    display: grid;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  [data-ca="comment"] {
+    display: grid;
+    gap: var(--ca-space-2);
+    padding-block: var(--ca-space-4);
+    scroll-margin-block: var(--ca-space-12);
+  }
+  [data-ca="comment"]:focus {
+    outline: none;
+  }
+  [data-ca="comment"]:focus-visible {
+    outline: var(--ca-focus-ring-width) solid var(--ca-focus-ring-color);
+    outline-offset: var(--ca-focus-ring-offset);
+  }
+  [data-ca="comment"]:first-child {
+    padding-block-start: 0;
+  }
+  [data-ca="comment-meta"] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ca-space-1) var(--ca-space-2);
+    min-height: var(--ca-size-icon);
+    color: var(--ca-color-text-muted);
+    font-size: var(--ca-font-size-xs);
+  }
+  [data-ca="comment-author"] {
+    min-width: 0;
+    color: var(--ca-color-text);
+    font-size: var(--ca-font-size-sm);
+    font-weight: var(--ca-font-weight-medium);
+    overflow-wrap: anywhere;
+  }
+  [data-ca="comment-actions"] {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ca-space-1);
+    margin-inline-start: auto;
+  }
+  /* Same line handling as a post's details: paragraphs at blank lines, single line breaks kept. */
+  [data-ca="comment-body"] {
+    display: grid;
+    gap: var(--ca-space-3);
+    max-width: 68ch;
+    white-space: pre-line;
+    overflow-wrap: anywhere;
+  }
+  [data-ca="comment"][data-hidden] [data-ca="comment-body"],
+  [data-ca="comment"][data-hidden] [data-ca="comment-author"] {
+    color: var(--ca-hidden-text);
+  }
+
+  /* ── The box, and what shows in its place ───────────────────────────────────────────────── */
+  [data-ca="comment-form"] {
+    display: grid;
+    gap: var(--ca-space-3);
+  }
+  [data-ca="comment-form"] .ca-field textarea {
+    min-height: calc(var(--ca-size-target) * 2);
+  }
+  /* Waiting buttons keep focus (aria-disabled) and look like the board's disabled buttons. */
+  [data-ca="comments"] .ca-button[aria-disabled="true"] {
+    color: var(--ca-color-text-muted);
+    cursor: default;
+  }
+  [data-ca="comments"] .ca-button[data-kind="primary"][aria-disabled="true"] {
+    color: var(--ca-button-primary-text);
+    opacity: 0.5;
+    filter: none;
+  }
+  [data-ca="comments-more"] {
+    display: flex;
+  }
+  [data-ca="comments-closed"] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ca-space-2) var(--ca-space-3);
+    padding: var(--ca-space-3) var(--ca-space-4);
+    border-radius: var(--ca-radius-md);
+    background: var(--ca-color-surface-muted);
+    color: var(--ca-color-text-muted);
+    font-size: var(--ca-font-size-sm);
+  }
+  [data-ca="comments-closed"] .ca-link-button {
+    margin-inline-start: auto;
+    font-size: var(--ca-font-size-sm);
+  }
+  [data-ca="comments-sign-in"] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--ca-space-3);
+    padding: var(--ca-space-3) var(--ca-space-4);
+    border: var(--ca-border-width) solid var(--ca-color-border);
+    border-radius: var(--ca-radius-md);
+    color: var(--ca-color-text-muted);
+    font-size: var(--ca-font-size-sm);
+  }
+  [data-ca="comment-delete"] {
+    display: grid;
+    gap: var(--ca-space-4);
+  }
+
   /* ── List rows: a comment icon with the count, like the image count ─────────────────────── */
   [data-ca="comment-count"] {
     display: inline-flex;
@@ -13,5 +155,74 @@
   [data-ca="comment-count"] .ca-icon {
     width: var(--ca-font-size-sm);
     height: var(--ca-font-size-sm);
+  }
+
+  /* ── The post's changes among the comments, as quiet lines ──────────────────────────────── */
+  /* Rules separate comments from each other and from a run of changes; changes stack without rules. */
+  [data-ca="comment"]:not(:first-child),
+  [data-ca="comment"] + [data-ca="timeline-event"] {
+    border-block-start: var(--ca-border-width) solid var(--ca-color-border);
+  }
+  [data-ca="timeline-event"] {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--ca-space-1) var(--ca-space-2);
+    padding-block: var(--ca-space-2);
+    color: var(--ca-color-text-muted);
+    font-size: var(--ca-font-size-xs);
+    scroll-margin-block: var(--ca-space-12);
+  }
+  /* The first event of a run, and the last before a comment, get the comment rhythm's room. */
+  [data-ca="comment"] + [data-ca="timeline-event"] {
+    padding-block-start: var(--ca-space-4);
+  }
+  [data-ca="timeline-event"]:has(+ [data-ca="comment"]) {
+    padding-block-end: var(--ca-space-4);
+  }
+  [data-ca="timeline-event"]:first-child {
+    padding-block-start: 0;
+  }
+  [data-ca="timeline-event"]:focus {
+    outline: none;
+  }
+  [data-ca="timeline-event"]:focus-visible {
+    outline: var(--ca-focus-ring-width) solid var(--ca-focus-ring-color);
+    outline-offset: var(--ca-focus-ring-offset);
+  }
+  [data-ca="timeline-icon"] {
+    display: inline-flex;
+  }
+  [data-ca="timeline-icon"] .ca-icon {
+    width: var(--ca-font-size-sm);
+    height: var(--ca-font-size-sm);
+  }
+  [data-ca="timeline-text"] {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  [data-ca="timeline-name"] {
+    color: var(--ca-color-text);
+    font-weight: var(--ca-font-weight-medium);
+  }
+  /* The pill sits on the sentence's baseline. */
+  [data-ca="timeline-text"] [data-ca="status-badge"] {
+    vertical-align: baseline;
+  }
+  /* Admin-only rows: the eye-off icon, the hidden-text colour, and the name not raised above it. */
+  [data-ca="timeline-event"][data-admin-only] [data-ca="timeline-text"],
+  [data-ca="timeline-event"][data-admin-only] [data-ca="timeline-name"] {
+    color: var(--ca-hidden-text);
+  }
+
+  /* ── Motion: a new row, or a comment an admin hid or unhid, gets the board's brief wash ──── */
+  @media (prefers-reduced-motion: no-preference) {
+    [data-ca="timeline-event"][data-fresh],
+    [data-ca="comment"][data-fresh] {
+      animation: ca-fresh var(--ca-motion-duration-highlight) var(--ca-motion-ease);
+    }
+    [data-ca="comment"][data-changed] {
+      animation: ca-changed var(--ca-motion-duration-highlight) var(--ca-motion-ease);
+    }
   }
 }

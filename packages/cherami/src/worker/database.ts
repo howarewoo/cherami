@@ -2,7 +2,7 @@
 // See LICENSE for the additional term under section 7(b).
 import type { Sort, Status } from "../config/types";
 import type { ImageType } from "./images";
-import type { ModerationChange, PostDetail, PostInput, PostPage } from "./posts";
+import type { ModerationChange, ModerationEvent, PostDetail, PostInput, PostPage } from "./posts";
 
 /**
  * The database adapter: all of a board's storage behind one small interface. Routes and the web
@@ -100,6 +100,16 @@ export interface CommentRecords {
     postId: number,
     options: { cursor: string | null; limit: number; includeHidden: boolean },
   ): Promise<{ comments: CommentRecord[]; nextCursor: string | null; count: number }>;
+  /**
+   * A post's recorded changes for its timeline, oldest first (by time, then id), made after
+   * `after` (exclusive) and up to `upTo` (inclusive), in milliseconds; null leaves that end open.
+   * Only `PUBLIC_EVENT_KINDS` unless `includeAdminOnly`, which adds every other kind and the
+   * post's image removals (with ids "i" and the image's id). At most `TIMELINE_EVENTS_MAX`.
+   */
+  events(
+    postId: number,
+    options: { after: number | null; upTo: number | null; includeAdminOnly: boolean },
+  ): Promise<TimelineEventRecord[]>;
   /** What the comment rules need to know about a post, or null when it doesn't exist. */
   postState(postId: number): Promise<CommentPostState | null>;
   /** A comment, hidden or not, or null when there's none. */
@@ -123,6 +133,12 @@ export interface CommentRecords {
     now: number,
   ): Promise<{ comment: CommentRecord; changed: boolean } | null>;
 }
+
+/** A recorded change, as `CommentRecords.events` returns it: the record entry with a stable id. */
+export type TimelineEventRecord = ModerationEvent & { id: string };
+
+/** The most changes `CommentRecords.events` returns at once. */
+export const TIMELINE_EVENTS_MAX = 500;
 
 export interface CommentPostState {
   /** The board's user ID of the post's author. */

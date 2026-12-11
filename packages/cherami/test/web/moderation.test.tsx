@@ -10,8 +10,9 @@ import { App } from "../../src/web/App";
 import example from "../../../../examples/demo-host/cherami.config";
 import { NOTICE, notice } from "./notice";
 
-// The example host config ("Lantern"): it renames Done to Shipped and Declined to Not planned.
-const config = publicConfig(resolveConfig(example));
+// The example host config ("Lantern"): it renames Done to Shipped and Declined to Not planned. Its
+// comments are off here: with them on, the post page's timeline replaces the record line (comments.test.tsx).
+const config = publicConfig(resolveConfig({ ...example, comments: false }));
 
 interface StoredPost extends PostSummary {
   hidden: boolean;
@@ -336,7 +337,9 @@ describe("the post page", () => {
 
   it("uses a host's one-string hidden notice for every count", async () => {
     const body = "Hidden: {n} {votes} on hold.";
-    const custom = publicConfig(resolveConfig({ ...example, labels: { ...example.labels, hiddenNoticeBody: body } }));
+    const custom = publicConfig(
+      resolveConfig({ ...example, comments: false, labels: { ...example.labels, hiddenNoticeBody: body } }),
+    );
     expect(custom.labels.hiddenNoticeBody).toEqual({ one: body, other: body });
     history.replaceState(null, "", "/posts/4");
     for (const [votes, text] of [

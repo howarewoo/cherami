@@ -18,8 +18,10 @@ export {
   IMAGE_UPLOAD_TTL,
   InvalidCursor,
   InvalidImages,
+  TIMELINE_EVENTS_MAX,
   TRENDING_WINDOW,
 } from "./worker/database";
+export { PUBLIC_EVENT_KINDS } from "./worker/posts";
 export type {
   CommentPostState,
   CommentRecord,
@@ -30,6 +32,7 @@ export type {
   NewImage,
   PostQuery,
   SessionRecord,
+  TimelineEventRecord,
 } from "./worker/database";
 export { r2Storage } from "./worker/storage";
 export type { FileStorage, StoredFile } from "./worker/storage";
@@ -48,6 +51,9 @@ export type {
   PostComment,
   PostPage,
   PostSummary,
+  TimelineEntry,
+  TimelineEvent,
+  TimelinePage,
 } from "./worker/posts";
 export type {
   BoardConfig,

@@ -4,7 +4,7 @@ import { Hono, type Context } from "hono";
 import { SORTS, STATUSES, type BoardConfig, type Sort, type Status } from "../config/types";
 import { InvalidHandoff, SignInUnavailable, type Launch } from "./auth";
 import { loadBoard, STORAGE_FIX, workerInputs, type Adapters, type Board, type Env, type InputsFor } from "./board";
-import { InvalidCursor, InvalidImages, type CommentRecord } from "./database";
+import { InvalidCursor, InvalidImages, type CommentRecord, type TimelineEventRecord } from "./database";
 import { renderShell } from "./html";
 import { checkImage, IMAGE_MAX_BYTES, isImageId, newImageId } from "./images";
 import { handleMcp } from "./mcp";
@@ -16,9 +16,12 @@ import {
   parseCommentInput,
   parseModerationInput,
   parsePostInput,
+  PUBLIC_EVENT_KINDS,
   withoutNul,
   type PostComment,
   type PostDetail,
+  type TimelineEntry,
+  type TimelineEvent,
 } from "./posts";
 import { consume, type LimitName } from "./rate-limit";
 import { clearedSessionCookie, readSessionToken, sessionCookie, sha256, startSession } from "./session";
@@ -210,6 +213,36 @@ export function boardRoutes(boardConfig?: BoardConfig) {
     const state = await comments.postState(post.id);
     const setting = c.get("board").config.comments;
     return { ...post, canComment: state ? can(c.get("viewer"), "comment", { setting, post: state }) : false };
+  }
+
+  /** A recorded change as a timeline row, marked when only admins see its kind. */
+  function timelineEvent(record: TimelineEventRecord): TimelineEntry {
+    const { status, ...rest } = record;
+    const event: TimelineEvent = {
+      ...rest,
+      ...(status ? { status } : {}),
+      ...((PUBLIC_EVENT_KINDS as readonly string[]).includes(record.kind) ? {} : { adminOnly: true as const }),
+    };
+    return { type: "event", event };
+  }
+
+  /** A timeline cursor's comment cursor and the time its changes start after, or null when it isn't one. */
+  function decodeTimelineCursor(cursor: string): { comments: string; after: number } | null {
+    try {
+      const value: unknown = JSON.parse(atob(cursor));
+      if (
+        Array.isArray(value) &&
+        value.length === 3 &&
+        value[0] === "t" &&
+        typeof value[1] === "string" &&
+        Number.isSafeInteger(value[2])
+      ) {
+        return { comments: value[1], after: value[2] as number };
+      }
+    } catch {
+      // Not base64 or not JSON: not a cursor.
+    }
+    return null;
   }
 
   /** Whether a comment's author is one of the board's admins: the auth adapter's answer, as for sign-in. */
@@ -625,6 +658,43 @@ export function boardRoutes(boardConfig?: BoardConfig) {
         200,
         noStore,
       );
+    } catch (error) {
+      if (error instanceof InvalidCursor) return c.json({ error: "invalid cursor" }, 400, noStore);
+      throw error;
+    }
+  });
+
+  // A post's timeline: its comments and its recorded changes in one list, oldest first, a page of
+  // comments at a time with the changes among them. Everyone sees new statuses, locking and
+  // unlocking comments and edits, with who made them; admins see every change, marked admin-only.
+  app.get("/api/posts/:id/timeline", async (c) => {
+    const comments = commentsOf(c);
+    const id = postId(c.req.param("id"));
+    if (!comments || !id) return c.json({ error: "not found" }, 404, noStore);
+    const admin = can(c.get("viewer"), "admin");
+    const state = await comments.postState(id);
+    if (!state || (state.hidden && !admin)) return c.json({ error: "not found" }, 404, noStore);
+    const cursor = c.req.query("cursor");
+    const from = cursor === undefined ? { comments: null, after: null } : decodeTimelineCursor(cursor);
+    if (!from) return c.json({ error: "invalid cursor" }, 400, noStore);
+    try {
+      const page = await comments.list(id, { cursor: from.comments, limit: COMMENT_PAGE_SIZE, includeHidden: admin });
+      // The page ends just before the next page's first comment: the changes up to it come now.
+      const next = page.nextCursor
+        ? (await comments.list(id, { cursor: page.nextCursor, limit: 1, includeHidden: admin })).comments[0]
+        : undefined;
+      const upTo = next ? Date.parse(next.createdAt) : null;
+      const events = await comments.events(id, { after: from.after, upTo, includeAdminOnly: admin });
+      const entries: TimelineEntry[] = [];
+      let e = 0;
+      for (const record of page.comments) {
+        const at = Date.parse(record.createdAt);
+        while (events[e] && Date.parse(events[e]!.at) <= at) entries.push(timelineEvent(events[e++]!));
+        entries.push({ type: "comment", comment: publicComment(c, record) });
+      }
+      while (events[e]) entries.push(timelineEvent(events[e++]!));
+      const nextCursor = page.nextCursor && upTo !== null ? btoa(JSON.stringify(["t", page.nextCursor, upTo])) : null;
+      return c.json({ entries, nextCursor, count: page.count }, 200, noStore);
     } catch (error) {
       if (error instanceof InvalidCursor) return c.json({ error: "invalid cursor" }, 400, noStore);
       throw error;

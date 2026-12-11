@@ -8,9 +8,11 @@ import {
   IMAGE_UPLOAD_TTL,
   InvalidCursor,
   InvalidImages,
+  TIMELINE_EVENTS_MAX,
   TRENDING_WINDOW,
   type CommentRecord,
   type Database,
+  type TimelineEventRecord,
   type ImageRecord,
   type PostQuery,
   type SessionRecord,
@@ -19,6 +21,7 @@ import { IMAGES_PER_POST } from "../images";
 import {
   excerpt,
   imageUrl,
+  PUBLIC_EVENT_KINDS,
   queryWords,
   type ModerationEvent,
   type PostDetail,
@@ -295,6 +298,13 @@ export function sqlDatabase(db: SqlDatabase): Database {
           limit,
           (counted?.results[0] as { n: number } | undefined)?.n ?? 0,
         );
+      },
+
+      async events(postId, options) {
+        const [listed] = await db.batch<EventRow & { id: string }>([
+          db.prepare(timelineEventsSql(options.includeAdminOnly)).bind(...timelineEventsParams(postId, options)),
+        ]);
+        return (listed?.results ?? []).map(timelineEvent);
       },
 
       async postState(postId) {
@@ -731,6 +741,38 @@ export function history(events: EventRow[] = [], imageEvents: EventRow[] = []): 
 }
 
 // Comments. The SQL and row handling below are shared with ../postgres.
+
+/** The kinds everyone sees, as SQL. */
+const PUBLIC_KINDS_SQL = PUBLIC_EVENT_KINDS.map((kind) => `'${kind}'`).join(", ");
+
+/**
+ * A post's recorded changes for its timeline, oldest first: parameters are the post's id, the
+ * exclusive start and inclusive end in milliseconds, then (with images) the same three again.
+ */
+export const timelineEventsSql = (includeAdminOnly: boolean) => {
+  const events = `SELECT 'm' || e.id AS id, e.kind, e.status, a.display_name, e.created_at, e.comment_id,
+      cu.display_name AS comment_author, 0 AS source, e.id AS seq
+    FROM moderation_events e JOIN users a ON a.id = e.actor_id
+    LEFT JOIN comments c ON c.id = e.comment_id LEFT JOIN users cu ON cu.id = c.author_id
+    WHERE e.post_id = ? AND e.created_at > ? AND e.created_at <= ?${includeAdminOnly ? "" : ` AND e.kind IN (${PUBLIC_KINDS_SQL})`}`;
+  const images = `SELECT 'i' || i.id AS id, 'image_removed' AS kind, NULL AS status, a.display_name,
+      i.removed_at AS created_at, NULL AS comment_id, NULL AS comment_author, 1 AS source, 0 AS seq
+    FROM post_images i JOIN users a ON a.id = i.removed_by
+    WHERE i.post_id = ? AND i.removed_at > ? AND i.removed_at <= ?`;
+  return `SELECT * FROM (${includeAdminOnly ? `${events} UNION ALL ${images}` : events}) timeline
+    ORDER BY created_at, source, seq, id LIMIT ${TIMELINE_EVENTS_MAX}`;
+};
+
+/** The parameters for `timelineEventsSql`, with open ends as the widest bounds. */
+export function timelineEventsParams(
+  postId: number,
+  { after, upTo, includeAdminOnly }: { after: number | null; upTo: number | null; includeAdminOnly: boolean },
+) {
+  const one = [postId, after ?? -1, upTo ?? Number.MAX_SAFE_INTEGER];
+  return includeAdminOnly ? [...one, ...one] : one;
+}
+
+export const timelineEvent = (row: EventRow & { id: string }): TimelineEventRecord => ({ id: row.id, ...toEvent(row) });
 
 export interface CommentRow {
   id: number;

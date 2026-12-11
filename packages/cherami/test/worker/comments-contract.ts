@@ -5,7 +5,14 @@ import type { CheramiConfig, CommentsSetting } from "../../src/config/types";
 import type { AuthAdapter } from "../../src/worker/auth";
 import type { Database } from "../../src/worker/database";
 import { createHandler } from "../../src/worker/handler";
-import type { CommentPage, PostComment, PostDetail, PostPage } from "../../src/worker/posts";
+import type {
+  CommentPage,
+  PostComment,
+  PostDetail,
+  PostPage,
+  TimelineEntry,
+  TimelinePage,
+} from "../../src/worker/posts";
 
 /**
  * Comments through the board's own routes, on one database adapter: who may comment in each mode,
@@ -98,6 +105,7 @@ export function commentRoutes(name: string, setup: () => Promise<{ db: Database 
         await db.moderatePost(id, viewerId, { commentsLocked: true }, NOW);
         for (const as of ["anonymous", "member", "admin"] as const) {
           expect((await call("GET", `/api/posts/${id}/comments`, { as })).status).toBe(404);
+          expect((await call("GET", `/api/posts/${id}/timeline`, { as })).status).toBe(404);
           expect((await comment(id, as)).status).toBe(404);
           expect((await call("DELETE", "/api/comments/1", { as })).status).toBe(404);
           expect((await call("PATCH", "/api/comments/1", { as, body: { hidden: true } })).status).toBe(404);
@@ -329,6 +337,147 @@ export function commentRoutes(name: string, setup: () => Promise<{ db: Database 
         expect((await call("DELETE", `/api/comments/${mine.id}`, { as: "member" })).status).toBe(200);
         const record = (await getPost(id, "admin")).history ?? [];
         expect(record.some((e) => e.kind === "comment_hidden")).toBe(false);
+      });
+    });
+
+    describe("timeline", () => {
+      const timeline = (postId: number, as: Viewer = "anonymous", cursor?: string) =>
+        json<TimelinePage>(
+          call("GET", `/api/posts/${postId}/timeline${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`, { as }),
+        );
+      /** Every page, following the cursor. */
+      async function wholeTimeline(postId: number, as: Viewer = "anonymous") {
+        const pages: TimelineEntry[][] = [];
+        let cursor: string | null = null;
+        do {
+          const page: TimelinePage = await timeline(postId, as, cursor ?? undefined);
+          pages.push(page.entries);
+          cursor = page.nextCursor;
+        } while (cursor);
+        return pages;
+      }
+      const describeEntry = (entry: TimelineEntry) =>
+        entry.type === "comment"
+          ? `comment ${entry.comment.body}`
+          : [
+              entry.event.kind,
+              entry.event.status,
+              entry.event.by.displayName,
+              entry.event.comment?.author.displayName,
+              entry.event.adminOnly ? "admin-only" : undefined,
+            ]
+              .filter(Boolean)
+              .join(" ");
+      const ids = async () => ({
+        author: await db.upsertUser({ hostUserId: "author", displayName: NAMES.author! }, NOW),
+        member: await db.upsertUser({ hostUserId: "member", displayName: NAMES.member! }, NOW),
+        admin: await db.upsertUser({ hostUserId: "admin", displayName: NAMES.admin! }, NOW),
+      });
+
+      it("merges the post's public changes, with who made them, among its comments, oldest first", async () => {
+        const id = await start("signed-in");
+        const who = await ids();
+        const at = (minutes: number) => NOW + minutes * 60_000;
+        await db.comments!.add(id, who.member, "First", at(1));
+        await db.moderatePost(id, who.admin, { status: "planned" }, at(2));
+        await db.moderatePost(id, who.admin, { details: "Please, with dates." }, at(3));
+        const spam = await db.comments!.add(id, who.member, "Spam", at(4));
+        await db.comments!.setHidden(spam!.id, true, who.admin, at(5));
+        await db.moderatePost(id, who.admin, { hidden: true }, at(6));
+        await db.moderatePost(id, who.admin, { hidden: false }, at(6));
+        // A change at the same moment as a comment comes before it.
+        await db.moderatePost(id, who.admin, { status: "in_progress" }, at(7));
+        await db.comments!.add(id, who.author, "Thanks!", at(7));
+        await db.moderatePost(id, who.admin, { commentsLocked: true }, at(8));
+
+        const publicRows = [
+          "comment First",
+          "status planned Rae T.",
+          "edited Rae T.",
+          "status in_progress Rae T.",
+          "comment Thanks!",
+          "comments_locked Rae T.",
+        ];
+        for (const as of ["anonymous", "member", "author"] as const) {
+          const page = await timeline(id, as);
+          expect(page.entries.map(describeEntry)).toEqual(publicRows);
+          expect(page).toMatchObject({ nextCursor: null, count: 2 });
+          // Nothing else about who made a change.
+          const events = page.entries.flatMap((e) => (e.type === "event" ? [e.event] : []));
+          expect(events.every((e) => Object.keys(e.by).join() === "displayName")).toBe(true);
+          expect(events.every((e) => /^m\w+$/.test(e.id) && !Number.isNaN(Date.parse(e.at)))).toBe(true);
+        }
+        const asAdmin = await timeline(id, "admin");
+        expect(asAdmin.entries.map(describeEntry)).toEqual([
+          "comment First",
+          "status planned Rae T.",
+          "edited Rae T.",
+          "comment Spam",
+          "comment_hidden Rae T. Sam O. admin-only",
+          "hidden Rae T. admin-only",
+          "unhidden Rae T. admin-only",
+          "status in_progress Rae T.",
+          "comment Thanks!",
+          "comments_locked Rae T.",
+        ]);
+        expect(asAdmin.count).toBe(2);
+        const hidden = asAdmin.entries.find((e) => e.type === "comment" && e.comment.body === "Spam");
+        expect(hidden).toMatchObject({ comment: { hidden: { by: { displayName: "Rae T." } } } });
+        // The viewer's own comments are marked, as in the comments list.
+        expect(
+          (await timeline(id, "member")).entries.flatMap((e) => (e.type === "comment" ? [e.comment.mine] : [])),
+        ).toEqual([true, undefined]);
+      });
+
+      it("pages 20 comments at a time, each page ending just before the next one's first comment", async () => {
+        const id = await start("signed-in");
+        const who = await ids();
+        const expected: string[] = [];
+        const statuses = ["planned", "in_progress", "done", "planned", "in_progress"] as const;
+        for (let i = 0; i < 45; i++) {
+          // A change before every 10th comment: the one before comment 20 (the 21st) ends the first page.
+          if (i % 10 === 0) {
+            const status = statuses[i / 10]!;
+            await db.moderatePost(id, who.admin, { status }, NOW + i * 1000 - 500);
+            expected.push(`status ${status} Rae T.`);
+          }
+          await db.comments!.add(id, i % 2 ? who.member : who.author, `C${i}`, NOW + i * 1000);
+          expected.push(`comment C${i}`);
+        }
+        await db.moderatePost(id, who.admin, { commentsLocked: true }, NOW + 60_000);
+        expected.push("comments_locked Rae T.");
+
+        const pages = await wholeTimeline(id);
+        expect(pages.map((page) => page.filter((e) => e.type === "comment").length)).toEqual([20, 20, 5]);
+        expect(pages.flat().map(describeEntry)).toEqual(expected);
+        // Later pages start with a comment; the change before comment 21 ends the first page.
+        expect(pages[0]!.at(-1)).toMatchObject({ type: "event" });
+        expect(pages.slice(1).every((page) => page[0]!.type === "comment")).toBe(true);
+        expect(pages.at(-1)!.at(-1)).toMatchObject({ type: "event", event: { kind: "comments_locked" } });
+      });
+
+      it("shows changes alone on a post without comments", async () => {
+        const id = await start("admins");
+        const who = await ids();
+        expect(await timeline(id)).toEqual({ entries: [], nextCursor: null, count: 0 });
+        await db.moderatePost(id, who.admin, { status: "planned" }, NOW + 1000);
+        expect((await timeline(id)).entries.map(describeEntry)).toEqual(["status planned Rae T."]);
+      });
+
+      it("answers 404 for a hidden post but to admins, and 400 for a cursor it didn't issue", async () => {
+        const id = await start("signed-in");
+        await json(call("PATCH", `/api/posts/${id}`, { as: "admin", body: { hidden: true } }));
+        for (const as of ["anonymous", "member", "author"] as const) {
+          expect((await call("GET", `/api/posts/${id}/timeline`, { as })).status).toBe(404);
+        }
+        expect((await timeline(id, "admin")).entries.map(describeEntry)).toEqual(["hidden Rae T. admin-only"]);
+        expect((await call("GET", "/api/posts/9999/timeline")).status).toBe(404);
+        for (const cursor of ["nope", btoa(JSON.stringify(["t", "nope", 1])), btoa(JSON.stringify(["c", 1, 1]))]) {
+          expect(
+            (await call("GET", `/api/posts/${id}/timeline?cursor=${encodeURIComponent(cursor)}`, { as: "admin" }))
+              .status,
+          ).toBe(400);
+        }
       });
     });
 

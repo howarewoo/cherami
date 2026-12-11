@@ -1,10 +1,21 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
 import type { Sort, Status } from "../config/types";
-import type { ModerationChange, PostDetail, PostPage } from "../worker/posts";
+import type { ModerationChange, PostComment, PostDetail, PostPage, TimelinePage } from "../worker/posts";
 import { onBoard } from "./base";
 
-export type { ModerationChange, ModerationEvent, PostDetail, PostImage, PostPage, PostSummary } from "../worker/posts";
+export type {
+  ModerationChange,
+  ModerationEvent,
+  PostComment,
+  PostDetail,
+  PostImage,
+  PostPage,
+  PostSummary,
+  TimelineEntry,
+  TimelineEvent,
+  TimelinePage,
+} from "../worker/posts";
 
 export class NotFoundError extends Error {}
 
@@ -115,3 +126,16 @@ export const vote = (id: number, voted: boolean) =>
 /** An admin's change to a post (status, visibility, title, details). Answers the admin view. */
 export const moderate = async (id: number, change: ModerationChange) =>
   (await send<{ post: PostDetail }>("PATCH", `/api/posts/${id}`, change)).post;
+
+/** A post's comments and recorded changes, oldest first, a page of comments at a time. */
+export function fetchTimeline(postId: number, cursor: string | null, signal?: AbortSignal) {
+  const query = cursor ? `?${new URLSearchParams({ cursor })}` : "";
+  return getJson<TimelinePage>(`/api/posts/${postId}/timeline${query}`, signal);
+}
+export const addComment = async (postId: number, body: string) =>
+  (await send<{ comment: PostComment }>("POST", `/api/posts/${postId}/comments`, { body })).comment;
+/** The author deletes their own comment. */
+export const deleteComment = (id: number) => send<{ deleted: true }>("DELETE", `/api/comments/${id}`);
+/** An admin hides or unhides a comment. Answers the comment and the post's admin view. */
+export const setCommentHidden = (id: number, hidden: boolean) =>
+  send<{ comment: PostComment; post: PostDetail }>("PATCH", `/api/comments/${id}`, { hidden });

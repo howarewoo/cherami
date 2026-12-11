@@ -684,6 +684,84 @@ export function databaseContract(name: string, setup: () => Promise<ContractSubj
       const page = (postId: number, more: { cursor?: string | null; limit?: number; includeHidden?: boolean } = {}) =>
         comments().list(postId, { cursor: null, limit: 20, includeHidden: false, ...more });
 
+      it("lists a post's recorded changes for its timeline, oldest first, public kinds unless asked for all", async () => {
+        const [a, admin, b] = [await user("a", "Maya R."), await user("admin", "Rae T."), await user("b", "Sam O.")];
+        const p = await post(a, "Idea", T0);
+        const other = await post(a, "Other", T0);
+        await db.moderatePost(other.id, admin, { status: "done" }, T0 + MINUTE);
+        await db.moderatePost(p.id, admin, { status: "planned" }, T0 + MINUTE);
+        await db.moderatePost(p.id, admin, { hidden: true }, T0 + 2 * MINUTE);
+        await db.moderatePost(p.id, admin, { hidden: false }, T0 + 2 * MINUTE);
+        await db.moderatePost(p.id, admin, { title: "Idea, edited" }, T0 + 3 * MINUTE);
+        const spam = await comments().add(p.id, b, "Spam", T0 + 4 * MINUTE);
+        await comments().setHidden(spam!.id, true, admin, T0 + 5 * MINUTE);
+        await db.moderatePost(p.id, admin, { commentsLocked: true }, T0 + 6 * MINUTE);
+        await db.moderatePost(p.id, admin, { commentsLocked: false, status: "in_progress" }, T0 + 7 * MINUTE);
+        const at = (minutes: number) => new Date(T0 + minutes * MINUTE).toISOString();
+        const by = { displayName: "Rae T." };
+
+        const everyone = await comments().events(p.id, { after: null, upTo: null, includeAdminOnly: false });
+        expect(everyone.map(({ id: _id, ...event }) => event)).toEqual([
+          { kind: "status", status: "planned", by, at: at(1) },
+          { kind: "edited", status: null, by, at: at(3) },
+          { kind: "comments_locked", status: null, by, at: at(6) },
+          // Two changes saved together come in the order they were recorded.
+          expect.objectContaining({ at: at(7) }),
+          expect.objectContaining({ at: at(7) }),
+        ]);
+        expect(
+          everyone
+            .slice(3)
+            .map((e) => e.kind)
+            .sort(),
+        ).toEqual(["comments_unlocked", "status"]);
+        expect(new Set(everyone.map((e) => e.id)).size).toBe(everyone.length);
+        expect(everyone.every((e) => /^m\w+$/.test(e.id))).toBe(true);
+
+        const all = await comments().events(p.id, { after: null, upTo: null, includeAdminOnly: true });
+        expect(all.map((e) => e.kind)).toEqual([
+          "status",
+          "hidden",
+          "unhidden",
+          "edited",
+          "comment_hidden",
+          "comments_locked",
+          ...everyone.slice(3).map((e) => e.kind),
+        ]);
+        expect(all[4]).toMatchObject({ comment: { id: spam!.id, author: { displayName: "Sam O." } }, at: at(5) });
+        // Ids stay the same whichever way they're asked for.
+        expect(all.filter((e) => everyone.some((pub) => pub.id === e.id))).toHaveLength(everyone.length);
+
+        // After is exclusive and upTo inclusive.
+        const between = await comments().events(p.id, {
+          after: T0 + 2 * MINUTE,
+          upTo: T0 + 5 * MINUTE,
+          includeAdminOnly: true,
+        });
+        expect(between.map((e) => e.kind)).toEqual(["edited", "comment_hidden"]);
+        expect(await comments().events(9999, { after: null, upTo: null, includeAdminOnly: true })).toEqual([]);
+      });
+
+      it("adds a post's image removals to its timeline for admins only", async ({ skip }) => {
+        if (!db.images) skip();
+        const [a, admin] = [await user("a", "Maya R."), await user("admin", "Rae T.")];
+        const id = "img0000000000000000tl1";
+        await db.images!.add({ id, uploaderId: a, type: "image/png", size: 10, width: 8, height: 8 }, T0);
+        const created = await db.createPost(a, { title: "With an image", details: "", images: [id] }, T0);
+        await db.moderatePost(created.id, admin, { status: "planned" }, T0 + MINUTE);
+        await db.images!.remove(created.id, id, admin, T0 + MINUTE);
+        await db.moderatePost(created.id, admin, { status: "done" }, T0 + 2 * MINUTE);
+        const all = await comments().events(created.id, { after: null, upTo: null, includeAdminOnly: true });
+        expect(all.map((e) => [e.kind, e.id])).toEqual([
+          ["status", expect.stringMatching(/^m/)],
+          ["image_removed", `i${id}`],
+          ["status", expect.stringMatching(/^m/)],
+        ]);
+        expect(all[1]).toMatchObject({ by: { displayName: "Rae T." }, at: new Date(T0 + MINUTE).toISOString() });
+        const everyone = await comments().events(created.id, { after: null, upTo: null, includeAdminOnly: false });
+        expect(everyone.map((e) => e.kind)).toEqual(["status", "status"]);
+      });
+
       it("adds comments and lists them oldest first, with their authors", async () => {
         const [a, b] = [await user("a", "Maya R."), await user("b", "Sam O.")];
         const p = await post(a, "Idea", T0);

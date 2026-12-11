@@ -102,6 +102,7 @@ The contract suite runs its image cases only for an adapter with `images`. The i
 - Apply `commentsLocked` in `moderatePost`, recording `comments_locked` or `comments_unlocked` when it changes.
 - Check that the post is visible and not locked in the same statement or transaction that adds a comment, so a comment never lands on a post that was just locked or hidden.
 - Delete a post's comments with the post.
+- Return a post's recorded changes from `events` with ids that stay the same between calls, whichever kinds are asked for; the board merges them with the comments into the post's timeline.
 
 The contract suite runs its comment cases only for an adapter with `comments`.
 

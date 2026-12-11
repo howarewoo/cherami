@@ -4,11 +4,12 @@ import type { Status } from "../../config/types";
 import { useConfig } from "../config-context";
 import { votesWord } from "../format";
 
-export function StatusBadge({ status }: { status: Status }) {
+/** The status pill. `inSentence` leaves out the "Status:" read before it, for a sentence that already says it. */
+export function StatusBadge({ status, inSentence = false }: { status: Status; inSentence?: boolean }) {
   const { labels } = useConfig();
   return (
     <span data-ca="status-badge" data-status={status}>
-      <span className="ca-visually-hidden">{labels.statusPrefix}: </span>
+      {inSentence ? null : <span className="ca-visually-hidden">{labels.statusPrefix}: </span>}
       {labels.statuses[status]}
     </span>
   );

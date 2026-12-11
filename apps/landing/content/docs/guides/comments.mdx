@@ -1,9 +1,9 @@
 ---
 title: Turn on comments
-description: Let people discuss a post under it, choose who can comment, lock a post's comments and hide the ones that don't belong.
+description: Let people discuss a post under it, with its status changes among the comments, choose who can comment, lock a post's comments and hide the ones that don't belong.
 ---
 
-Comments are off unless you turn them on. With them on, each post's page lists its comments, oldest first, and people who may comment get a box below them. Boards that leave them off work exactly as before.
+Comments are off unless you turn them on. With them on, each post's page lists its comments, oldest first, with the post's changes among them, such as "Rae T. marked this Planned", and people who may comment get a box below them. Boards that leave them off work exactly as before.
 
 ## 1. Apply the migration
 
@@ -51,6 +51,25 @@ To delete their own comment, its author selects **More** (⋯) on it, then **Del
 
 Lists show each post's number of comments beside its votes, once it has any.
 
+## The post's changes among the comments
+
+With comments on, the post's page is its whole story in one list, oldest first: the comments, and one quiet line for each change made to the post, at the time it was made, with who made it.
+
+| Change                       | Line                                                 | Who sees it |
+| ---------------------------- | ---------------------------------------------------- | ----------- |
+| A new status                 | "Rae T. marked this [Planned]"                       | Everyone    |
+| Comments locked or unlocked  | "Rae T. closed comments", "Rae T. reopened comments" | Everyone    |
+| The title or details edited  | "Rae T. edited the post"                             | Everyone    |
+| A comment hidden or unhidden | "Rae T. hid a comment by Jonas P."                   | Admins      |
+| The post hidden or unhidden  | "Rae T. hid this post from the board"                | Admins      |
+| An image removed             | "Rae T. removed an image"                            | Admins      |
+
+The name is the display name of whoever made the change, the way your app passed it at sign-in. A change made through an integration that signs in with its own name shows that name. The status is the board's own pill, with the names from your `labels.statuses`. Every change gets its own line, even one undone a minute later, and the edited line can't say what changed: the board doesn't keep the old text.
+
+Admins see every line; the ones only admins see carry an eye-off icon, and screen readers hear "Only admins see this." after them. On the post's page, this list replaces the record line admins see under the post's date. The record item in a list row's **More** (⋯) menu stays.
+
+The list shows 20 comments at a time with the changes among them; **Show more comments** loads the next 20. A change an admin makes on the page joins the end of the list at once. With comments off, the post's page has no list and no changes: it stays as it was.
+
 ## Lock a post's comments
 
 Locking stops new comments on one post. Its comments stay where they are, and the post shows "Comments are closed."
@@ -58,7 +77,7 @@ Locking stops new comments on one post. Its comments stay where they are, and th
 1. Open the post's page and select **More** (⋯).
 2. Select **Lock comments**.
 
-To open them again, select **Unlock comments** in the same menu. Locking and unlocking are in the post's record, with who did it and when.
+To open them again, select **Unlock comments** in the same menu, or beside "Comments are closed.". Locking and unlocking show among the comments, as "Rae T. closed comments" and "Rae T. reopened comments", for everyone.
 
 ## Hide a comment
 
@@ -67,7 +86,7 @@ Admins can hide a comment that doesn't belong, such as spam. A hidden comment di
 1. Select **More** (⋯) on the comment.
 2. Select **Hide comment**. A message confirms it, with **Undo**.
 
-To bring a hidden comment back, select **Unhide** in its menu. Every hide and unhide is in the post's record, with whose comment it was, who hid it and when.
+To bring a hidden comment back, select **Unhide** in its menu. Every hide and unhide shows among the comments for admins, with whose comment it was, who hid it and when. A hidden comment its author deletes is gone with its lines.
 
 Hiding a post hides its comments with it, and unhiding the post brings them back. Deleting a post from the database deletes its comments too.
 
@@ -79,4 +98,4 @@ Hiding a post hides its comments with it, and unhiding the post brings them back
 
 ## Change the wording
 
-Every string comments show is a label you can change in `labels`, such as `commentsEmpty` ("No comments yet.") and `commentsClosed` ("Comments are closed."). See [Labels](/docs/reference/configuration/#labels).
+Every string comments show is a label you can change in `labels`, such as `commentsEmpty` ("No comments yet."), `commentsClosed` ("Comments are closed.") and `timelineStatus` ("\{name\} marked this \{status\}"). See [Labels](/docs/reference/configuration/#labels).

@@ -217,8 +217,68 @@ export interface Labels {
   recordImageRemoved: string;
   /** A list row's image count; {n} is how many. */
   imagesCount: { one: string; other: string };
-  /** A list row's comment count; {n} is how many visible comments. */
+  /** A list row's comment count, and the count beside the Comments heading; {n} is how many visible comments. */
   commentsCount: { one: string; other: string };
+  /** The post page's comments section. */
+  commentsHeading: string;
+  commentsEmpty: string;
+  commentsShowMore: string;
+  commentsLoadError: string;
+  /** The comment box's label (read by screen readers) and its placeholder. */
+  commentLabel: string;
+  commentPlaceholder: string;
+  commentSubmit: string;
+  commentSending: string;
+  commentRequired: string;
+  /** {max} and {n} are filled in. */
+  commentTooLong: string;
+  /** {wait} is how long until they can comment again. */
+  commentRateLimited: string;
+  commentFailed: string;
+  commentAdded: string;
+  /** Where the box would be, for a visitor who isn't signed in; {app} is your app's name. */
+  signInToComment: string;
+  commentsSignInBody: string;
+  /** Where the box would be, when the board's setting leaves this viewer out; {author} wrote the post. */
+  commentsAuthorsOnly: string;
+  commentsAdminsOnly: string;
+  /** Where the box would be, on a post whose comments an admin locked. */
+  commentsClosed: string;
+  lockComments: string;
+  unlockComments: string;
+  commentsLockedToast: string;
+  commentsUnlockedToast: string;
+  /** A comment's More menu; {name} wrote it. */
+  commentMenuFor: string;
+  hideComment: string;
+  unhideComment: string;
+  commentHiddenToast: string;
+  commentUnhiddenToast: string;
+  /** Deleting your own comment: the menu item, the sheet and its button. */
+  deleteCommentAction: string;
+  deleteCommentTitle: string;
+  deleteCommentBody: string;
+  deleteComment: string;
+  deletingComment: string;
+  commentDeletedToast: string;
+  deleteCommentFailed: string;
+  /** A hidden comment's own line, for admins; {name} and {date} are filled in. */
+  commentHiddenBy: string;
+  /**
+   * The changes among a post's comments. {name} made the change; {status} is the new status's
+   * pill; {author} wrote the comment.
+   */
+  timelineStatus: string;
+  timelineCommentsLocked: string;
+  timelineCommentsUnlocked: string;
+  timelineEdited: string;
+  /** Changes only admins see, read with `timelineAdminOnly` after them. */
+  timelineHidden: string;
+  timelineUnhidden: string;
+  timelineCommentHidden: string;
+  timelineCommentUnhidden: string;
+  timelineImageRemoved: string;
+  timelineAdminOnly: string;
 }
 
 /**

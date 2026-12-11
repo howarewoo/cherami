@@ -1,6 +1,7 @@
 -- Local development seed: a dozen posts across every status, one hidden post, votes from
 -- synthetic voters so Top sorting has something to sort, a few comments (one by the admin, one
--- hidden), and the admin's change record. Safe to re-run: it clears the tables first.
+-- hidden, and a post with its comments locked), and the admin's change record.
+-- Safe to re-run: it clears the tables first.
 DELETE FROM moderation_events;
 DELETE FROM comments;
 DELETE FROM votes;
@@ -95,7 +96,8 @@ INSERT INTO comments (id, post_id, author_id, body, created_at, hidden_at, hidde
 One file is perfect to start.', 1791676800000, NULL, NULL),
   (4, 2, 4, 'Reading weight back would save me a step every morning.', 1788480000000, NULL, NULL),
   (5, 2, 12, 'Buy followers cheap at the link in my profile', 1788566400000, 1788652800000, 13),
-  (6, 6, 9, 'Works great since the update, thank you.', 1793318400000, NULL, NULL);
+  (6, 6, 9, 'Works great since the update, thank you.', 1793318400000, NULL, NULL),
+  (7, 3, 6, 'Confirmed, it keeps going on my phone now.', 1793318400000, NULL, NULL);
 
 -- Who set each status, hid the spam and the spam comment, as the admin's More menu and record show it.
 INSERT INTO moderation_events (post_id, actor_id, kind, status, created_at) VALUES
@@ -108,4 +110,8 @@ INSERT INTO moderation_events (post_id, actor_id, kind, status, created_at) VALU
   (10, 13, 'status', 'declined', 1784505600000),
   (12, 13, 'hidden', NULL, 1796432400000);
 INSERT INTO moderation_events (post_id, actor_id, kind, status, comment_id, created_at) VALUES
-  (2, 13, 'comment_hidden', NULL, 5, 1788652800000);
+  (2, 13, 'comment_hidden', NULL, 5, 1788652800000),
+  (1, 13, 'edited', NULL, NULL, 1791590400000),
+  (3, 13, 'comments_locked', NULL, NULL, 1793404800000);
+-- Post 3 is done, so the admin locked its comments.
+UPDATE posts SET comments_locked = 1 WHERE id = 3;
