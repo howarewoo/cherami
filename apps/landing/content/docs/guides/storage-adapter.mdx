@@ -1,0 +1,85 @@
+---
+title: Write a storage adapter
+description: Keep a board's uploaded images somewhere other than R2, an S3-compatible bucket or Vercel Blob by implementing the FileStorage interface, testing it with the shared contract suite and passing it as storage.
+---
+
+The board keeps uploaded images through one small interface, `FileStorage`. Three adapters ship: `r2Storage` for an R2 bucket on a Worker, `s3Storage` from `cherami/s3` for any S3-compatible bucket, and `vercelBlobStorage` from `cherami/vercel-blob` for a private Vercel Blob store. Write your own when the files have to live elsewhere, such as a disk on your own server or another provider.
+
+Before you start, read the [`FileStorage` interface](/docs/reference/adapters/#filestorage) and [Turn on image uploads](/docs/guides/images/). The adapter only keeps bytes: the board checks every file before it stores it, strips its metadata, and decides who may read it.
+
+## 1. Implement the interface
+
+Export a function that takes what your storage needs and returns a `FileStorage`:
+
+```ts title="src/my-storage.ts"
+import type { FileStorage } from "cherami";
+
+export function myStorage(client: MyClient): FileStorage {
+  return {
+    async put(key, body, { contentType }) {
+      // Store body (a Uint8Array) under key, with its content type, replacing any file there.
+    },
+    async get(key) {
+      // { body, size, contentType }, with body a ReadableStream, or null when there's no file.
+    },
+    async delete(keys) {
+      // Delete the files under these keys, in batches if the service limits a request.
+    },
+  };
+}
+```
+
+Keep these rules in mind:
+
+- **Keys are the board's random IDs, never file names.** Store each file under exactly the key the board gives it. Don't add the uploader's file name, a folder named after them, or a random suffix of your own: the board finds the file again by its key alone.
+- **Keep the files private.** Don't give them public URLs, and don't set a public ACL. The board serves every image from its own address, `/api/images/<id>`, and answers 404 for a hidden post's images, removed images and uploads that were never posted. A public URL would get around all of that.
+- **`put` replaces** a file already under the key.
+- **`get` answers null** for a key with no file, and reports anything else, such as a refused key or a missing bucket, by throwing. Return the stored content type and the size in bytes. If the service doesn't say how big the file is, return null for `size`, never 0: the board then sends the image without a `Content-Length` rather than a wrong one.
+- **`delete` ignores keys with no file**, takes an empty list, and deletes every key it's given: split the list into the service's batch size (S3 and Vercel Blob take 1,000 keys a request). Throw when a file couldn't be deleted, so the board tries again later.
+
+## 2. Run the contract suite
+
+`cherami/testing` exports `storageContract`, the same suite the R2, S3 and Vercel Blob adapters pass. Install Vitest, then call it with a setup function that returns your storage:
+
+```sh
+pnpm add -D vitest
+```
+
+```ts title="test/my-storage.test.ts"
+import { storageContract } from "cherami/testing";
+import { myStorage } from "../src/my-storage";
+
+storageContract("my storage", async () => ({ storage: myStorage(testClient()) }));
+```
+
+```sh
+pnpm exec vitest run
+```
+
+The suite uses keys that start with `contract-` and deletes them before each test, so point it at an empty test bucket or folder, never your board's own. It stores, reads, replaces and deletes small files and one of 5 MB, checking the bytes, size and content type each time. To test without a cloud service, run it against a local stand-in, as Cher Ami's own tests do: a small local server that answers the S3 requests for `s3Storage`, and an in-memory stand-in for the Blob SDK for `vercelBlobStorage`.
+
+**Check:** every test under "file storage adapter contract: my storage" passes. A failure names the behaviour your adapter gets wrong.
+
+## 3. Pass it to the board
+
+On a Node server or Vercel, pass it as `storage`, then set `images: true` in the config:
+
+```ts title="apps/feedback/server.ts"
+const board = await serve({ config, database, storage: myStorage(client) });
+```
+
+`createFunction` from `cherami/vercel` and `createHandler` take `storage` the same way. On a Worker, give `createWorker` a factory instead, which it calls with the Worker's bindings and the board's config:
+
+```ts title="src/worker.ts"
+import { createWorker } from "cherami";
+import config from "../cherami.config";
+import { myStorage } from "./my-storage";
+
+export default createWorker(config, {
+  storage: (env) => myStorage(connect(env)),
+});
+```
+
+**Check:** sign in, post with an image, and open the post's page: the image shows, and its file is in your storage under the ID in its address, `/api/images/<id>`.
+
+Keep the storage as long as posts have images, even if you turn `images` off later: the board keeps serving existing images from it.

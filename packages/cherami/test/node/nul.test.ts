@@ -13,7 +13,7 @@ import { postgresDatabase } from "../../src/worker/postgres";
 import { parseModerationInput, parsePostInput, queryWords, type PostDetail } from "../../src/worker/posts";
 import { createDatabase, POSTGRES_URL } from "./postgres";
 
-// The demo board keeps images in R2, which a Node server or Vercel Function can't bind yet.
+// The demo board has images on; these tests turn them off, with no storage (image-storage.test.ts has them).
 const example = { ...demo, images: false };
 
 // Postgres text can't hold NUL (U+0000), so the board drops it from everything people type, the

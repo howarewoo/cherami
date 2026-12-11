@@ -8,9 +8,16 @@
 //   PORT                 8790 by default
 //   BOARD_URL            the board's public address (cherami.config.ts)
 //   CHERAMI_SECRET       the secret shared with the app for sign-in, at least 32 bytes (serve reads it)
+// Image uploads are on when S3_BUCKET is set (cherami.config.ts), kept in that private bucket on any
+// S3-compatible service:
+//   S3_ENDPOINT          https://s3.<region>.amazonaws.com, https://<account-id>.r2.cloudflarestorage.com, …
+//   S3_REGION            the bucket's region, or auto (R2, Tigris)
+//   S3_BUCKET            my-board-images, say
+//   S3_ACCESS_KEY_ID, S3_SECRET_ACCESS_KEY  a key that can read, write and delete in the bucket
 import { createClient } from "@libsql/client";
 import { libsqlDatabase, postgresDatabase } from "cherami";
 import { serve } from "cherami/node";
+import { s3Storage } from "cherami/s3";
 import { Pool } from "pg";
 import config from "./cherami.config.ts";
 
@@ -30,7 +37,16 @@ if (/^postgres(ql)?:\/\//.test(url)) {
   database = libsqlDatabase(client);
   closeDatabase = () => client.close();
 }
-const board = await serve({ config, database, assets: "dist/client", port: Number(process.env.PORT ?? 8790) });
+const storage = config.images
+  ? s3Storage({
+      endpoint: process.env.S3_ENDPOINT!,
+      region: process.env.S3_REGION ?? "auto",
+      bucket: process.env.S3_BUCKET!,
+      accessKeyId: process.env.S3_ACCESS_KEY_ID!,
+      secretAccessKey: process.env.S3_SECRET_ACCESS_KEY!,
+    })
+  : null;
+const board = await serve({ config, database, storage, assets: "dist/client", port: Number(process.env.PORT ?? 8790) });
 console.log(`Lantern feedback board on ${board.url}, public at ${config.url}`);
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {

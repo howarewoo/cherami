@@ -4,7 +4,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { env } from "cloudflare:test";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import example from "../../../../examples/demo-host/cherami.config";
 import { brandUrl, resolveConfig } from "../../src/config/resolve";
 import { createApp } from "../../src/worker/app";
@@ -317,15 +317,22 @@ describe("moderation", () => {
 });
 
 describe("storage", () => {
-  it("fails a board with images on and no storage, before any upload", async () => {
+  it("fails a board with images on and no storage, before any upload, naming the platform's fix", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
     const none = createApp({ auth: () => auth, storage: () => null }, withImages);
     expect((await call("GET", "/api/posts", {}, none)).status).toBe(500);
+    expect(String(error.mock.calls[0]?.[0])).toBe(
+      "Error: cherami: `images` is on, but the board has no file storage. Bind an R2 bucket as IMAGES in wrangler.jsonc, or turn `images` off.",
+    );
+    error.mockRestore();
     expect(() =>
       createHandler(
         { ...example, images: true },
         { database: {} as never, auth: null, assets: { fetch: async () => new Response() } },
       ),
-    ).toThrow(/`images` is on, but the board has no file storage/);
+    ).toThrow(
+      "cherami: `images` is on, but the board has no file storage. Pass `storage`, such as s3Storage from cherami/s3 or vercelBlobStorage from cherami/vercel-blob, or turn `images` off.",
+    );
   });
 
   it("shows no images when uploads are off and the storage is gone", async () => {

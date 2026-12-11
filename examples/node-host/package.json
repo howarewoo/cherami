@@ -1,7 +1,7 @@
 {
   "name": "cherami-node-host",
   "private": true,
-  "description": "Example host running the board on a Node server with a libSQL or Postgres database, against the built package in dist/ (run pnpm build:package first). Used by the CI smoke test.",
+  "description": "Example host running the board on a Node server with a libSQL or Postgres database and images in an S3-compatible bucket, against the built package in dist/ (run pnpm build:package first). Used by the CI smoke test.",
   "license": "AGPL-3.0-only",
   "type": "module",
   "scripts": {
@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "@libsql/client": "^0.18.0",
+    "aws4fetch": "^1.0.20",
     "cherami": "workspace:*",
     "pg": "^8.23.1"
   },

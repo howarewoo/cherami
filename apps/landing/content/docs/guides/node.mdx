@@ -3,7 +3,7 @@ title: Deploy on a Node server
 description: Run the board on a plain Node server with a libSQL database (a local SQLite file or Turso) or Postgres (Neon, Supabase or your own), in Docker, on Fly, Railway, Render or any VPS.
 ---
 
-The [Quick start](/docs/quick-start/) puts the board on a Cloudflare Worker with D1, and that's still the simplest way to run it. When your project runs somewhere else, the board runs on a plain Node server instead, with its data in libSQL (a SQLite file on the server's disk, or a [Turso](https://turso.tech) database) or in Postgres ([Neon](https://neon.com), [Supabase](https://supabase.com) or any Postgres server). The board looks and works the same on all of them, except that a Node server can't turn on [image uploads](/docs/guides/images/) yet: they need an R2 bucket, which only a Worker can bind.
+The [Quick start](/docs/quick-start/) puts the board on a Cloudflare Worker with D1, and that's still the simplest way to run it. When your project runs somewhere else, the board runs on a plain Node server instead, with its data in libSQL (a SQLite file on the server's disk, or a [Turso](https://turso.tech) database) or in Postgres ([Neon](https://neon.com), [Supabase](https://supabase.com) or any Postgres server). The board looks and works the same on all of them. For [image uploads](/docs/guides/images/), give it an S3-compatible bucket, such as AWS S3, R2 or Backblaze B2.
 
 This guide sets up a board for Lantern in `apps/feedback`, runs it locally, then deploys it in Docker behind your own domain. Use your own names wherever you see Lantern.
 
@@ -99,6 +99,8 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 ```
 
 `serve` serves the files `cherami build` writes to `dist/client`, with the same content types and cache headers as on Cloudflare. Its other options, such as `clientIpHeader`, are in the [adapter reference](/docs/reference/adapters/#serve-options).
+
+To let people attach images to their posts, also pass `storage`: an S3-compatible bucket through `s3Storage` from `cherami/s3`, kept private, then set `images: true` in the config. [Turn on image uploads](/docs/guides/images/#on-a-node-server-or-vercel-an-s3-compatible-bucket) shows the setup.
 
 Add the scripts to `package.json`:
 

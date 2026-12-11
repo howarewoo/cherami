@@ -2,6 +2,21 @@
 
 All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://semver.org/); each release is a `vX.Y.Z` tag that hosts install with `pnpm add github:woostack-labs/cherami#vX.Y.Z`. To release, rename `Unreleased` to the version and date (`## [0.1.0] - 2027-01-15`), merge that to main, and run `pnpm release` (see the README).
 
+## [Unreleased]
+
+### Added
+
+- Image uploads on a Node server and on Vercel. `serve` (`cherami/node`) and `createFunction` (`cherami/vercel`) take a new `storage` option, passed to the board the way `database` is; left out, the board has no file storage, as before. Two adapters ship for it:
+  - `s3Storage({ endpoint, region, bucket, accessKeyId, secretAccessKey })` from the new `cherami/s3` entry keeps images in any S3-compatible bucket (AWS S3, R2 through its S3 API, Backblaze B2, Tigris, MinIO and the like), signing requests with `aws4fetch`. It runs on Node, Vercel and Workers.
+  - `vercelBlobStorage({ token? })` from the new `cherami/vercel-blob` entry keeps them in a private Vercel Blob store through `@vercel/blob` 2.4 or later, with the project's OIDC token on Vercel and `BLOB_READ_WRITE_TOKEN` elsewhere.
+
+  Both packages are optional peer dependencies: install `aws4fetch` or `@vercel/blob` only for the adapter you use. A board that uses neither installs neither, and `cherami` and `cherami/node` import without them. Both adapters pass `storageContract`, delete in batches of 1,000 and ignore missing keys. Images are still served only by the board, at `/api/images/<id>`, with the same checks and privacy rules as with R2. New guide: "Write a storage adapter"; "Turn on image uploads" covers all three hosts.
+
+### Changed
+
+- The error when `images` is on and the board has no file storage names the fix for its platform. A Worker says "cherami: `images` is on, but the board has no file storage. Bind an R2 bucket as IMAGES in wrangler.jsonc, or turn `images` off.", and a Node server, a Vercel Function or `createHandler` says "… Pass `storage`, such as s3Storage from cherami/s3 or vercelBlobStorage from cherami/vercel-blob, or turn `images` off.", in place of "Node and Vercel hosts can't store images yet".
+- `StoredFile.size`, what a file storage adapter's `get` returns, is now `number | null`: null when the storage can't tell the file's size, and the board then serves the image without a `Content-Length`. Adapters that return a number compile and work as before; only code that reads `size` from a `StoredFile` has to handle null.
+
 ## [0.6.0] - 2026-12-09
 
 People can search the board: a "Search posts" field above the status filter and sort narrows the list as they type, and the search lives in the address, so a link keeps it. The account menu is clearer, with the person's initials, name and how they signed in in one row, and a short Admin badge for admins. And `newPostNote` puts an optional note, with a link, at the top of the New post sheet, such as "Found a bug? Tell Lantern support". Install it with `pnpm add github:woostack-labs/cherami#v0.6.0`.

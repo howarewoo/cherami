@@ -14,7 +14,8 @@
 // Then it restarts the server with automatic sign-in on and runs the round trip in Chrome. Each run
 // also opens a launch link (createLaunchUrl) in Chrome, and again to see it refused. With automatic
 // sign-in on, the built `cherami check` must pass and name each broken setup (check-cases.ts); before
-// the migrations, it must name the unmigrated database.
+// the migrations, it must name the unmigrated database. Images go to a local stand-in for an
+// S3-compatible bucket (no cloud account): an upload is stored there and served only by the board.
 import { createClient } from "@libsql/client";
 import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -25,6 +26,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import pg from "pg";
 import { createLaunchUrl, mintHandoffToken, signInHandler } from "cherami/host";
+import { PNG } from "../../packages/cherami/test/fixtures/images.ts";
+import { S3_BUCKET, S3_KEYS, S3_REGION, startS3StandIn } from "../../packages/cherami/test/node/s3-stand-in.ts";
 import { checkCommand, checkUnmigrated } from "../demo-host/check-cases.ts";
 import {
   checkAutoSignIn,
@@ -47,11 +50,17 @@ const SECRET = randomBytes(32).toString("base64url");
 const here = new URL(".", import.meta.url).pathname;
 const tmp = mkdtempSync(join(tmpdir(), "cherami-node-host-"));
 const postgres = /^postgres(ql)?:\/\//.test(process.env.DATABASE_URL ?? "");
+const s3 = await startS3StandIn();
 const env = {
   ...process.env,
   DATABASE_URL: postgres ? process.env.DATABASE_URL : `file:${join(tmp, "board.db")}`,
   PORT: String(PORT),
   CHERAMI_SECRET: SECRET,
+  S3_ENDPOINT: s3.endpoint,
+  S3_REGION,
+  S3_BUCKET,
+  S3_ACCESS_KEY_ID: S3_KEYS.accessKeyId,
+  S3_SECRET_ACCESS_KEY: S3_KEYS.secretAccessKey,
 };
 console.log(`smoke: on ${postgres ? "Postgres" : "a libSQL file"}`);
 // `cherami check` from the built package, with check-routes.mjs sending the board's address here.
@@ -334,6 +343,21 @@ async function checkBoard(
   const found = (await (await board(search)).json()) as { posts: { id: number }[] };
   check(found.posts.length === 1 && found.posts[0]?.id === post.id, "a search finds it");
   check((await board(`/api/posts?q=${"x".repeat(200)}`)).status === 200, "a 200-character search word works");
+  // An image, kept in the S3-compatible bucket and served only by the board.
+  const uploaded = await board("/api/images", { method: "POST", headers: { origin, cookie: maya }, body: PNG });
+  const { image } = (await uploaded.json()) as { image: { id: string } };
+  check(uploaded.status === 201 && s3.objects.has(image.id), "Maya uploads an image, stored in the S3 bucket");
+  const withImage = await api(maya, "POST", "/api/posts", { title: `${title} (screenshot)`, images: [image.id] });
+  const shown = (await withImage.json()) as { post: { id: number; images: { url: string }[] } };
+  check(shown.post.images[0]?.url === `/api/images/${image.id}`, "her post shows it from the board");
+  const served = await board(`/api/images/${image.id}`);
+  check(
+    served.headers.get("content-type") === "image/png" && Buffer.from(await served.arrayBuffer()).equals(PNG),
+    "the board serves the image",
+  );
+  await api(admin, "PATCH", `/api/posts/${shown.post.id}`, { hidden: true });
+  check((await board(`/api/images/${image.id}`)).status === 404, "a hidden post's image answers 404");
+
   await api(admin, "PATCH", `/api/posts/${post.id}`, { hidden: true });
   const hidden = (await (await board("/api/posts")).json()) as { posts: { id: number }[] };
   check(!hidden.posts.some((listed) => listed.id === post.id), "the admin hides it from everyone");
@@ -383,5 +407,6 @@ try {
   console.log(`smoke: the Node host works on ${postgres ? "Postgres" : "libSQL"}, at its own host and at a path`);
 } finally {
   lantern.close();
+  await s3.close();
   rmSync(tmp, { recursive: true, force: true });
 }

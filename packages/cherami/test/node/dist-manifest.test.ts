@@ -30,7 +30,7 @@ describe("build:package outputs", () => {
     write("theme/old.css");
     const files = buildFresh(dist, build);
     expect(files).toEqual([
-      ...["chunk", ...ENTRIES].sort().map((entry) => `lib/${entry}.js`),
+      ...["chunk", ...ENTRIES].map((entry) => `lib/${entry}.js`).sort(),
       "migrations/0001_initial.sql",
       "theme/contract.css",
     ]);
@@ -65,6 +65,16 @@ describe("build:package outputs", () => {
       "lib/chunk.js, which Workers hosts bundle, imports pg",
       "lib/chunk.js, which Workers hosts bundle, imports @vercel/functions",
     ]);
+  });
+
+  it("refuses a build where any entry but its own imports a storage SDK", () => {
+    buildFresh(dist, () => {
+      build();
+      write("lib/s3.js", 'import { AwsClient } from "aws4fetch";');
+      write("lib/vercel-blob.js", 'import { put } from "@vercel/blob";');
+      write("lib/node.js", 'export * from "./s3.js";');
+    });
+    expect(distProblems(dist)).toEqual(["lib/node.js imports aws4fetch (through lib/s3.js)"]);
   });
 
   it("refuses a dist/ with no manifest", () => {

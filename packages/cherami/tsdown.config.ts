@@ -13,6 +13,8 @@ export default defineConfig({
     cli: "src/cli/index.ts",
     node: "src/node/index.ts",
     vercel: "src/vercel/index.ts",
+    s3: "src/worker/s3.ts",
+    "vercel-blob": "src/worker/vercel-blob.ts",
   },
   outDir: "../../dist/lib",
   format: "esm",
@@ -24,7 +26,8 @@ export default defineConfig({
   // Workers hosts install no dependencies: Hono, jose and the MCP SDK (with zod) are bundled, and
   // so is Hono's Node server for cherami/node (node.js only). Vitest stays the host's own, and so
   // does @libsql/client, which a libSQL host installs (it has native parts, so can't be bundled), and
-  // pg, which a Postgres host installs (only `cherami migrate` imports it; the adapter takes a Pool).
+  // pg, which a Postgres host installs (only `cherami migrate` imports it; the adapter takes a Pool),
+  // and the storage SDKs, aws4fetch for cherami/s3 and @vercel/blob for cherami/vercel-blob.
   deps: {
     alwaysBundle: [
       /^hono(\/|$)/,
@@ -33,7 +36,7 @@ export default defineConfig({
       /^@modelcontextprotocol\/sdk(\/|$)/,
       /^zod(\/|$)/,
     ],
-    neverBundle: [/^node:/, "vitest", /^@libsql\//, /^pg(\/|$)/, /^@vercel\//],
+    neverBundle: [/^node:/, "vitest", /^@libsql\//, /^pg(\/|$)/, /^@vercel\//, "aws4fetch"],
     onlyBundle: false,
     dts: { alwaysBundle: [/^jose(\/|$)/] },
   },

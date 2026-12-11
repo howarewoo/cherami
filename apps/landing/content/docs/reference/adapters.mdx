@@ -1,9 +1,9 @@
 ---
 title: Adapter interfaces
-description: The database, auth and file storage adapter interfaces, the platform entries that take them (Workers, Node and Vercel), the built-in D1, libSQL, Postgres, signed-token and R2 adapters, and the errors they throw.
+description: The database, auth and file storage adapter interfaces, the platform entries that take them (Workers, Node and Vercel), the built-in D1, libSQL, Postgres, signed-token, R2, S3-compatible and Vercel Blob adapters, and the errors they throw.
 ---
 
-The board keeps its data, its sign-in and its uploaded files behind three interfaces, so a project can replace any of them. It ships three database adapters, D1 for a Worker and libSQL or Postgres for a Node server or Vercel, one for sign-in, the signed-token handoff, and one for files, an R2 bucket. Everything here is exported from `cherami`; the contract suites are in `cherami/testing`, the Node server in `cherami/node`, and the Vercel Function in `cherami/vercel`.
+The board keeps its data, its sign-in and its uploaded files behind three interfaces, so a project can replace any of them. It ships three database adapters, D1 for a Worker and libSQL or Postgres for a Node server or Vercel, one for sign-in, the signed-token handoff, and three for files: an R2 bucket, an S3-compatible bucket and a private Vercel Blob store. Everything here is exported from `cherami`, except these: the contract suites are in `cherami/testing`, the Node server in `cherami/node`, the Vercel Function in `cherami/vercel`, and the S3 and Vercel Blob adapters in `cherami/s3` and `cherami/vercel-blob`, each with the package it needs installed beside Cher Ami (`aws4fetch` and `@vercel/blob`). A board that uses neither installs neither.
 
 ## createWorker adapters
 
@@ -54,28 +54,30 @@ With each request the platform can pass `waitUntil`, which keeps the clean-up af
 
 `serve(options)` from `cherami/node` starts the board on a Node HTTP server and resolves to `{ server, url, close() }`. See [Deploy on a Node server](/docs/guides/node/).
 
-| Option           | Default                      | Meaning                                                                                                                                                                                                                                |
-| ---------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `config`         | required                     | The board's config. Requests are answered at its `url`'s origin, so cookies, sign-in and links are right behind a proxy. For a board on a path, forward the whole path to the server; the board takes its base path off itself.        |
-| `database`       | required                     | A `Database`, such as `libsqlDatabase(client)` or `postgresDatabase(pool)`.                                                                                                                                                            |
-| `auth`           | the signed-token handoff     | An `AuthAdapter`, or `null` for a read-only board.                                                                                                                                                                                     |
-| `secret`         | `process.env.CHERAMI_SECRET` | The secret shared with your app, for the built-in sign-in. At least 32 bytes; `serve` refuses to start with a shorter one.                                                                                                             |
-| `assets`         | `dist/client`                | The folder `cherami build` wrote.                                                                                                                                                                                                      |
-| `port`           | `3000`                       | The port to listen on.                                                                                                                                                                                                                 |
-| `hostname`       | every address                | The address to listen on.                                                                                                                                                                                                              |
-| `clientIpHeader` | none                         | A header your proxy sets to the client's address, such as `fly-client-ip`, `x-real-ip` or `x-forwarded-for` (its last address). Set it only when every request comes through that proxy. Without it, the connection's address is used. |
+| Option           | Default                      | Meaning                                                                                                                                                                                                                                      |
+| ---------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config`         | required                     | The board's config. Requests are answered at its `url`'s origin, so cookies, sign-in and links are right behind a proxy. For a board on a path, forward the whole path to the server; the board takes its base path off itself.              |
+| `database`       | required                     | A `Database`, such as `libsqlDatabase(client)` or `postgresDatabase(pool)`.                                                                                                                                                                  |
+| `auth`           | the signed-token handoff     | An `AuthAdapter`, or `null` for a read-only board.                                                                                                                                                                                           |
+| `storage`        | none                         | Where uploaded images are kept, a `FileStorage`, such as `s3Storage({ … })` from `cherami/s3`. Needed when `images` is on: without it, `serve` refuses to start. Keep the bucket private. See [Turn on image uploads](/docs/guides/images/). |
+| `secret`         | `process.env.CHERAMI_SECRET` | The secret shared with your app, for the built-in sign-in. At least 32 bytes; `serve` refuses to start with a shorter one.                                                                                                                   |
+| `assets`         | `dist/client`                | The folder `cherami build` wrote.                                                                                                                                                                                                            |
+| `port`           | `3000`                       | The port to listen on.                                                                                                                                                                                                                       |
+| `hostname`       | every address                | The address to listen on.                                                                                                                                                                                                                    |
+| `clientIpHeader` | none                         | A header your proxy sets to the client's address, such as `fly-client-ip`, `x-real-ip` or `x-forwarded-for` (its last address). Set it only when every request comes through that proxy. Without it, the connection's address is used.       |
 
 ## createFunction options
 
 `createFunction(options)` from `cherami/vercel` returns the board as a Vercel Function on the Node.js runtime, `{ fetch(request) }`: export it as the default from a file in `api/`. Each request is answered at the config's `url`'s origin, keeping its path, the client's address comes from Vercel's forwarded header (`ipAddress` from `@vercel/functions`), and the clean-up after a write goes to Vercel's `waitUntil`. It never applies migrations. See [Deploy on Vercel](/docs/guides/vercel/).
 
-| Option     | Default                        | Meaning                                                                                                                                                                              |
-| ---------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `config`   | required                       | The board's config. Its `url` is the board's address on its custom domain; requests on any deployment URL are answered at its origin.                                                |
-| `database` | required                       | A `Database`, such as `libsqlDatabase(createClient({ url, authToken }))` with `createClient` from `@libsql/client/web`, or `postgresDatabase(pool)` with one `pg` pool per instance. |
-| `auth`     | the signed-token handoff       | An `AuthAdapter`, or `null` for a read-only board.                                                                                                                                   |
-| `secret`   | `process.env.CHERAMI_SECRET`   | The secret shared with your app, for the built-in sign-in. At least 32 bytes; `createFunction` throws with a shorter one.                                                            |
-| `client`   | the installed package's own UI | The prebuilt UI's folder, for the page the board brands. Vercel's CDN serves the files `cherami build` wrote; the function only needs the prebuilt `index.html`.                     |
+| Option     | Default                        | Meaning                                                                                                                                                                                                             |
+| ---------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `config`   | required                       | The board's config. Its `url` is the board's address on its custom domain; requests on any deployment URL are answered at its origin.                                                                               |
+| `database` | required                       | A `Database`, such as `libsqlDatabase(createClient({ url, authToken }))` with `createClient` from `@libsql/client/web`, or `postgresDatabase(pool)` with one `pg` pool per instance.                                |
+| `auth`     | the signed-token handoff       | An `AuthAdapter`, or `null` for a read-only board.                                                                                                                                                                  |
+| `storage`  | none                           | Where uploaded images are kept, a `FileStorage`, such as `vercelBlobStorage()` from `cherami/vercel-blob` or `s3Storage({ … })` from `cherami/s3`. Needed when `images` is on: without it, `createFunction` throws. |
+| `secret`   | `process.env.CHERAMI_SECRET`   | The secret shared with your app, for the built-in sign-in. At least 32 bytes; `createFunction` throws with a shorter one.                                                                                           |
+| `client`   | the installed package's own UI | The prebuilt UI's folder, for the page the board brands. Vercel's CDN serves the files `cherami build` wrote; the function only needs the prebuilt `index.html`.                                                    |
 
 ## Database
 
@@ -137,11 +139,11 @@ The records of a board's uploaded images; the files themselves are in its [file 
 
 Where uploaded images are kept, under the board's own random IDs. The board checks every file before it stores it and decides who may read it; the adapter only keeps bytes.
 
-| Method                            | Returns                       | Does                                                                        |
-| --------------------------------- | ----------------------------- | --------------------------------------------------------------------------- |
-| `put(key, body, { contentType })` | `Promise<void>`               | Stores a file (`Uint8Array`) under a key, replacing any file already there. |
-| `get(key)`                        | `Promise<StoredFile \| null>` | `{ body, size, contentType }`, with `body` a `ReadableStream`, or null.     |
-| `delete(keys)`                    | `Promise<void>`               | Deletes the files under these keys. Keys with no file are ignored.          |
+| Method                            | Returns                       | Does                                                                                                                           |
+| --------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `put(key, body, { contentType })` | `Promise<void>`               | Stores a file (`Uint8Array`) under a key, replacing any file already there.                                                    |
+| `get(key)`                        | `Promise<StoredFile \| null>` | `{ body, size, contentType }`, with `body` a `ReadableStream` and `size` in bytes (null when the storage can't tell), or null. |
+| `delete(keys)`                    | `Promise<void>`               | Deletes the files under these keys. Keys with no file are ignored.                                                             |
 
 ## AuthAdapter
 
@@ -179,6 +181,8 @@ Turns your app's sign-in handoff into a verified user, and says who's an admin. 
 | `libsqlDatabase(client)`                 | `Database`    | Takes a `@libsql/client` client, for a local `file:` database or Turso. It runs the D1 adapter's SQL on the same migrations, applied with [`cherami migrate`](/docs/reference/cli/#cherami-migrate).                                                                      |
 | `postgresDatabase(pool)`                 | `Database`    | Takes a `pg` `Pool`, for Neon, Supabase or any Postgres. Its own migrations, the same schema, ship in `dist/migrations-postgres`, applied with [`cherami migrate`](/docs/reference/cli/#cherami-migrate). See below.                                                      |
 | `r2Storage(bucket)`                      | `FileStorage` | Takes an `R2Bucket` binding. `createWorker` uses it for the `IMAGES` binding.                                                                                                                                                                                             |
+| `s3Storage(options)`                     | `FileStorage` | From `cherami/s3`, with `aws4fetch` installed. Any S3-compatible bucket: AWS S3, R2 through its S3 API, Backblaze B2, Tigris, MinIO. See below.                                                                                                                           |
+| `vercelBlobStorage(options?)`            | `FileStorage` | From `cherami/vercel-blob`, with `@vercel/blob` 2.4 or later installed. A private Vercel Blob store. See below.                                                                                                                                                           |
 | `jwtAuth({ url, host, keys?, secret? })` | `AuthAdapter` | Takes the board's address and resolved `host` settings. Verifies a signed JWT with the shared secret or against `host.jwksUrl`, as described in [How sign-in works](/docs/explanation/sign-in/). `isAdmin` checks `host.adminUserIds`. See below for `keys` and `secret`. |
 
 ### jwtAuth
@@ -190,6 +194,24 @@ Turns your app's sign-in handoff into a verified user, and says who's an admin. 
 `keys` is optional: a function returning your app's public key set, `() => Promise<JSONWebKeySet>`, such as `publicJwks` from `cherami/host`. With it, the board calls the function instead of fetching `host.jwksUrl`, so `host.jwksUrl` can be left out of the config. Use it when the board runs in your app's own Worker, where fetching your own domain isn't allowed; see [Mount the board in your own Worker with a key pair](/docs/guides/sign-in/#mount-the-board-in-your-own-worker-with-a-key-pair). With the shared secret, the board needs no `keys` there at all.
 
 The keys it returns are treated like fetched ones. They're cached for 10 minutes. A token with a `kid` the cache doesn't have calls the function again, at most every 30 seconds. If the function throws or returns something that isn't a key set, sign-in answers "Sign-in isn't available right now" (`SignInUnavailable`), and keys loaded in the last 24 hours keep working. Without `keys` or `secret`, `host.jwksUrl` is required and nothing changes; `jwtAuth` throws "cherami: `host.jwksUrl` is missing and CHERAMI_SECRET isn't set" when it has none of the three.
+
+### s3Storage
+
+`s3Storage({ endpoint, region, bucket, accessKeyId, secretAccessKey })` keeps files in an S3-compatible bucket. It signs each request with [aws4fetch](https://github.com/mhart/aws4fetch), a small signer built on `fetch`, so it runs on Node, Vercel and Workers; install it beside Cher Ami (`pnpm add aws4fetch`).
+
+| Option            | Meaning                                                                                                                                            |
+| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `endpoint`        | The service's S3 API address, without the bucket, such as `https://s3.us-east-1.amazonaws.com` or `https://<account-id>.r2.cloudflarestorage.com`. |
+| `region`          | The bucket's region, such as `us-east-1`; `auto` for R2 and Tigris.                                                                                |
+| `bucket`          | The bucket, such as `my-board-images`. Keep it private.                                                                                            |
+| `accessKeyId`     | An access key that can read, write and delete in the bucket.                                                                                       |
+| `secretAccessKey` | Its secret. Keep it in your platform's secret settings.                                                                                            |
+
+It addresses the bucket by path (`<endpoint>/<bucket>/<key>`) and writes files without an ACL, so they stay as private as the bucket. `delete` sends DeleteObjects 1,000 keys at a time, with the `Content-MD5` header every S3-compatible service accepts, and throws when the bucket reports a file it couldn't delete; a key with no file isn't one. `get` answers null when the bucket has no file under the key, and throws for other errors, such as a missing bucket or a refused key. A download without a `Content-Length` gets the size null, and the board serves it without one. A request the service answers with a 5xx or 429 is tried twice more.
+
+### vercelBlobStorage
+
+`vercelBlobStorage({ token? })` keeps files in a private Vercel Blob store, through `@vercel/blob` 2.4 or later, which you install beside Cher Ami (`pnpm add @vercel/blob`). It stores and reads every file as private, under exactly the board's key (no random suffix), so no file has a public URL. On Vercel it authenticates with the project's OIDC token and `BLOB_STORE_ID`, which connecting the store to the project sets; elsewhere it uses `BLOB_READ_WRITE_TOKEN`, or `token` when you pass one. `delete` deletes 1,000 files a request, and a key with no file is no error.
 
 ### postgresDatabase
 
@@ -210,6 +232,6 @@ It behaves as the D1 and libSQL adapters do, down to the details: search ignores
 
 `databaseContract(name, setup)` from `cherami/testing` defines a Vitest suite that every database adapter must pass, including moderation and, for an adapter with `images`, image records. `setup` returns a `ContractSubject`, `{ db }`, with the adapter under test on a fresh, empty database, for each test.
 
-`storageContract(name, setup)` does the same for a file storage adapter. `setup` returns `{ storage }`; the suite uses keys starting with `contract-` and deletes them before each test. The R2 adapter passes it in the Workers runtime.
+`storageContract(name, setup)` does the same for a file storage adapter. `setup` returns `{ storage }`; the suite uses keys starting with `contract-` and deletes them before each test. The R2 adapter passes it in the Workers runtime, the S3 adapter against a local stand-in for an S3 bucket, and the Vercel Blob adapter against an in-memory stand-in for the Blob SDK. See [Write a storage adapter](/docs/guides/storage-adapter/).
 
 Vitest is an optional peer dependency: install it to use `cherami/testing`. See [Write a database adapter](/docs/guides/database-adapter/#2-run-the-contract-suite).

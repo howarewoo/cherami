@@ -12,6 +12,7 @@ import type { CheramiConfig } from "../config/types";
 import type { AuthAdapter } from "../worker/auth";
 import type { Database } from "../worker/database";
 import { createHandler } from "../worker/handler";
+import type { FileStorage } from "../worker/storage";
 
 export interface FunctionOptions {
   /** The host's cherami.config.ts. Its `url` is the board's public address, on its custom domain. */
@@ -20,6 +21,12 @@ export interface FunctionOptions {
   database: Database;
   /** Sign-in. Left out: the built-in signed-token sign-in from `host` in the config. Null: read-only. */
   auth?: AuthAdapter | null;
+  /**
+   * Where uploaded images are kept, needed when `images` is on: say `vercelBlobStorage()` from
+   * cherami/vercel-blob (a private store) or `s3Storage({ … })` from cherami/s3. Keep the bucket
+   * private; the board serves every image itself. Left out: none.
+   */
+  storage?: FileStorage | null;
   /**
    * The secret shared with your app for the built-in sign-in, at least 32 bytes. Default: the
    * CHERAMI_SECRET environment variable. Never put it in the config.
@@ -48,6 +55,7 @@ export function createFunction(options: FunctionOptions): BoardFunction {
   const handler = createHandler(config, {
     database: options.database,
     ...(options.auth !== undefined ? { auth: options.auth } : {}),
+    storage: options.storage ?? null,
     secret: options.secret ?? (process.env.CHERAMI_SECRET || undefined),
     assets: nodeAssets(options.client ?? fileURLToPath(new URL("../client", import.meta.url))),
   });
