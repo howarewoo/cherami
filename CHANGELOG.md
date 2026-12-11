@@ -2,7 +2,33 @@
 
 All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://semver.org/); each release is a `vX.Y.Z` tag that hosts install with `pnpm add github:woostack-labs/cherami#vX.Y.Z`. To release, rename `Unreleased` to the version and date (`## [0.1.0] - 2027-01-15`), merge that to main, and run `pnpm release` (see the README).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-10
+
+Boards on a Node server or on Vercel can take image uploads now, as Worker boards on R2 already could. Turn on `images` and pass `storage`: `s3Storage` from the new `cherami/s3` entry keeps the images in any S3-compatible bucket, such as AWS S3, R2, Backblaze B2, Tigris or MinIO, and `vercelBlobStorage` from the new `cherami/vercel-blob` entry keeps them in a private Vercel Blob store. A new guide, [Write a storage adapter](https://landing.cher-ami.workers.dev/docs/guides/storage-adapter/), covers keeping them anywhere else. Install it with `pnpm add github:woostack-labs/cherami#v0.7.0`.
+
+Boards on 0.6.0 keep working with no config change: sign-in with the shared secret, a key pair or in-process `keys` works as before, sessions survive the upgrade, and Worker boards keep their images in R2 exactly as before. This release has no new migration. If you wrote your own storage adapter, or code that reads a stored file's `size`, see "If you wrote your own storage adapter" below: `StoredFile.size` can now be null.
+
+### Upgrade from 0.6.0
+
+1. Install the new tag in the board. In the board's folder, `pnpm exec cherami upgrade` installs it; by hand, it's `pnpm add github:woostack-labs/cherami#v0.7.0`. `cherami/host` hasn't changed in this release, so your app's server can stay on 0.6.0 or move with the board.
+2. Deploy. There's no new migration: `dist/migrations` and `dist/migrations-postgres` are the same as in 0.6.0 (and 0.4.0), so `wrangler d1 migrations apply` (or `cherami migrate`) has nothing to do, and running it is safe. On a Node server, rebuild with `pnpm exec cherami build` before the new version starts; on Vercel, the build command does it.
+3. Check the live board: `pnpm exec cherami check <board url>`.
+
+No config change is needed. A Worker board with an R2 bucket bound as `IMAGES` keeps its images and its setup. A Node or Vercel board without `storage` works as before; to turn image uploads on there, follow [Turn on image uploads](https://landing.cher-ami.workers.dev/docs/guides/images/). A board on 0.5.0 can come straight to 0.7.0: read 0.6.0's upgrade notes for its custom CSS changes, and there's no migration since 0.4.0.
+
+`aws4fetch` and `@vercel/blob` are optional peer dependencies. Install `aws4fetch` only to use `cherami/s3`, and `@vercel/blob` 2.4 or later only for `cherami/vercel-blob`. A board that uses neither installs neither, and `cherami`, `cherami/node` and `cherami/vercel` import without them.
+
+#### If you wrote your own storage adapter
+
+- **`StoredFile.size` is now `number | null`.** It's what a `FileStorage`'s `get` returns. Null means the storage can't tell the file's size, and the board then serves the image without a `Content-Length` instead of a wrong one. An adapter that returns a number compiles and works as before. Breaking only for code that reads `size` from a `StoredFile`, such as a wrapper around an adapter or a test: it has to handle null.
+- A `HEAD` request for an image now cancels the body stream your `get` returned, since the board sends no body. Release whatever the stream holds, such as an open download, when it's cancelled.
+
+Type changes, for code beyond the config:
+
+- `StoredFile.size` is `number | null`, as above.
+- New: the optional `storage?: FileStorage | null` in `ServeOptions` (`cherami/node`) and `FunctionOptions` (`cherami/vercel`), so existing code compiles.
+- New entries: `cherami/s3` exports `s3Storage` and the `S3StorageOptions` type (`{ endpoint, region, bucket, accessKeyId, secretAccessKey }`), and `cherami/vercel-blob` exports `vercelBlobStorage` and the `VercelBlobStorageOptions` type (`{ token? }`).
+- Nothing else changed: `cherami/config`, `cherami/host` and `cherami/testing` are as in 0.6.0, and so is every other type `cherami` exports, `FileStorage`, `Database`, `PostQuery` and `AuthAdapter` included.
 
 ### Added
 
@@ -10,12 +36,18 @@ All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://s
   - `s3Storage({ endpoint, region, bucket, accessKeyId, secretAccessKey })` from the new `cherami/s3` entry keeps images in any S3-compatible bucket (AWS S3, R2 through its S3 API, Backblaze B2, Tigris, MinIO and the like), signing requests with `aws4fetch`. It runs on Node, Vercel and Workers.
   - `vercelBlobStorage({ token? })` from the new `cherami/vercel-blob` entry keeps them in a private Vercel Blob store through `@vercel/blob` 2.4 or later, with the project's OIDC token on Vercel and `BLOB_READ_WRITE_TOKEN` elsewhere.
 
-  Both packages are optional peer dependencies: install `aws4fetch` or `@vercel/blob` only for the adapter you use. A board that uses neither installs neither, and `cherami` and `cherami/node` import without them. Both adapters pass `storageContract`, delete in batches of 1,000 and ignore missing keys. Images are still served only by the board, at `/api/images/<id>`, with the same checks and privacy rules as with R2. New guide: "Write a storage adapter"; "Turn on image uploads" covers all three hosts.
+  Both packages are optional peer dependencies: install `aws4fetch` or `@vercel/blob` only for the adapter you use. Both adapters pass `storageContract`, delete in batches of 1,000 and ignore missing keys. Images are still served only by the board, at `/api/images/<id>`, with the same checks and privacy rules as with R2.
+
+- New guide: [Write a storage adapter](https://landing.cher-ami.workers.dev/docs/guides/storage-adapter/). [Turn on image uploads](https://landing.cher-ami.workers.dev/docs/guides/images/) now covers all three hosts.
 
 ### Changed
 
 - The error when `images` is on and the board has no file storage names the fix for its platform. A Worker says "cherami: `images` is on, but the board has no file storage. Bind an R2 bucket as IMAGES in wrangler.jsonc, or turn `images` off.", and a Node server, a Vercel Function or `createHandler` says "… Pass `storage`, such as s3Storage from cherami/s3 or vercelBlobStorage from cherami/vercel-blob, or turn `images` off.", in place of "Node and Vercel hosts can't store images yet".
 - `StoredFile.size`, what a file storage adapter's `get` returns, is now `number | null`: null when the storage can't tell the file's size, and the board then serves the image without a `Content-Length`. Adapters that return a number compile and work as before; only code that reads `size` from a `StoredFile` has to handle null.
+
+### Fixed
+
+- A `HEAD` request for an image, `/api/images/<id>`, cancels the stored file's body stream instead of leaving it open, so the storage can close its download.
 
 ## [0.6.0] - 2026-12-09
 
