@@ -11,6 +11,7 @@ import type { CheramiConfig } from "../config/types";
 import type { AuthAdapter } from "../worker/auth";
 import type { Database } from "../worker/database";
 import { createHandler } from "../worker/handler";
+import type { FileStorage } from "../worker/storage";
 import { nodeAssets } from "./assets";
 
 export { nodeAssets } from "./assets";
@@ -25,6 +26,11 @@ export interface ServeOptions {
   database: Database;
   /** Sign-in. Left out: the built-in signed-token sign-in from `host` in the config. Null: read-only. */
   auth?: AuthAdapter | null;
+  /**
+   * Where uploaded images are kept, needed when `images` is on: say `s3Storage({ … })` from
+   * cherami/s3. Keep the bucket private; the board serves every image itself. Left out: none.
+   */
+  storage?: FileStorage | null;
   /**
    * The secret shared with your app for the built-in sign-in, at least 32 bytes. Default: the
    * CHERAMI_SECRET environment variable. Never put it in the config.
@@ -61,6 +67,7 @@ export async function serve(options: ServeOptions): Promise<BoardServer> {
   const handler = createHandler(config, {
     database: options.database,
     ...(options.auth !== undefined ? { auth: options.auth } : {}),
+    storage: options.storage ?? null,
     secret: options.secret ?? (process.env.CHERAMI_SECRET || undefined),
     assets: nodeAssets(options.assets ?? "dist/client"),
   });

@@ -92,7 +92,7 @@ On a Node server, pass your adapter to `serve` from `cherami/node` instead: `ser
 - Attach a new post's `images` in the same transaction as the post, all or none, and throw `InvalidImages` when one isn't the author's own unattached upload from the last hour, also when it loses a race with a claim for deletion, never another error.
 - Make claiming a file for deletion atomic with attaching and restoring it, so an image is either deleted or kept, never both.
 
-The contract suite runs its image cases only for an adapter with `images`.
+The contract suite runs its image cases only for an adapter with `images`. The image files themselves go to the board's file storage, not the database; see [Write a storage adapter](/docs/guides/storage-adapter/).
 
 ## Ship its migrations
 

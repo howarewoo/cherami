@@ -3,7 +3,7 @@
 import { Hono, type Context } from "hono";
 import { SORTS, STATUSES, type BoardConfig, type Sort, type Status } from "../config/types";
 import { InvalidHandoff, SignInUnavailable, type Launch } from "./auth";
-import { loadBoard, workerInputs, type Adapters, type Board, type Env, type InputsFor } from "./board";
+import { loadBoard, STORAGE_FIX, workerInputs, type Adapters, type Board, type Env, type InputsFor } from "./board";
 import { InvalidCursor, InvalidImages } from "./database";
 import { renderShell } from "./html";
 import { checkImage, IMAGE_MAX_BYTES, isImageId, newImageId } from "./images";
@@ -24,6 +24,8 @@ export interface Platform {
   waitUntil?: ((promise: Promise<unknown>) => void) | undefined;
   /** The client's IP address, for the per-address rate limits. */
   clientIp?: string | null | undefined;
+  /** How this platform gets file storage, for the error when `images` is on without it (`STORAGE_FIX`). */
+  storageFix?: string | undefined;
 }
 
 type AppEnv = { Bindings: Platform & { board: Board }; Variables: { board: Board; viewer: Viewer } };
@@ -376,6 +378,8 @@ export function boardRoutes(boardConfig?: BoardConfig) {
     if (record.hidden && !can(c.get("viewer"), "admin")) return notFound();
     const file = await storage.get(id);
     if (!file) return notFound();
+    // A HEAD sends no body: let the storage close its download.
+    if (c.req.method === "HEAD") await file.body.cancel();
     return new Response(c.req.method === "HEAD" ? null : file.body, {
       headers: {
         "content-type": record.type,
@@ -505,7 +509,7 @@ export function boardRoutes(boardConfig?: BoardConfig) {
       // as configured answers 500 and logs why, as an error in a route does.
       let board: Board;
       try {
-        board = loadBoard(platform.inputs, request, boardConfig);
+        board = loadBoard(platform.inputs, request, boardConfig, platform.storageFix);
       } catch (error) {
         console.error(error);
         return new Response("Internal Server Error", { status: 500 });
@@ -563,6 +567,7 @@ export function createApp(adapters: Adapters = {}, boardConfig?: BoardConfig) {
     fetch: (request: Request, env: Env, ctx?: Pick<ExecutionContext, "waitUntil">) =>
       routes.fetch(request, {
         inputs: workerInputs(env, adapters),
+        storageFix: STORAGE_FIX.worker,
         waitUntil: ctx && ((promise: Promise<unknown>) => ctx.waitUntil(promise)),
         clientIp: request.headers.get("cf-connecting-ip"),
       }),

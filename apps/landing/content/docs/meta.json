@@ -15,6 +15,7 @@
     "guides/vercel",
     "guides/path",
     "guides/database-adapter",
+    "guides/storage-adapter",
     "guides/auth-adapter",
     "---Reference---",
     "reference/configuration",

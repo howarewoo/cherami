@@ -27,9 +27,9 @@ export interface Assets {
 }
 
 /**
- * What a platform gives the board: its database, sign-in and static files. Every platform entry
- * (`createWorker`, `cherami/node`) builds these and passes them to the board handler; a new kind
- * of input (file storage, say) becomes one more field here.
+ * What a platform gives the board: its database, sign-in, static files and file storage. Every
+ * platform entry (`createWorker`, `cherami/node`, `cherami/vercel`) builds these and passes them to
+ * the board handler; a new kind of input becomes one more field here.
  */
 export interface BoardInputs {
   database: Database;
@@ -82,19 +82,31 @@ export function workerInputs(env: Env, adapters: Adapters): InputsFor {
   });
 }
 
+/** How a board gets file storage, by platform: what the error for `images` on without it says to do. */
+export const STORAGE_FIX = {
+  /** createWorker */
+  worker: "Bind an R2 bucket as IMAGES in wrangler.jsonc",
+  /** createHandler, and serve and createFunction on it */
+  handler: "Pass `storage`, such as s3Storage from cherami/s3 or vercelBlobStorage from cherami/vercel-blob",
+};
+
 /**
  * Makes the board's sign-in and refuses a board that can't run as configured, so it fails when it
  * starts (a Node server) or on its first request (a Worker, whose bindings come with requests),
  * not on someone's first sign-in or upload: built-in sign-in with nothing to verify tokens with or
  * a short secret, or `images` on without the means to keep them. Returns the sign-in.
  */
-export function checkInputs(config: BoardConfig, inputs: BoardInputs): AuthAdapter | null {
+export function checkInputs(
+  config: BoardConfig,
+  inputs: BoardInputs,
+  storageFix: string = STORAGE_FIX.handler,
+): AuthAdapter | null {
   // Sign-in is checked first, so a board missing both its keys and its storage names the keys.
   const auth = inputs.auth === undefined ? defaultAuth(config, inputs.secret) : inputs.auth;
   if (!config.images) return auth;
   if (!inputs.storage) {
     throw new Error(
-      "cherami: `images` is on, but the board has no file storage. On Cloudflare, bind an R2 bucket as IMAGES in wrangler.jsonc; Node and Vercel hosts can't store images yet. Or turn `images` off.",
+      `cherami: \`images\` is on, but the board has no file storage. ${storageFix}, or turn \`images\` off.`,
     );
   }
   if (!inputs.database.images) {
@@ -144,12 +156,12 @@ function warnIgnored(config: BoardConfig) {
  * the request here without touching routes: it gets the request as sent, at the board's full
  * public path, before the routes take off the board's base path.
  */
-export function loadBoard(inputs: InputsFor, _request: Request, hostConfig?: BoardConfig): Board {
+export function loadBoard(inputs: InputsFor, _request: Request, hostConfig?: BoardConfig, storageFix?: string): Board {
   const config = hostConfig ?? bundledConfig;
   if (!config) throw new Error("cherami: no board config; pass your cherami.config to createWorker");
   warnIgnored(config);
   const board = inputs(config);
   const { database, assets, storage = null } = board;
-  const signIn = checkInputs(config, board);
+  const signIn = checkInputs(config, board, storageFix);
   return { config, db: storage ? database : withoutImages(database), auth: signIn, assets, storage };
 }

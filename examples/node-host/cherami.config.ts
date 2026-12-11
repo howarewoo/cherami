@@ -23,6 +23,8 @@ export default defineConfig({
     // with Lantern at LANTERN_URL.
     autoSignIn: process.env.AUTO_SIGN_IN === "on",
   },
+  // Image uploads, in an S3-compatible bucket, when server.ts has one (S3_BUCKET).
+  images: Boolean(process.env.S3_BUCKET),
   labels: {
     boardIntro: "Ideas and requests from people who use Lantern, and where each one stands.",
     statuses: { done: "Shipped", declined: "Not planned" },

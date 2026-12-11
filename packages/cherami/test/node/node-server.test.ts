@@ -17,7 +17,7 @@ import { createHandler } from "../../src/worker/handler";
 import { libsqlDatabase } from "../../src/worker/libsql";
 import { sha256 } from "../../src/worker/session";
 
-// The demo board keeps images in R2, which a Node server or Vercel Function can't bind yet.
+// The demo board has images on; these tests turn them off, with no storage (image-storage.test.ts has them).
 const example = { ...demo, images: false };
 
 const ORIGIN = example.origin!;

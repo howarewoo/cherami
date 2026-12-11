@@ -9,7 +9,7 @@ import { dirname, join, relative, sep } from "node:path";
 export const MANIFEST = "files.json";
 
 /** The package's entry points in dist/lib, one per export in the release package.json. */
-export const ENTRIES = ["index", "host", "config", "testing", "node", "vercel", "cli"];
+export const ENTRIES = ["index", "host", "config", "testing", "node", "vercel", "s3", "vercel-blob", "cli"];
 
 /** Every file under `dir`, as sorted paths relative to it with forward slashes. */
 export function listFiles(dir: string): string[] {
@@ -75,32 +75,43 @@ export function releaseManifest(version: string, description: string) {
       "./testing": entry("testing"),
       "./node": entry("node"),
       "./vercel": entry("vercel"),
+      "./s3": entry("s3"),
+      "./vercel-blob": entry("vercel-blob"),
       "./theme.css": "./dist/theme/contract.css",
       "./package.json": "./package.json",
     },
     bin: { cherami: "./dist/lib/cli.js" },
     files: ["dist", "LICENSE", "README.md", "CHANGELOG.md"],
     // Workers hosts install none of them: Vitest is for adapter tests, @libsql/client for a libSQL
-    // database, pg for a Postgres one, and @vercel/functions for cherami/vercel.
-    peerDependencies: { vitest: ">=3", "@libsql/client": ">=0.15", pg: ">=8.11", "@vercel/functions": ">=3" },
+    // database, pg for a Postgres one, @vercel/functions for cherami/vercel, and aws4fetch and
+    // @vercel/blob for image storage through cherami/s3 and cherami/vercel-blob.
+    peerDependencies: {
+      vitest: ">=3",
+      "@libsql/client": ">=0.15",
+      pg: ">=8.11",
+      "@vercel/functions": ">=3",
+      aws4fetch: ">=1.0.20",
+      "@vercel/blob": ">=2.3",
+    },
     peerDependenciesMeta: {
       vitest: { optional: true },
       "@libsql/client": { optional: true },
       pg: { optional: true },
       "@vercel/functions": { optional: true },
+      aws4fetch: { optional: true },
+      "@vercel/blob": { optional: true },
     },
   };
 }
 
 const NODE_ONLY = /^(node:|@libsql\/|@hono\/node-server|pg(\/|$)|pg-|@vercel\/)/;
 
-/**
- * What a Workers host bundles is lib/index.js and every file it imports. Node-only code (node:
- * modules, @libsql/client, pg, Hono's Node server, @vercel/functions) belongs in lib/node.js,
- * lib/vercel.js and lib/cli.js, never there.
- */
-export function workersProblems(distDir: string): string[] {
-  const problems: string[] = [];
+/** The storage SDKs a host installs only for the entry that needs them. */
+const STORAGE_SDKS: Record<string, string> = { aws4fetch: "s3", "@vercel/blob": "vercel-blob" };
+
+/** Every package `entry` imports, itself or through its chunks, with the file importing it. */
+function packagesImported(distDir: string, entry: string): [file: string, specifier: string][] {
+  const found: [string, string][] = [];
   const seen = new Set<string>();
   const visit = (file: string) => {
     if (seen.has(file)) return;
@@ -113,9 +124,28 @@ export function workersProblems(distDir: string): string[] {
     }
     for (const [, specifier] of code.matchAll(/(?:\bfrom\s*|\bimport\s*\(?\s*)["']([^"']+)["']/g)) {
       if (specifier!.startsWith(".")) visit(join(dirname(file), specifier!).split(sep).join("/"));
-      else if (NODE_ONLY.test(specifier!)) problems.push(`${file}, which Workers hosts bundle, imports ${specifier}`);
+      else found.push([file, specifier!]);
     }
   };
-  visit("lib/index.js");
+  visit(`lib/${entry}.js`);
+  return found;
+}
+
+/**
+ * What a Workers host bundles is lib/index.js and every file it imports. Node-only code (node:
+ * modules, @libsql/client, pg, Hono's Node server, @vercel/functions) belongs in lib/node.js,
+ * lib/vercel.js and lib/cli.js, never there. And only cherami/s3 and cherami/vercel-blob import
+ * their storage SDKs, so a host that uses neither installs neither.
+ */
+export function workersProblems(distDir: string): string[] {
+  const problems = packagesImported(distDir, "index")
+    .filter(([, specifier]) => NODE_ONLY.test(specifier))
+    .map(([file, specifier]) => `${file}, which Workers hosts bundle, imports ${specifier}`);
+  for (const entry of ENTRIES) {
+    for (const [file, specifier] of packagesImported(distDir, entry)) {
+      const owner = STORAGE_SDKS[specifier];
+      if (owner && owner !== entry) problems.push(`lib/${entry}.js imports ${specifier} (through ${file})`);
+    }
+  }
   return problems;
 }

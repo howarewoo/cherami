@@ -3,7 +3,7 @@ title: Deploy on Vercel
 description: Run the board as a Vercel Function with its files on Vercel's CDN and its data in Turso or Postgres (Neon or Supabase), at feedback.<your domain>.
 ---
 
-The [Quick start](/docs/quick-start/) puts the board on a Cloudflare Worker with D1, and that's still the simplest way to run it. When your project lives on Vercel, the board can live there too: a Vercel Function answers its pages, API and `/mcp`, Vercel's CDN serves its UI and brand files, and its data is in a [Turso](https://turso.tech) or Postgres database, such as Neon or Supabase. The board looks and works the same on both, except that a Vercel deploy can't turn on [image uploads](/docs/guides/images/) yet: they need an R2 bucket, which only a Worker can bind.
+The [Quick start](/docs/quick-start/) puts the board on a Cloudflare Worker with D1, and that's still the simplest way to run it. When your project lives on Vercel, the board can live there too: a Vercel Function answers its pages, API and `/mcp`, Vercel's CDN serves its UI and brand files, and its data is in a [Turso](https://turso.tech) or Postgres database, such as Neon or Supabase. The board looks and works the same on both. For [image uploads](/docs/guides/images/), give it a private Vercel Blob store or an S3-compatible bucket.
 
 This guide sets up a board for Lantern in `apps/feedback`, deploys it as its own Vercel project, and puts it on `feedback.lantern.example`. Use your own names wherever you see Lantern. The repository's [`examples/vercel-host`](https://github.com/woostack-labs/cherami/tree/main/examples/vercel-host) is the same project, built with `vercel build` on every change.
 
@@ -67,6 +67,8 @@ export default createFunction({
 ```
 
 `createFunction` returns the board as a Vercel Function on the Node.js runtime. It answers every request at the config's `url`'s origin, takes the client's address from Vercel's forwarded header for the per-address rate limits, and hands the clean-up after each write to Vercel's `waitUntil`; a failed clean-up is logged as `cherami: pruning expired rows failed` and never fails a request. Its options are in the [adapter reference](/docs/reference/adapters/#createfunction-options).
+
+To let people attach images to their posts, also pass `storage`: a private Vercel Blob store through `vercelBlobStorage` from `cherami/vercel-blob`, or an S3-compatible bucket through `s3Storage` from `cherami/s3`, then set `images: true` in the config. [Turn on image uploads](/docs/guides/images/#on-vercel-a-private-vercel-blob-store) shows the setup. A function takes requests of at most 4.5 MB, so an image file over that is refused; the board's page shrinks photos well below it before it uploads them.
 
 `@libsql/client/web` reaches Turso over HTTP and has no native module, which a function can't always load. It doesn't open local files: a function's disk doesn't last, so the board's data always lives in the database.
 
