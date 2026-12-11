@@ -9,6 +9,7 @@
     "guides/native-app",
     "guides/moderation",
     "guides/images",
+    "guides/comments",
     "guides/mcp",
     "guides/webhooks",
     "guides/upgrade",

@@ -17,6 +17,7 @@ import { mintHandoffToken, verifyWebhook, WebhookVerificationError } from "../..
 import { signWebhook, webhookKey } from "../../src/host/webhook";
 import { serve, type BoardServer } from "../../src/node";
 import { createFunction } from "../../src/vercel";
+import type { Database } from "../../src/worker/database";
 import { libsqlDatabase } from "../../src/worker/libsql";
 
 // Webhooks on the Node entry (and Vercel's), against a real HTTP receiver, and the signatures
@@ -90,15 +91,15 @@ const hooked = (url: string, more: Partial<WebhookConfig> = {}): CheramiConfig =
   webhooks: [{ url, secret: "CHERAMI_WEBHOOK_SECRET", ...more }],
 });
 
-async function startBoard(config: CheramiConfig) {
-  board = await serve({ config, database: await migrated(), assets, port: 0, hostname: "127.0.0.1" });
+async function startBoard(config: CheramiConfig, database?: Database) {
+  board = await serve({ config, database: database ?? (await migrated()), assets, port: 0, hostname: "127.0.0.1" });
   return board.url;
 }
 
-async function signIn(url: string) {
+async function signIn(url: string, user = { id: "lantern-maya", name: "Maya R." }) {
   const token = await mintHandoffToken({
     boardOrigin: ORIGIN,
-    user: { id: "lantern-maya", name: "Maya R." },
+    user,
     state: "s1",
     secret: SECRET,
   });
@@ -317,6 +318,81 @@ describe("cherami/node", () => {
       actor: { displayName: "Maya R.", hostUserId: "lantern-maya", admin: false },
     });
     expect(error).not.toHaveBeenCalled();
+  });
+
+  it("delivers comment.created with the comment, verified by the Standard Webhooks library", async () => {
+    const { url: hook, received } = await listen((_, response) => response.writeHead(200).end());
+    const url = await startBoard({ ...hooked(hook, { events: ["comment.created"] }), comments: "signed-in" });
+    const cookie = await signIn(url);
+    const { post } = (await (await newPost(url, cookie)).json()) as { post: { id: number } };
+    const response = await fetch(`${url}/api/posts/${post.id}/comments`, {
+      method: "POST",
+      headers: { origin: ORIGIN, "content-type": "application/json", cookie },
+      body: JSON.stringify({ body: "Me too." }),
+    });
+    expect(response.status).toBe(201);
+    await vi.waitFor(() => expect(received).toHaveLength(1), { timeout: 5000 });
+    const event = new Webhook(HOOK_SECRET).verify(received[0]!.body, headersOf(received[0]!));
+    expect(event).toMatchObject({
+      type: "comment.created",
+      post: { id: post.id, commentCount: 1 },
+      comment: {
+        body: "Me too.",
+        author: { displayName: "Maya R.", hostUserId: "lantern-maya", admin: false },
+        hidden: false,
+      },
+      actor: { displayName: "Maya R.", hostUserId: "lantern-maya", admin: false },
+    });
+  });
+
+  it("sends the hide or unhide the request made, even when another admin's lands before the read back", async () => {
+    const { url: hook, received } = await listen((_, response) => response.writeHead(200).end());
+    const database = await migrated();
+    const comments = database.comments!;
+    // Another admin undoes each change between this request's write and its read back.
+    const raced: Database = {
+      ...database,
+      comments: {
+        ...comments,
+        async setHidden(id, hidden, actorId, now) {
+          const result = await comments.setHidden(id, hidden, actorId, now);
+          const other = await comments.setHidden(id, !hidden, actorId, now + 1);
+          return result && other ? { comment: other.comment, changed: result.changed } : result;
+        },
+      },
+    };
+    const url = await startBoard(
+      { ...hooked(hook, { events: ["comment.hidden", "comment.unhidden"] }), comments: "signed-in" },
+      raced,
+    );
+    const cookie = await signIn(url);
+    const admin = await signIn(url, { id: "lantern-admin", name: "Ada Admin" });
+    const { post } = (await (await newPost(url, cookie)).json()) as { post: { id: number } };
+    const added = await fetch(`${url}/api/posts/${post.id}/comments`, {
+      method: "POST",
+      headers: { origin: ORIGIN, "content-type": "application/json", cookie },
+      body: JSON.stringify({ body: "Spam" }),
+    });
+    const { comment } = (await added.json()) as { comment: { id: number } };
+    const moderate = async (hidden: boolean) => {
+      const response = await fetch(`${url}/api/comments/${comment.id}`, {
+        method: "PATCH",
+        headers: { origin: ORIGIN, "content-type": "application/json", cookie: admin },
+        body: JSON.stringify({ hidden }),
+      });
+      expect(response.status).toBe(200);
+    };
+    await moderate(true);
+    await vi.waitFor(() => expect(received).toHaveLength(1), { timeout: 5000 });
+    // The raced unhide left it visible: hide it again, then unhide it, raced by another hide.
+    await comments.setHidden(comment.id, true, 1, Date.now());
+    await moderate(false);
+    await vi.waitFor(() => expect(received).toHaveLength(2), { timeout: 5000 });
+    const events = received.map((entry) => new Webhook(HOOK_SECRET).verify(entry.body, headersOf(entry)));
+    expect(events).toMatchObject([
+      { type: "comment.hidden", comment: { id: comment.id, hidden: true } },
+      { type: "comment.unhidden", comment: { id: comment.id, hidden: false } },
+    ]);
   });
 
   it("answers the board's request the same while a receiver never answers", async () => {

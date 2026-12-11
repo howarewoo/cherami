@@ -8,8 +8,11 @@ import {
   IMAGE_UPLOAD_TTL,
   InvalidCursor,
   InvalidImages,
+  TIMELINE_EVENTS_MAX,
   TRENDING_WINDOW,
+  type CommentRecord,
   type Database,
+  type TimelineEventRecord,
   type ImageRecord,
   type PostQuery,
   type SessionRecord,
@@ -18,6 +21,7 @@ import { IMAGES_PER_POST } from "../images";
 import {
   excerpt,
   imageUrl,
+  PUBLIC_EVENT_KINDS,
   queryWords,
   type ModerationEvent,
   type PostDetail,
@@ -95,16 +99,26 @@ export function sqlDatabase(db: SqlDatabase): Database {
         );
         for (const key of edits) field(key, change[key]);
       }
-      if (!sets.length) return getPost(db, id, actorId, true);
-      // SET expressions read the row as it was, so updated_at moves only when something changed.
-      statements.push(
-        db
-          .prepare(
-            `UPDATE posts SET ${sets.join(", ")}, updated_at = CASE WHEN ${differs.join(" OR ")} THEN ? ELSE updated_at END
-             WHERE id = ?`,
-          )
-          .bind(...setValues, ...differValues, now, id),
-      );
+      if (sets.length) {
+        // SET expressions read the row as it was, so updated_at moves only when something changed.
+        statements.push(
+          db
+            .prepare(
+              `UPDATE posts SET ${sets.join(", ")}, updated_at = CASE WHEN ${differs.join(" OR ")} THEN ? ELSE updated_at END
+               WHERE id = ?`,
+            )
+            .bind(...setValues, ...differValues, now, id),
+        );
+      }
+      // Locking comments is recorded, but it isn't a change to the post itself: updated_at stays.
+      if (change.commentsLocked !== undefined) {
+        const locked = change.commentsLocked ? 1 : 0;
+        statements.push(
+          event(change.commentsLocked ? "comments_locked" : "comments_unlocked", null, "comments_locked <> ?", locked),
+          db.prepare("UPDATE posts SET comments_locked = ? WHERE id = ?").bind(locked, id),
+        );
+      }
+      if (!statements.length) return getPost(db, id, actorId, true);
       await db.batch(statements);
       return getPost(db, id, actorId, true);
     },
@@ -272,6 +286,87 @@ export function sqlDatabase(db: SqlDatabase): Database {
       ]);
     },
 
+    comments: {
+      async list(postId, { cursor, limit, includeHidden }) {
+        const after = cursor === null ? null : decodeCommentCursor(cursor);
+        const [rows, counted] = await db.batch<unknown>([
+          db.prepare(commentListSql(includeHidden, after !== null)).bind(postId, ...(after ?? []), limit + 1),
+          db.prepare(COMMENT_COUNT_SQL).bind(postId),
+        ]);
+        return commentPage(
+          (rows?.results ?? []) as CommentRow[],
+          limit,
+          (counted?.results[0] as { n: number } | undefined)?.n ?? 0,
+        );
+      },
+
+      async events(postId, options) {
+        const [listed] = await db.batch<EventRow & { id: string }>([
+          db.prepare(timelineEventsSql(options.includeAdminOnly)).bind(...timelineEventsParams(postId, options)),
+        ]);
+        return (listed?.results ?? []).map(timelineEvent);
+      },
+
+      async postState(postId) {
+        const row = await db
+          .prepare("SELECT author_id, hidden, comments_locked FROM posts WHERE id = ?")
+          .bind(postId)
+          .first<PostStateRow>();
+        return row ? postState(row) : null;
+      },
+
+      find: (id) => findComment(db, id),
+
+      async add(postId, authorId, body, now) {
+        // The post's state is checked in the same statement, so a lock or a hide that lands first wins.
+        const row = await db
+          .prepare(
+            `INSERT INTO comments (post_id, author_id, body, created_at)
+             SELECT id, ?, ?, ? FROM posts WHERE id = ? AND hidden = 0 AND comments_locked = 0
+             RETURNING id`,
+          )
+          .bind(authorId, body, now, postId)
+          .first<{ id: number }>();
+        return row ? findComment(db, row.id) : null;
+      },
+
+      async delete(id, authorId) {
+        // RETURNING, not the change count, which on D1 also counts the record entries deleted with it.
+        const row = await db
+          .prepare("DELETE FROM comments WHERE id = ? AND author_id = ? RETURNING id")
+          .bind(id, authorId)
+          .first();
+        return row !== null;
+      },
+
+      async setHidden(id, hidden, actorId, now) {
+        // One batch is one transaction: the event is written only if the comment really changes,
+        // before the update that changes it.
+        const kind = hidden ? "comment_hidden" : "comment_unhidden";
+        const [, updated] = await db.batch([
+          db
+            .prepare(
+              `INSERT INTO moderation_events (post_id, actor_id, kind, status, comment_id, created_at)
+               SELECT post_id, ?, ?, NULL, id, ? FROM comments WHERE id = ? AND (hidden_at IS NULL) = ?`,
+            )
+            .bind(actorId, kind, now, id, hidden ? 1 : 0),
+          hidden
+            ? db
+                .prepare(
+                  "UPDATE comments SET hidden_at = ?, hidden_by = ? WHERE id = ? AND hidden_at IS NULL RETURNING id",
+                )
+                .bind(now, actorId, id)
+            : db
+                .prepare(
+                  "UPDATE comments SET hidden_at = NULL, hidden_by = NULL WHERE id = ? AND hidden_at IS NOT NULL RETURNING id",
+                )
+                .bind(id),
+        ]);
+        const comment = await findComment(db, id);
+        return comment ? { comment, changed: (updated?.results.length ?? 0) > 0 } : null;
+      },
+    },
+
     images: {
       async add(image, now) {
         await db
@@ -404,6 +499,8 @@ export interface PostRow {
   last_status?: string | null;
   last_visibility?: string | null;
   image_count?: number;
+  comment_count?: number;
+  comments_locked?: number;
 }
 
 export interface EventRow {
@@ -411,6 +508,9 @@ export interface EventRow {
   status: Status | null;
   display_name: string;
   created_at: number;
+  /** For comment events: the comment and who wrote it. */
+  comment_id?: number | null;
+  comment_author?: string | null;
 }
 
 /**
@@ -443,6 +543,9 @@ const iso = (ms: number) => new Date(ms).toISOString();
 export const toEvent = (row: EventRow): ModerationEvent => ({
   kind: row.kind,
   status: row.status,
+  ...(row.comment_id != null
+    ? { comment: { id: row.comment_id, author: { displayName: row.comment_author ?? "" } } }
+    : {}),
   by: { displayName: row.display_name },
   at: iso(row.created_at),
 });
@@ -465,12 +568,23 @@ function summary(row: PostRow): PostSummary {
           moderation: { status: parseEvent(row.last_status), visibility: parseEvent(row.last_visibility) },
         }),
     ...(row.image_count ? { imageCount: row.image_count } : {}),
+    ...(row.comment_count ? { commentCount: row.comment_count } : {}),
   };
 }
 
 /** How many images a post has, not counting removed ones. Shared with ../postgres. */
 export const imageCountColumn =
   ", (SELECT COUNT(*) FROM post_images i WHERE i.post_id = p.id AND i.removed_at IS NULL) AS image_count";
+
+/** How many visible comments a post has, and whether its comments are locked. Shared with ../postgres. */
+export const commentColumns =
+  ", (SELECT COUNT(*) FROM comments c WHERE c.post_id = p.id AND c.hidden_at IS NULL) AS comment_count, p.comments_locked";
+
+/** A post's history: its moderation events, newest first, with each comment event's author. Shared with ../postgres. */
+export const EVENTS_SQL = `SELECT e.kind, e.status, a.display_name, e.created_at, e.comment_id, cu.display_name AS comment_author
+  FROM moderation_events e JOIN users a ON a.id = e.actor_id
+  LEFT JOIN comments c ON c.id = e.comment_id LEFT JOIN users cu ON cu.id = c.author_id
+  WHERE e.post_id = ? ORDER BY e.id DESC LIMIT 50`;
 
 /** A post's images, in order. */
 export const IMAGES_SQL =
@@ -534,7 +648,7 @@ async function listPosts(db: SqlDatabase, query: PostQuery): Promise<PostPage> {
   const sourceParams = trending ? [windowEnd - TRENDING_WINDOW, windowEnd] : [];
   const list = db
     .prepare(
-      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${trending ? ", p.recent" : ""}${imageCountColumn}${votedColumn(viewerId)}${moderationColumns(moderation)}
+      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${trending ? ", p.recent" : ""}${imageCountColumn}${commentColumns}${votedColumn(viewerId)}${moderationColumns(moderation)}
        FROM ${source} p JOIN users u ON u.id = p.author_id
        WHERE ${where.join(" AND ")}
        ORDER BY ${keys.map((key) => `${key} DESC`).join(", ")}
@@ -575,7 +689,7 @@ async function getPost(
 ): Promise<PostDetail | null> {
   const select = db
     .prepare(
-      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${imageCountColumn}${votedColumn(viewerId)}${moderationColumns(includeHidden)}
+      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${imageCountColumn}${commentColumns}${votedColumn(viewerId)}${moderationColumns(includeHidden)}
        FROM posts p JOIN users u ON u.id = p.author_id
        WHERE p.id = ?${includeHidden ? "" : " AND p.hidden = 0"}`,
     )
@@ -589,13 +703,7 @@ async function getPost(
   const [rows, imageRows, events, imageEvents] = await db.batch<unknown>([
     select,
     images,
-    db
-      .prepare(
-        `SELECT e.kind, e.status, a.display_name, e.created_at
-         FROM moderation_events e JOIN users a ON a.id = e.actor_id
-         WHERE e.post_id = ? ORDER BY e.id DESC LIMIT 50`,
-      )
-      .bind(id),
+    db.prepare(EVENTS_SQL).bind(id),
     db.prepare(IMAGE_EVENTS_SQL).bind(id),
   ]);
   const row = rows?.results[0] as PostRow | undefined;
@@ -612,6 +720,7 @@ export function detail(row: PostRow, images: ImageListRow[] = []): PostDetail {
     ...rest,
     details: row.details,
     updatedAt: iso(row.updated_at),
+    ...(row.comments_locked ? { commentsLocked: true as const } : {}),
     ...(images.length
       ? { images: images.map(({ id, width, height }) => ({ id, url: imageUrl(id), width, height })) }
       : {}),
@@ -629,4 +738,121 @@ export function history(events: EventRow[] = [], imageEvents: EventRow[] = []): 
     merged.splice(at === -1 ? merged.length : at, 0, image);
   }
   return merged.slice(0, 50).map(toEvent);
+}
+
+// Comments. The SQL and row handling below are shared with ../postgres.
+
+/** The kinds everyone sees, as SQL. */
+const PUBLIC_KINDS_SQL = PUBLIC_EVENT_KINDS.map((kind) => `'${kind}'`).join(", ");
+
+/**
+ * A post's recorded changes for its timeline, oldest first: parameters are the post's id, the
+ * exclusive start and inclusive end in milliseconds, then (with images) the same three again.
+ */
+export const timelineEventsSql = (includeAdminOnly: boolean) => {
+  const events = `SELECT 'm' || e.id AS id, e.kind, e.status, a.display_name, e.created_at, e.comment_id,
+      cu.display_name AS comment_author, 0 AS source, e.id AS seq
+    FROM moderation_events e JOIN users a ON a.id = e.actor_id
+    LEFT JOIN comments c ON c.id = e.comment_id LEFT JOIN users cu ON cu.id = c.author_id
+    WHERE e.post_id = ? AND e.created_at > ? AND e.created_at <= ?${includeAdminOnly ? "" : ` AND e.kind IN (${PUBLIC_KINDS_SQL})`}`;
+  const images = `SELECT 'i' || i.id AS id, 'image_removed' AS kind, NULL AS status, a.display_name,
+      i.removed_at AS created_at, NULL AS comment_id, NULL AS comment_author, 1 AS source, 0 AS seq
+    FROM post_images i JOIN users a ON a.id = i.removed_by
+    WHERE i.post_id = ? AND i.removed_at > ? AND i.removed_at <= ?`;
+  return `SELECT * FROM (${includeAdminOnly ? `${events} UNION ALL ${images}` : events}) timeline
+    ORDER BY created_at, source, seq, id LIMIT ${TIMELINE_EVENTS_MAX}`;
+};
+
+/** The parameters for `timelineEventsSql`, with open ends as the widest bounds. */
+export function timelineEventsParams(
+  postId: number,
+  { after, upTo, includeAdminOnly }: { after: number | null; upTo: number | null; includeAdminOnly: boolean },
+) {
+  const one = [postId, after ?? -1, upTo ?? Number.MAX_SAFE_INTEGER];
+  return includeAdminOnly ? [...one, ...one] : one;
+}
+
+export const timelineEvent = (row: EventRow & { id: string }): TimelineEventRecord => ({ id: row.id, ...toEvent(row) });
+
+export interface CommentRow {
+  id: number;
+  post_id: number;
+  body: string;
+  created_at: number;
+  author_id: number;
+  host_user_id: string;
+  display_name: string;
+  hidden_at: number | null;
+  hidden_by_name: string | null;
+}
+
+export type PostStateRow = { author_id: number; hidden: number; comments_locked: number };
+
+export const postState = (row: PostStateRow) => ({
+  authorId: row.author_id,
+  hidden: row.hidden === 1,
+  locked: row.comments_locked === 1,
+});
+
+const COMMENT_SELECT = `SELECT c.id, c.post_id, c.body, c.created_at, c.author_id, u.host_user_id, u.display_name,
+    c.hidden_at, h.display_name AS hidden_by_name
+  FROM comments c JOIN users u ON u.id = c.author_id LEFT JOIN users h ON h.id = c.hidden_by`;
+
+/** One comment by id. */
+export const COMMENT_SQL = `${COMMENT_SELECT} WHERE c.id = ?`;
+
+/** A post's visible comments, counted. */
+export const COMMENT_COUNT_SQL = "SELECT COUNT(*) AS n FROM comments WHERE post_id = ? AND hidden_at IS NULL";
+
+/**
+ * A page of a post's comments, oldest first: parameters are the post's id, the cursor's time and
+ * id when `after`, then the page size plus one.
+ */
+export const commentListSql = (includeHidden: boolean, after: boolean) =>
+  `${COMMENT_SELECT}
+   WHERE c.post_id = ?${includeHidden ? "" : " AND c.hidden_at IS NULL"}${after ? " AND (c.created_at, c.id) > (?, ?)" : ""}
+   ORDER BY c.created_at, c.id LIMIT ?`;
+
+export const commentRecord = (row: CommentRow): CommentRecord => ({
+  id: row.id,
+  postId: row.post_id,
+  body: row.body,
+  author: { userId: row.author_id, hostUserId: row.host_user_id, displayName: row.display_name },
+  createdAt: iso(row.created_at),
+  hidden: row.hidden_at === null ? null : { by: { displayName: row.hidden_by_name ?? "" }, at: iso(row.hidden_at) },
+});
+
+/** A page from up to `limit + 1` comments in order. Its cursor is the last one's time and id. */
+export function commentPage(rows: CommentRow[], limit: number, count: number) {
+  const page = rows.slice(0, limit);
+  const last = page.at(-1);
+  return {
+    comments: page.map(commentRecord),
+    nextCursor: rows.length > limit && last ? btoa(JSON.stringify(["c", last.created_at, last.id])) : null,
+    count,
+  };
+}
+
+/** A comment cursor's time and id. Throws `InvalidCursor` for anything else. */
+export function decodeCommentCursor(cursor: string): [number, number] {
+  try {
+    const value: unknown = JSON.parse(atob(cursor));
+    if (
+      Array.isArray(value) &&
+      value.length === 3 &&
+      value[0] === "c" &&
+      Number.isSafeInteger(value[1]) &&
+      Number.isSafeInteger(value[2])
+    ) {
+      return [value[1] as number, value[2] as number];
+    }
+  } catch {
+    // Fall through.
+  }
+  throw new InvalidCursor(cursor);
+}
+
+async function findComment(db: SqlDatabase, id: number): Promise<CommentRecord | null> {
+  const row = await db.prepare(COMMENT_SQL).bind(id).first<CommentRow>();
+  return row ? commentRecord(row) : null;
 }

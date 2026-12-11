@@ -217,10 +217,80 @@ export interface Labels {
   recordImageRemoved: string;
   /** A list row's image count; {n} is how many. */
   imagesCount: { one: string; other: string };
+  /** A list row's comment count, and the count beside the Comments heading; {n} is how many visible comments. */
+  commentsCount: { one: string; other: string };
+  /** The post page's comments section. */
+  commentsHeading: string;
+  commentsEmpty: string;
+  commentsShowMore: string;
+  commentsLoadError: string;
+  /** The comment box's label (read by screen readers) and its placeholder. */
+  commentLabel: string;
+  commentPlaceholder: string;
+  commentSubmit: string;
+  commentSending: string;
+  commentRequired: string;
+  /** {max} and {n} are filled in. */
+  commentTooLong: string;
+  /** {wait} is how long until they can comment again. */
+  commentRateLimited: string;
+  commentFailed: string;
+  commentAdded: string;
+  /** Where the box would be, for a visitor who isn't signed in; {app} is your app's name. */
+  signInToComment: string;
+  commentsSignInBody: string;
+  /** Where the box would be, when the board's setting leaves this viewer out; {author} wrote the post. */
+  commentsAuthorsOnly: string;
+  commentsAdminsOnly: string;
+  /** Where the box would be, on a post whose comments an admin locked. */
+  commentsClosed: string;
+  lockComments: string;
+  unlockComments: string;
+  commentsLockedToast: string;
+  commentsUnlockedToast: string;
+  /** A comment's More menu; {name} wrote it. */
+  commentMenuFor: string;
+  hideComment: string;
+  unhideComment: string;
+  commentHiddenToast: string;
+  commentUnhiddenToast: string;
+  /** Deleting your own comment: the menu item, the sheet and its button. */
+  deleteCommentAction: string;
+  deleteCommentTitle: string;
+  deleteCommentBody: string;
+  deleteComment: string;
+  deletingComment: string;
+  commentDeletedToast: string;
+  deleteCommentFailed: string;
+  /** A hidden comment's own line, for admins; {name} and {date} are filled in. */
+  commentHiddenBy: string;
+  /**
+   * The changes among a post's comments. {name} made the change; {status} is the new status's
+   * pill; {author} wrote the comment.
+   */
+  timelineStatus: string;
+  timelineCommentsLocked: string;
+  timelineCommentsUnlocked: string;
+  timelineEdited: string;
+  /** Changes only admins see, read with `timelineAdminOnly` after them. */
+  timelineHidden: string;
+  timelineUnhidden: string;
+  timelineCommentHidden: string;
+  timelineCommentUnhidden: string;
+  timelineImageRemoved: string;
+  timelineAdminOnly: string;
 }
 
+/**
+ * Who may comment on posts: nobody (`false`, the default), anyone signed in, the post's author and
+ * the admins, or the admins only.
+ */
+export type CommentsSetting = false | "signed-in" | "authors" | "admins";
+/** The modes that turn comments on. */
+export const COMMENT_MODES = ["signed-in", "authors", "admins"] as const;
+
 /** Labels with a form for one and a form for more, such as `votes`. */
-type PluralLabel = "votes" | "imagesAdded" | "imagesCount" | "searchCount" | "hiddenNoticeBody";
+type PluralLabel = "votes" | "imagesAdded" | "imagesCount" | "commentsCount" | "searchCount" | "hiddenNoticeBody";
 
 /** The note on the New post sheet: its text, then an optional link. */
 export interface NewPostNote {
@@ -348,6 +418,11 @@ export interface CheramiConfig {
    * storage (an R2 bucket bound as IMAGES on Cloudflare); the board refuses to start without it.
    */
   images?: boolean;
+  /**
+   * Who can comment on posts: `"signed-in"` (anyone signed in), `"authors"` (the post's author and
+   * the admins) or `"admins"` (official replies). Defaults to false: no comments anywhere.
+   */
+  comments?: CommentsSetting;
   /** Send signed events to your own endpoints when posts change. Default: none. See the Send webhooks guide. */
   webhooks?: WebhookConfig[];
   labels?: Partial<Omit<Labels, "statuses" | PluralLabel>> & {
@@ -376,6 +451,8 @@ export interface PublicConfig {
   signIn: { appName: string; url: string; origin: string; auto?: true } | null;
   /** Whether the new-post sheet offers image uploads. */
   images: boolean;
+  /** Who can comment. There only when comments are on, so a board without them gets the same page as before. */
+  comments?: Exclude<CommentsSetting, false>;
   labels: Labels;
 }
 

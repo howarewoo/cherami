@@ -11,7 +11,7 @@ import { useConfig } from "../config-context";
 import { durationMs, fill, formatDate } from "../format";
 import { boardHref, postHref, type Filter } from "../router";
 import { useFlip } from "../use-flip";
-import { Check, ChevronDown, ImageIcon, Plus } from "./icons";
+import { Check, ChevronDown, CommentIcon, ImageIcon, Plus } from "./icons";
 import { Link } from "./Link";
 import { HiddenBadge, PostMenu, useModerate } from "./Moderation";
 import { StatusBadge } from "./parts";
@@ -513,6 +513,7 @@ export function Board({ sort, status: requested, q, navigate, announce }: BoardP
                     <span>{post.author.displayName}</span>
                     <time dateTime={post.createdAt}>{formatDate(post.createdAt)}</time>
                     {post.imageCount ? <ImageCount n={post.imageCount} /> : null}
+                    {post.commentCount ? <CommentCount n={post.commentCount} /> : null}
                     {admin ? (
                       <span data-ca="row-admin">
                         <PostMenu
@@ -670,6 +671,19 @@ function ImageCount({ n }: { n: number }) {
   return (
     <span data-ca="image-count" title={text}>
       <ImageIcon />
+      <span aria-hidden="true">{n}</span>
+      <span className="ca-visually-hidden">{text}</span>
+    </span>
+  );
+}
+
+/** A list row's comment icon and count, read as "3 comments": visible comments only. */
+function CommentCount({ n }: { n: number }) {
+  const { labels } = useConfig();
+  const text = fill(n === 1 ? labels.commentsCount.one : labels.commentsCount.other, { n });
+  return (
+    <span data-ca="comment-count" title={text}>
+      <CommentIcon />
       <span aria-hidden="true">{n}</span>
       <span className="ca-visually-hidden">{text}</span>
     </span>

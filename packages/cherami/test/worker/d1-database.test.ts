@@ -7,6 +7,7 @@ import { IMAGE_UPLOAD_TTL, InvalidImages } from "../../src/worker/database";
 import { databaseContract } from "./database-contract";
 
 const TABLES = [
+  "comments",
   "post_images",
   "moderation_events",
   "votes",
@@ -19,7 +20,12 @@ const TABLES = [
 
 databaseContract("D1", async () => {
   await env.DB.batch(TABLES.map((table) => env.DB.prepare(`DELETE FROM ${table}`)));
-  return { db: d1Database(env.DB) };
+  return {
+    db: d1Database(env.DB),
+    deletePost: async (id: number) => {
+      await env.DB.prepare("DELETE FROM posts WHERE id = ?").bind(id).run();
+    },
+  };
 });
 
 // The SQLite adapter checks images, then writes the post in one batch. A prune claiming an image

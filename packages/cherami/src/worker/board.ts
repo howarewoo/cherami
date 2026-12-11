@@ -103,8 +103,8 @@ export const STORAGE_FIX = {
  * Makes the board's sign-in and webhooks, and refuses a board that can't run as configured, so it
  * fails when it starts (a Node server) or on its first request (a Worker, whose bindings come with
  * requests), not on someone's first sign-in, upload or event: built-in sign-in with nothing to
- * verify tokens with or a short secret, `images` on without the means to keep them, or a webhook
- * without its secret. Returns the sign-in and the webhooks.
+ * verify tokens with or a short secret, `images` or `comments` on without the means to keep them,
+ * or a webhook without its secret. Returns the sign-in and the webhooks.
  */
 export function checkInputs(
   config: BoardConfig,
@@ -120,6 +120,11 @@ export function checkInputs(
   }
   if (config.images && !inputs.database.images) {
     throw new Error("cherami: `images` is on, but the database adapter doesn't store images (it has no `images`).");
+  }
+  if (config.comments && !inputs.database.comments) {
+    throw new Error(
+      "cherami: `comments` is on, but the database adapter doesn't store comments (it has no `comments`).",
+    );
   }
   return { auth, webhooks: loadWebhooks(config, inputs.env) };
 }
@@ -137,6 +142,39 @@ function withoutImages(db: Database): Database {
   const { images: _images, ...rest } = db;
   return {
     ...rest,
+    listPosts: async (query) => {
+      const page = await db.listPosts(query);
+      return { ...page, posts: page.posts.map(strip) };
+    },
+    getPost: async (...args) => strip(await db.getPost(...args)),
+    moderatePost: async (...args) => strip(await db.moderatePost(...args)),
+    createPost: async (...args) => strip(await db.createPost(...args)),
+  };
+}
+
+/**
+ * With comments off, a board shows none: its posts' comments are left as they are (turning
+ * comments back on brings them back), but no post counts them or says they're locked.
+ */
+function withoutComments(db: Database): Database {
+  const strip = <T extends { commentCount?: number; commentsLocked?: true } | null>(post: T): T => {
+    if (!post) return post;
+    const { commentCount: _count, commentsLocked: _locked, ...rest } = post;
+    return rest as T;
+  };
+  const { comments: _comments, ...rest } = db;
+  const images = db.images;
+  return {
+    ...rest,
+    ...(images
+      ? {
+          images: {
+            ...images,
+            remove: async (...args) => strip(await images.remove(...args)),
+            restore: async (...args) => strip(await images.restore(...args)),
+          },
+        }
+      : {}),
     listPosts: async (query) => {
       const page = await db.listPosts(query);
       return { ...page, posts: page.posts.map(strip) };
@@ -172,5 +210,6 @@ export function loadBoard(inputs: InputsFor, _request: Request, hostConfig?: Boa
   const board = inputs(config);
   const { database, assets, storage = null } = board;
   const { auth, webhooks } = checkInputs(config, board, storageFix);
-  return { config, db: storage ? database : withoutImages(database), auth, assets, storage, webhooks };
+  const withImages = storage ? database : withoutImages(database);
+  return { config, db: config.comments ? withImages : withoutComments(withImages), auth, assets, storage, webhooks };
 }

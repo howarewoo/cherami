@@ -2,7 +2,7 @@
 // See LICENSE for the additional term under section 7(b).
 import type { Sort, Status } from "../config/types";
 import type { ImageType } from "./images";
-import type { ModerationChange, PostDetail, PostInput, PostPage } from "./posts";
+import type { ModerationChange, ModerationEvent, PostDetail, PostInput, PostPage } from "./posts";
 
 /**
  * The database adapter: all of a board's storage behind one small interface. Routes and the web
@@ -75,6 +75,89 @@ export interface Database {
    * images count nowhere.
    */
   images?: ImageRecords;
+
+  /**
+   * Comments, for boards with comments on. Optional: an adapter without it works on every board
+   * that leaves `comments` off. The built-in adapters have it. With it, `listPosts` and `getPost`
+   * give each post with visible comments its `commentCount`, `getPost` gives a locked post
+   * `commentsLocked`, and `moderatePost` takes `commentsLocked`.
+   */
+  comments?: CommentRecords;
+}
+
+/**
+ * A board's comments: flat, oldest first, under one post. Whether a viewer may add, delete or
+ * hide one is decided by the routes (`can`), never here; these methods only keep the rules that
+ * must hold at the moment of writing, such as a locked post taking no new comments.
+ */
+export interface CommentRecords {
+  /**
+   * One page of a post's comments, oldest first (by time, then id). Hidden comments only with
+   * `includeHidden`. `count` is the post's visible comments. Throws `InvalidCursor` for a cursor
+   * this adapter didn't issue.
+   */
+  list(
+    postId: number,
+    options: { cursor: string | null; limit: number; includeHidden: boolean },
+  ): Promise<{ comments: CommentRecord[]; nextCursor: string | null; count: number }>;
+  /**
+   * A post's recorded changes for its timeline, oldest first (by time, then id), made after
+   * `after` (exclusive) and up to `upTo` (inclusive), in milliseconds; null leaves that end open.
+   * Only `PUBLIC_EVENT_KINDS` unless `includeAdminOnly`, which adds every other kind and the
+   * post's image removals (with ids "i" and the image's id). At most `TIMELINE_EVENTS_MAX`.
+   */
+  events(
+    postId: number,
+    options: { after: number | null; upTo: number | null; includeAdminOnly: boolean },
+  ): Promise<TimelineEventRecord[]>;
+  /** What the comment rules need to know about a post, or null when it doesn't exist. */
+  postState(postId: number): Promise<CommentPostState | null>;
+  /** A comment, hidden or not, or null when there's none. */
+  find(id: number): Promise<CommentRecord | null>;
+  /**
+   * Adds a comment, unless its post is missing, hidden or has its comments locked at that moment
+   * (then null and nothing is written).
+   */
+  add(postId: number, authorId: number, body: string, now: number): Promise<CommentRecord | null>;
+  /** Deletes a comment if `authorId` wrote it. False when there's no such comment of theirs. */
+  delete(id: number, authorId: number): Promise<boolean>;
+  /**
+   * An admin hides or unhides a comment. When that changes it, the post's history gets a
+   * `comment_hidden` or `comment_unhidden` event with the actor and time, written together.
+   * Returns the comment and whether it changed, or null when there's no such comment.
+   */
+  setHidden(
+    id: number,
+    hidden: boolean,
+    actorId: number,
+    now: number,
+  ): Promise<{ comment: CommentRecord; changed: boolean } | null>;
+}
+
+/** A recorded change, as `CommentRecords.events` returns it: the record entry with a stable id. */
+export type TimelineEventRecord = ModerationEvent & { id: string };
+
+/** The most changes `CommentRecords.events` returns at once. */
+export const TIMELINE_EVENTS_MAX = 500;
+
+export interface CommentPostState {
+  /** The board's user ID of the post's author. */
+  authorId: number;
+  hidden: boolean;
+  /** Whether an admin locked its comments. */
+  locked: boolean;
+}
+
+/** A comment as the adapter stores it. The routes decide what each viewer sees of it. */
+export interface CommentRecord {
+  id: number;
+  postId: number;
+  body: string;
+  /** Its author: the board's user ID, their ID in the host app, and their display name. */
+  author: { userId: number; hostUserId: string; displayName: string };
+  createdAt: string;
+  /** Who hid it and when, or null when it's visible. */
+  hidden: { by: { displayName: string }; at: string } | null;
 }
 
 /**

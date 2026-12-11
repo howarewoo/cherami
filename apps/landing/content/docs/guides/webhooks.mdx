@@ -1,9 +1,9 @@
 ---
 title: Send webhooks
-description: Have the board tell your own server the moment a post is created, edited, moved to a new status or hidden, with signed requests you can verify.
+description: Have the board tell your own server the moment a post is created, edited, moved to a new status or hidden, or a comment is added, deleted or hidden, with signed requests you can verify.
 ---
 
-A webhook lets your server hear about changes on the board as they happen, without polling. When someone posts, or an admin changes a status, edits, hides or unhides a post or removes an image, the board sends a signed `POST` to the URLs you list. Your server can then triage a new request, notify your team, open an issue when a post is marked Planned, or hand the event to your agent or workflow.
+A webhook lets your server hear about changes on the board as they happen, without polling. When someone posts or comments, or an admin changes a status, edits, hides or unhides a post or a comment, or removes an image, the board sends a signed `POST` to the URLs you list. Your server can then triage a new request, notify your team, open an issue when a post is marked Planned, or hand the event to your agent or workflow.
 
 Requests are signed as [Standard Webhooks](https://www.standardwebhooks.com/) define, so `verifyWebhook` from `cherami/host`, or a Standard Webhooks library in any language, checks that each one came from your board.
 
@@ -60,12 +60,12 @@ Without `webhooks`, the board sends nothing and works exactly as before.
 | `post.hidden`         | An admin hides a post.                                                                                                                                            |
 | `post.unhidden`       | An admin unhides a post.                                                                                                                                          |
 | `image.removed`       | An image an admin removed from a post is gone for good: its Undo window has passed and its file is deleted. The event has `image`, with the removed image's `id`. |
-| `comment.created`     | Coming with comments.                                                                                                                                             |
-| `comment.deleted`     | Coming with comments.                                                                                                                                             |
-| `comment.hidden`      | Coming with comments.                                                                                                                                             |
-| `comment.unhidden`    | Coming with comments.                                                                                                                                             |
+| `comment.created`     | Someone comments on a post. The event has `comment`.                                                                                                              |
+| `comment.deleted`     | Someone deletes their own comment. The event has `comment`, as it was.                                                                                            |
+| `comment.hidden`      | An admin hides a comment. The event has `comment`.                                                                                                                |
+| `comment.unhidden`    | An admin unhides a comment. The event has `comment`.                                                                                                              |
 
-An admin change that touches two things, such as a new status and new details saved together, sends one event for each. A change that changes nothing sends nothing. Votes send no events; the post's `voteCount` is in every event.
+An admin change that touches two things, such as a new status and new details saved together, sends one event for each. A change that changes nothing, such as hiding a comment that's already hidden, sends nothing. Votes send no events; the post's `voteCount` is in every event. Comment events come only from a board with [comments](/docs/guides/comments/) on. Locking a post's comments sends no event.
 
 An image's removal can be undone for 20 seconds, so `image.removed` waits until it's final: it's sent when the board deletes the image's file, which happens on the first change to the board (a post, a vote, a sign-in or a request to `/mcp`) at least 30 seconds after the removal. On a quiet board that can be later. A removal that's undone sends nothing. The event's `actor` is the admin who removed the image, and its `post` no longer lists it. With your own [database adapter](/docs/guides/database-adapter/), its `images.find` must return `removedBy` for the board to send `image.removed`.
 
@@ -96,21 +96,21 @@ The body is one event as JSON:
 }
 ```
 
-| Field            | What it is                                                                                                                                                              |
-| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `id`             | The event's ID, the same as its `webhook-id` header. A retried event keeps its ID, so use it to skip an event you've already handled.                                   |
-| `type`           | One of the events above.                                                                                                                                                |
-| `timestamp`      | When the change was saved.                                                                                                                                              |
-| `board`          | The board's `name` and its address, `url` from its config.                                                                                                              |
-| `post`           | The post after the change: as the board's API gives it, with `hidden` and `url`, its page on the board. With images, `imageCount` and `images`, each with a full `url`. |
-| `previousStatus` | On `post.status_changed` only: the status before.                                                                                                                       |
-| `image`          | On `image.removed` only: `{ id }` of the removed image.                                                                                                                 |
-| `comment`        | On comment events, once the board has comments.                                                                                                                         |
-| `actor`          | Who made the change: their `displayName`, `hostUserId` (their user ID in your app, the sign-in token's `sub`) and whether they're an `admin`.                           |
+| Field            | What it is                                                                                                                                                                                                                                                                                                                                                                                            |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`             | The event's ID, the same as its `webhook-id` header. A retried event keeps its ID, so use it to skip an event you've already handled.                                                                                                                                                                                                                                                                 |
+| `type`           | One of the events above.                                                                                                                                                                                                                                                                                                                                                                              |
+| `timestamp`      | When the change was saved.                                                                                                                                                                                                                                                                                                                                                                            |
+| `board`          | The board's `name` and its address, `url` from its config.                                                                                                                                                                                                                                                                                                                                            |
+| `post`           | The post after the change: as the board's API gives it, with `hidden` and `url`, its page on the board. With images, `imageCount` and `images`, each with a full `url`. On a board with comments on, every event's `post`, not only comment events', has `commentCount`, its visible comments, once it has any, and `commentsLocked: true` while its comments are locked; with comments off, neither. |
+| `previousStatus` | On `post.status_changed` only: the status before.                                                                                                                                                                                                                                                                                                                                                     |
+| `image`          | On `image.removed` only: `{ id }` of the removed image.                                                                                                                                                                                                                                                                                                                                               |
+| `comment`        | On comment events only: the comment's `id`, `body`, `createdAt`, whether it's `hidden`, and its `author` (`displayName`, `hostUserId` and `admin`). On `comment.deleted`, as it was before it was deleted.                                                                                                                                                                                            |
+| `actor`          | Who made the change: their `displayName`, `hostUserId` (their user ID in your app, the sign-in token's `sub`) and whether they're an `admin`.                                                                                                                                                                                                                                                         |
 
 Statuses are the five IDs, `open`, `planned`, `in_progress`, `done` and `declined`, whatever your `labels.statuses` call them. In TypeScript, `WebhookPayload` from `cherami/host` is the event's type.
 
-Events go to your own server, so they include what only admins see: events for hidden posts, and each actor's user ID in your app. Keep the receiver's responses and logs as private as your app's own data.
+Events go to your own server, so they include what only admins see: events for hidden posts and hidden comments, and each actor's and comment author's user ID in your app. Keep the receiver's responses and logs as private as your app's own data.
 
 ## Verify each request
 

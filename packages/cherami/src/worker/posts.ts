@@ -9,6 +9,10 @@ const EXCERPT_LENGTH = 240;
 /** Length limits (characters, not bytes). Database adapters enforce the same limits. */
 export const TITLE_MAX = 120;
 export const DETAILS_MAX = 5000;
+/** The longest comment, in characters. */
+export const COMMENT_MAX = 2000;
+/** Comments per page under a post. */
+export const COMMENT_PAGE_SIZE = 20;
 /** The longest search query `listPosts` is asked for, in characters. */
 export const QUERY_MAX = 200;
 
@@ -44,6 +48,8 @@ export interface PostSummary {
   moderation?: { status: ModerationEvent | null; visibility: ModerationEvent | null };
   /** How many images the post has, not counting removed ones. Absent when it has none. */
   imageCount?: number;
+  /** How many visible comments it has (hidden ones never count). Absent when it has none or comments are off. */
+  commentCount?: number;
 }
 
 /** One of a post's images, served from the board's own origin. */
@@ -67,6 +73,71 @@ export interface PostDetail extends Omit<PostSummary, "excerpt"> {
   images?: PostImage[];
   /** Admin views only: every recorded change, newest first (at most 50). */
   history?: ModerationEvent[];
+  /** Whether an admin locked its comments: nobody can add one. Absent when they're open or comments are off. */
+  commentsLocked?: true;
+  /** Whether this viewer may add a comment now (`can(viewer, "comment", …)`). There only when comments are on. */
+  canComment?: boolean;
+}
+
+/** One comment, as the API lists it. */
+export interface PostComment {
+  id: number;
+  body: string;
+  /** `admin` is there, as true, when its author is one of the board's admins. */
+  author: { displayName: string; admin?: true };
+  createdAt: string;
+  /** The viewer wrote it, so they can delete it. */
+  mine?: true;
+  /** Admin views only: hidden, by whom and when. */
+  hidden?: { by: { displayName: string }; at: string };
+}
+
+/**
+ * A page of a post's comments, oldest first. The cursor carries the last comment's time and id,
+ * so later pages stay in time order as comments are added.
+ */
+export interface CommentPage {
+  comments: PostComment[];
+  nextCursor: string | null;
+  /** The post's visible comments, the number list rows show. */
+  count: number;
+}
+
+/**
+ * The recorded changes everyone sees on a post's page, among its comments: a new status, locking
+ * or unlocking its comments, and an edit, each with who made it. Every other change is admin-only.
+ */
+export const PUBLIC_EVENT_KINDS = ["status", "comments_locked", "comments_unlocked", "edited"] as const;
+
+/** One recorded change on a post's page, as this viewer may see it. */
+export interface TimelineEvent {
+  /** Stable for the row: "m" and the record entry's id, or "i" and the removed image's id. */
+  id: string;
+  kind: ModerationEvent["kind"];
+  /** The new status, for `kind: "status"`. */
+  status?: Status;
+  by: { displayName: string };
+  at: string;
+  /** For `comment_hidden` and `comment_unhidden`: the comment, and who wrote it. */
+  comment?: { id: number; author: { displayName: string } };
+  /** A change only admins see (any kind outside `PUBLIC_EVENT_KINDS`). */
+  adminOnly?: true;
+}
+
+/** A comment or a recorded change, in a post's timeline. */
+export type TimelineEntry = { type: "comment"; comment: PostComment } | { type: "event"; event: TimelineEvent };
+
+/**
+ * A page of a post's timeline: its comments and its recorded changes in one list, oldest first. A
+ * page holds up to a page of comments and the changes among them, and ends just before the next
+ * page's first comment, so every later page starts with a comment. A change made at the same
+ * moment as a comment comes before it.
+ */
+export interface TimelinePage {
+  entries: TimelineEntry[];
+  nextCursor: string | null;
+  /** The post's visible comments, the number list rows show. */
+  count: number;
 }
 
 export interface PostPage {
@@ -77,20 +148,33 @@ export interface PostPage {
 }
 
 /**
- * One recorded admin change: a new status, hiding, unhiding, an edit to the title or details, or
- * removing an image.
+ * One recorded admin change: a new status, hiding, unhiding, an edit to the title or details,
+ * removing an image, locking or unlocking comments, or hiding or unhiding a comment.
  */
 export interface ModerationEvent {
-  kind: "status" | "hidden" | "unhidden" | "edited" | "image_removed";
+  kind:
+    | "status"
+    | "hidden"
+    | "unhidden"
+    | "edited"
+    | "image_removed"
+    | "comments_locked"
+    | "comments_unlocked"
+    | "comment_hidden"
+    | "comment_unhidden";
   /** The new status, for `kind: "status"`; otherwise null. */
   status: Status | null;
+  /** For `comment_hidden` and `comment_unhidden`: the comment, and who wrote it. */
+  comment?: { id: number; author: { displayName: string } };
   by: { displayName: string };
   at: string;
 }
 
-/** An admin's change to a post: any of its status, visibility, title and details. */
+/** An admin's change to a post: any of its status, visibility, title and details, and locking its comments. */
 export interface ModerationChange {
   status?: Status;
+  /** Lock (true) or unlock its comments. */
+  commentsLocked?: boolean;
   hidden?: boolean;
   title?: string;
   details?: string;
@@ -147,7 +231,7 @@ export function parsePostInput(
 
 export type ModerationInputError =
   | TextInputError
-  | { field: "status" | "hidden"; error: "invalid" }
+  | { field: "status" | "hidden" | "commentsLocked"; error: "invalid" }
   | { field: null; error: "empty" };
 
 /**
@@ -168,6 +252,10 @@ export function parseModerationInput(
     if (typeof input.hidden === "boolean") value.hidden = input.hidden;
     else errors.push({ field: "hidden", error: "invalid" });
   }
+  if ("commentsLocked" in input) {
+    if (typeof input.commentsLocked === "boolean") value.commentsLocked = input.commentsLocked;
+    else errors.push({ field: "commentsLocked", error: "invalid" });
+  }
   if ("title" in input) {
     const title = typeof input.title === "string" ? normalizeTitle(input.title) : "";
     if (!title) errors.push({ field: "title", error: "required" });
@@ -184,4 +272,21 @@ export function parseModerationInput(
   }
   if (!errors.length && Object.keys(value).length === 0) errors.push({ field: null, error: "empty" });
   return errors.length ? { ok: false, errors } : { ok: true, value };
+}
+
+export type CommentInputError = { field: "body"; error: "required" | "too_long"; max?: number };
+
+/**
+ * Validates and normalizes a new comment: plain text with the same line handling as a post's
+ * details, 1–2,000 characters.
+ */
+export function parseCommentInput(
+  body: unknown,
+): { ok: true; value: string } | { ok: false; errors: CommentInputError[] } {
+  const input = (typeof body === "object" && body !== null ? body : {}) as Record<string, unknown>;
+  const text = typeof input.body === "string" ? normalizeDetails(input.body) : "";
+  if (!text) return { ok: false, errors: [{ field: "body", error: "required" }] };
+  if (length(text) > COMMENT_MAX)
+    return { ok: false, errors: [{ field: "body", error: "too_long", max: COMMENT_MAX }] };
+  return { ok: true, value: text };
 }

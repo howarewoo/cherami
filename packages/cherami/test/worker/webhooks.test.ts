@@ -83,9 +83,17 @@ beforeEach(async () => {
     return new Response("ok", { status: answer });
   });
   await env.DB.batch(
-    ["post_images", "moderation_events", "votes", "posts", "sessions", "handoff_tokens", "rate_limits", "users"].map(
-      (table) => env.DB.prepare(`DELETE FROM ${table}`),
-    ),
+    [
+      "comments",
+      "post_images",
+      "moderation_events",
+      "votes",
+      "posts",
+      "sessions",
+      "handoff_tokens",
+      "rate_limits",
+      "users",
+    ].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
   );
 });
 afterEach(() => {
@@ -248,6 +256,84 @@ describe("each event", () => {
     });
     expect(removed!.post).not.toHaveProperty("images");
     expect(await write()).toEqual([]);
+  });
+
+  it("sends comment.created, comment.hidden, comment.unhidden and comment.deleted, each once, with the comment", async () => {
+    const commenting = board([{ url: RECEIVER, secret: "HOOK_SECRET" }], { comments: "signed-in" });
+    const member = await signIn("member");
+    const admin = await signIn("admin");
+    const post = await createPost(commenting, member);
+    await settled();
+    deliveries = [];
+    const sent = async (method: string, path: string, body?: unknown, cookie = member) => {
+      const response = await call(commenting, method, path, { ...(body === undefined ? {} : { body }), cookie });
+      expect(response.status).toBeLessThan(300);
+      const payloads = await events();
+      deliveries = [];
+      return { response, payloads };
+    };
+    const author = { displayName: "Maya R.", hostUserId: "member", admin: false };
+    const actor = { displayName: "Rae T.", hostUserId: "admin", admin: true };
+
+    const { response, payloads: created } = await sent("POST", `/api/posts/${post.id}/comments`, { body: "Me too." });
+    const { comment } = (await response.json()) as { comment: { id: number; createdAt: string } };
+    const expected = { id: comment.id, body: "Me too.", author, createdAt: comment.createdAt, hidden: false };
+    expect(created).toHaveLength(1);
+    expect(created[0]).toMatchObject({
+      type: "comment.created",
+      board: { name: "Lantern", url: ORIGIN },
+      comment: expected,
+      actor: author,
+    });
+    expect(created[0]!.post).toMatchObject({ id: post.id, commentCount: 1, url: `${ORIGIN}/posts/${post.id}` });
+    expect(created[0]!.post).not.toHaveProperty("canComment");
+
+    const { payloads: hidden } = await sent("PATCH", `/api/comments/${comment.id}`, { hidden: true }, admin);
+    expect(hidden).toHaveLength(1);
+    expect(hidden[0]).toMatchObject({ type: "comment.hidden", comment: { ...expected, hidden: true }, actor });
+    expect(hidden[0]!.post).not.toHaveProperty("commentCount");
+    // Hiding again changes nothing and sends nothing.
+    expect((await sent("PATCH", `/api/comments/${comment.id}`, { hidden: true }, admin)).payloads).toEqual([]);
+    const { payloads: unhidden } = await sent("PATCH", `/api/comments/${comment.id}`, { hidden: false }, admin);
+    expect(unhidden).toHaveLength(1);
+    expect(unhidden[0]).toMatchObject({ type: "comment.unhidden", comment: expected, actor });
+
+    const { payloads: deleted } = await sent("DELETE", `/api/comments/${comment.id}`);
+    expect(deleted).toHaveLength(1);
+    expect(deleted[0]).toMatchObject({ type: "comment.deleted", comment: expected, actor: author });
+    expect(deleted[0]!.post).not.toHaveProperty("commentCount");
+
+    // An admin's comment says so; a refused one sends nothing.
+    const { payloads: official } = await sent("POST", `/api/posts/${post.id}/comments`, { body: "Planned." }, admin);
+    expect(official[0]).toMatchObject({ comment: { author: actor }, actor });
+    expect(
+      (await call(commenting, "POST", `/api/posts/${post.id}/comments`, { body: { body: "" }, cookie: member })).status,
+    ).toBe(400);
+    expect(await events()).toEqual([]);
+  });
+
+  it("sends comment events only to the webhooks subscribed to them, and none with comments off", async () => {
+    const filtered = board(
+      [
+        { url: "https://comments.example.com/hook", events: ["comment.created"], secret: "HOOK_SECRET" },
+        { url: "https://posts.example.com/hook", events: ["post.created"], secret: "HOOK_SECRET" },
+      ],
+      { comments: "signed-in" },
+    );
+    const member = await signIn("member");
+    const post = await createPost(filtered, member);
+    await call(filtered, "POST", `/api/posts/${post.id}/comments`, { body: { body: "Hi" }, cookie: member });
+    const sent = await events();
+    expect(sent.map((event, i) => [event.type, new URL(deliveries[i]!.url).host]).sort()).toEqual([
+      ["comment.created", "comments.example.com"],
+      ["post.created", "posts.example.com"],
+    ]);
+    deliveries = [];
+    const off = board([{ url: RECEIVER, secret: "HOOK_SECRET" }], { comments: false });
+    expect(
+      (await call(off, "POST", `/api/posts/${post.id}/comments`, { body: { body: "Hi" }, cookie: member })).status,
+    ).toBe(404);
+    expect(await events()).toEqual([]);
   });
 
   it("sends each event only to the webhooks subscribed to it", async () => {

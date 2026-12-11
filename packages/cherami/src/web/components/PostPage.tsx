@@ -6,6 +6,7 @@ import { fetchPost, NotFoundError, type PostDetail, type PostImage } from "../ap
 import { useAuth } from "../auth";
 import { useConfig } from "../config-context";
 import { fill, formatDate, votesWord } from "../format";
+import { Comments } from "./Comments";
 import { ChevronLeft, Eye } from "./icons";
 import { Link } from "./Link";
 import { ModerationRecord, PostMenu, useImageRemoval, useModerate } from "./Moderation";
@@ -25,7 +26,8 @@ export function PostPage({
   backHref: string;
   navigate: (href: string) => void;
 }) {
-  const { labels } = useConfig();
+  const config = useConfig();
+  const { labels } = config;
   const auth = useAuth();
   const { generation } = auth;
   const admin = auth.viewer?.admin === true;
@@ -118,6 +120,16 @@ export function PostPage({
     update(updated);
     auth.announce(fill(labels.statusChanged, { status: labels.statuses[next] }));
   };
+  // With comments on, an admin locks or unlocks them from the post's More menu or the closed line.
+  const commentsOn = Boolean(config.comments);
+  const setLocked = async (locked: boolean): Promise<void> => {
+    const updated = await moderate(post.id, { commentsLocked: locked });
+    if (!updated) return;
+    show(updated);
+    if (locked) auth.toast(labels.commentsLockedToast, { label: labels.undo, run: () => void setLocked(false) });
+    else auth.toast(labels.commentsUnlockedToast);
+    auth.announce(locked ? labels.commentsLockedToast : labels.commentsUnlockedToast);
+  };
   const setHidden = async (hidden: boolean): Promise<void> => {
     const updated = await moderate(post.id, { hidden });
     if (!updated) return;
@@ -138,6 +150,9 @@ export function PostPage({
               onStatus={(next) => void changeStatus(next)}
               onEdit={() => setEditOpen(true)}
               onHidden={(hidden) => void setHidden(hidden)}
+              {...(commentsOn
+                ? { comments: { locked: post.commentsLocked === true, onLock: (locked) => void setLocked(locked) } }
+                : {})}
             />
           </div>
         ) : (
@@ -175,7 +190,8 @@ export function PostPage({
                 </span>
                 <time dateTime={post.createdAt}>{formatDate(post.createdAt)}</time>
               </div>
-              {admin ? <ModerationRecord post={post} edited /> : null}
+              {/* With comments on, the timeline under the post shows every change instead. */}
+              {admin && !commentsOn ? <ModerationRecord post={post} edited /> : null}
             </div>
             {post.details ? (
               <div data-ca="post-details">
@@ -189,6 +205,7 @@ export function PostPage({
           <VoteButton post={post} withWord />
         </div>
       </article>
+      {commentsOn ? <Comments post={post} onPost={show} onLock={(locked) => void setLocked(locked)} /> : null}
       {admin ? (
         <PostSheet
           open={editOpen}

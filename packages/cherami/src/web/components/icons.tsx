@@ -123,3 +123,31 @@ export const Pigeon = () => (
     <circle cx="15.2" cy="9.6" r=".9" fill="currentColor" stroke="none" />
   </svg>
 );
+
+export const CommentIcon = () => (
+  <svg {...common}>
+    <path d="M2.5 4.5a1.5 1.5 0 0 1 1.5-1.5h8a1.5 1.5 0 0 1 1.5 1.5v5.5a1.5 1.5 0 0 1-1.5 1.5H7l-3 2.5v-2.5A1.5 1.5 0 0 1 2.5 10Z" />
+  </svg>
+);
+
+export const Lock = () => (
+  <svg {...common}>
+    <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" />
+    <path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2" />
+  </svg>
+);
+
+export const Unlock = () => (
+  <svg {...common}>
+    <rect x="3.5" y="7" width="9" height="6.5" rx="1.5" />
+    <path d="M5.5 7V5a2.5 2.5 0 0 1 4.9-.7" />
+  </svg>
+);
+
+/** A status change, in a post's timeline. */
+export const StatusIcon = () => (
+  <svg {...common}>
+    <circle cx="8" cy="8" r="5.5" />
+    <circle cx="8" cy="8" r="1.6" fill="currentColor" stroke="none" />
+  </svg>
+);

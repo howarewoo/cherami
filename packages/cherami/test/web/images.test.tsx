@@ -12,7 +12,7 @@ import type { PostDetail, PostImage, PostSummary } from "../../src/worker/posts"
 // Image uploads in the New post sheet, on the post page and in the list, against a stand-in
 // server. Uploads go through XMLHttpRequest (for progress), replaced here by FakeUpload.
 const withImages = (more: Partial<CheramiConfig> = {}) =>
-  publicConfig(resolveConfig({ ...example, images: true, ...more }));
+  publicConfig(resolveConfig({ ...example, images: true, comments: false, ...more }));
 
 class FakeUpload {
   static all: FakeUpload[] = [];

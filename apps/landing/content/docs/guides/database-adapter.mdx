@@ -40,7 +40,7 @@ Keep these rules from the interface in mind:
 
 ## 2. Run the contract suite
 
-`cherami/testing` exports `databaseContract`, the same suite the D1, libSQL and Postgres adapters pass. Install Vitest, then call it with a setup function that returns a fresh, empty database for each test:
+`cherami/testing` exports `databaseContract`, the same suite the D1, libSQL and Postgres adapters pass. Install Vitest, then call it with a setup function that returns, for each test, your adapter on a fresh, empty database as `db`, and `deletePost`, which deletes a post straight in that database the way your host would. The board never deletes posts; the suite uses it to check that a post's comments go with it:
 
 ```sh
 pnpm add -D vitest
@@ -52,7 +52,12 @@ import { myDatabase } from "../src/my-database";
 
 databaseContract("my database", async () => {
   const client = await freshEmptyDatabase(); // your own helper
-  return { db: myDatabase(client) };
+  return {
+    db: myDatabase(client),
+    deletePost: async (id: number) => {
+      await client.query("DELETE FROM posts WHERE id = $1", [id]);
+    },
+  };
 });
 ```
 
@@ -93,6 +98,18 @@ On a Node server, pass your adapter to `serve` from `cherami/node` instead: `ser
 - Make claiming a file for deletion atomic with attaching and restoring it, so an image is either deleted or kept, never both.
 
 The contract suite runs its image cases only for an adapter with `images`. The image files themselves go to the board's file storage, not the database; see [Write a storage adapter](/docs/guides/storage-adapter/).
+
+## Comments
+
+`comments` on `Database` is optional too. Leave it out and your adapter works on every board that leaves [comments](/docs/guides/comments/) off; a board that turns them on refuses to start with it. To support comments, give your adapter a `comments` object with the [`CommentRecords`](/docs/reference/adapters/#commentrecords) methods, and:
+
+- Give each post with visible comments a `commentCount` in `listPosts` and `getPost`, and `commentsLocked: true` in `getPost` for a post whose comments an admin locked.
+- Apply `commentsLocked` in `moderatePost`, recording `comments_locked` or `comments_unlocked` when it changes.
+- Check that the post is visible and not locked in the same statement or transaction that adds a comment, so a comment never lands on a post that was just locked or hidden.
+- Delete a post's comments with the post.
+- Return a post's recorded changes from `events` with ids that stay the same between calls, whichever kinds are asked for; the board merges them with the comments into the post's timeline.
+
+The contract suite runs its comment cases only for an adapter with `comments`.
 
 ## Ship its migrations
 

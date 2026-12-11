@@ -9,7 +9,7 @@ import { exportJWK, importJWK, SignJWT, type CryptoKey, type JSONWebKeySet, type
 import { isOnBoard, parseLocation, type BoardLocation } from "../config/location.ts";
 
 export { verifyWebhook, WEBHOOK_EVENTS, WebhookVerificationError } from "./webhook.ts";
-export type { WebhookActor, WebhookEventType, WebhookPayload, WebhookPost } from "./webhook.ts";
+export type { WebhookActor, WebhookComment, WebhookEventType, WebhookPayload, WebhookPost } from "./webhook.ts";
 
 /** Longest lifetime a handoff token may have, in seconds. The board rejects longer ones. */
 export const MAX_TOKEN_LIFETIME = 120;

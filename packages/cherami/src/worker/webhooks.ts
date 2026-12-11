@@ -11,6 +11,7 @@ import {
   webhookKey,
   MIN_WEBHOOK_KEY_BYTES,
   type WebhookActor,
+  type WebhookComment,
   type WebhookEventType,
   type WebhookPayload,
   type WebhookPost,
@@ -58,12 +59,12 @@ export interface WebhookEvent {
   actor: WebhookActor;
   previousStatus?: Status;
   image?: { id: string };
-  comment?: Record<string, unknown>;
+  comment?: WebhookComment;
 }
 
 /** The post as an event carries it: the API's post, without one viewer's vote or the admin record, with full URLs. */
 function webhookPost(post: PostDetail, boardUrl: string): WebhookPost {
-  const { voted: _voted, moderation: _moderation, history: _history, hidden, images, ...rest } = post;
+  const { voted: _voted, moderation: _moderation, history: _history, canComment: _can, hidden, images, ...rest } = post;
   return {
     ...rest,
     hidden: hidden ?? false,

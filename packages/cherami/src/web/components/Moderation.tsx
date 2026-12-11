@@ -7,7 +7,7 @@ import { ApiError, moderate, setImageRemoved, type ModerationChange, type PostDe
 import { useAuth } from "../auth";
 import { useConfig } from "../config-context";
 import { fill, formatDate } from "../format";
-import { Check, Eye, EyeOff, More, Pencil } from "./icons";
+import { Check, Eye, EyeOff, Lock, More, Pencil, Unlock } from "./icons";
 
 /** What the admin controls need to know about a post: a list row or the post page's post. */
 export type ModeratedPost = Pick<PostSummary, "id" | "title" | "status" | "hidden" | "moderation"> & {
@@ -105,6 +105,8 @@ export function PostMenu(props: {
    * page shows the record itself, so its menu leaves it out.
    */
   openPost?: { href: string; navigate: (href: string) => void };
+  /** On the post page of a board with comments on: Lock comments, or Unlock comments. */
+  comments?: { locked: boolean; onLock: (locked: boolean) => void };
 }) {
   const { labels } = useConfig();
   const { post } = props;
@@ -147,6 +149,12 @@ export function PostMenu(props: {
               {post.hidden ? <Eye /> : <EyeOff />}
               {post.hidden ? labels.unhidePost : labels.hidePost}
             </Menu.Item>
+            {props.comments ? (
+              <Menu.Item data-ca="admin-menu-item" onClick={() => props.comments?.onLock(!props.comments.locked)}>
+                {props.comments.locked ? <Unlock /> : <Lock />}
+                {props.comments.locked ? labels.unlockComments : labels.lockComments}
+              </Menu.Item>
+            ) : null}
             {props.openPost ? (
               <>
                 <Menu.Separator className="ca-menu-separator" />
