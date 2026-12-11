@@ -1,8 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
+import { WEBHOOK_EVENTS, type WebhookEventType } from "../host/webhook.ts";
 import { DEFAULT_LABELS } from "./defaults.ts";
 import { parseLocation, type BoardLocation } from "./location.ts";
-import type { BoardConfig, CheramiConfig, HostConfig, NewPostNote, PublicConfig, ResolvedHost } from "./types.ts";
+import type {
+  BoardConfig,
+  CheramiConfig,
+  HostConfig,
+  NewPostNote,
+  PublicConfig,
+  ResolvedHost,
+  ResolvedWebhook,
+  WebhookConfig,
+} from "./types.ts";
 
 const DEFAULT_ALGORITHMS = ["RS256", "ES256"];
 const ASYMMETRIC = /^(RS|PS|ES)(256|384|512)$|^EdDSA$|^Ed25519$/;
@@ -91,6 +101,8 @@ export function resolveConfig(config: CheramiConfig, assetUrl: (path: string) =>
     customCss: config.customCss ? asset(config.customCss) : null,
     mcp: config.mcp ?? true,
     ...(ignored.length > 0 ? { ignored } : {}),
+    // Only when set, so a board without webhooks has the same config as before.
+    ...(config.webhooks !== undefined ? { webhooks: resolveWebhooks(config.webhooks, location) } : {}),
     images: config.images ?? false,
     name: config.name,
     label: config.label ?? null,
@@ -155,6 +167,55 @@ function checkNewPostNote(note: NewPostNote): NewPostNote {
   return note;
 }
 
+const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
+const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * The config's webhooks, checked: each `url` is https (or, for a board on localhost in dev, a
+ * localhost URL over http), `events` are known ones, and `secret` names an environment variable.
+ * Errors name the webhook by its place in the list and its URL's host.
+ */
+function resolveWebhooks(webhooks: WebhookConfig[], board: BoardLocation | null): ResolvedWebhook[] {
+  if (!Array.isArray(webhooks)) throw new Error("cherami: `webhooks` must be a list, such as [{ url, secret }]");
+  const local = board !== null && LOOPBACK.has(new URL(board.origin).hostname);
+  return webhooks.map((webhook, index) => {
+    const parsed = typeof webhook?.url === "string" && URL.canParse(webhook.url) ? new URL(webhook.url) : null;
+    const name = `\`webhooks[${index}]\`${parsed ? ` (${parsed.host})` : ""}`;
+    if (!parsed || !/^https?:$/.test(parsed.protocol)) {
+      throw new Error(
+        `cherami: ${name} needs a \`url\`, a full https address such as https://hooks.example.com/cherami`,
+      );
+    }
+    if (parsed.username || parsed.password) {
+      throw new Error(`cherami: ${name} can't have a user name or password in its \`url\``);
+    }
+    if (parsed.protocol !== "https:" && !(local && LOOPBACK.has(parsed.hostname))) {
+      throw new Error(
+        `cherami: ${name} must use https. Only a board on localhost can send to a localhost URL over http, for development.`,
+      );
+    }
+    const secret = webhook.secret;
+    if (typeof secret !== "string" || !ENV_NAME.test(secret)) {
+      throw new Error(
+        `cherami: ${name} needs \`secret\`, the name of the environment variable holding its secret, such as "CHERAMI_WEBHOOK_SECRET", never the secret itself`,
+      );
+    }
+    let events: WebhookEventType[] | null = null;
+    if (webhook.events !== undefined) {
+      const known = WEBHOOK_EVENTS as readonly unknown[];
+      const unknown = Array.isArray(webhook.events) ? webhook.events.filter((event) => !known.includes(event)) : [];
+      if (!Array.isArray(webhook.events) || webhook.events.length === 0 || unknown.length > 0) {
+        const problem = unknown.length ? `has unknown \`events\` (${unknown.join(", ")})` : "has no `events`";
+        throw new Error(
+          `cherami: ${name} ${problem}. List some of ${WEBHOOK_EVENTS.join(", ")}, or leave \`events\` out for all of them.`,
+        );
+      }
+      events = [...new Set(webhook.events)];
+    }
+    return { url: parsed.href, events, secret };
+  });
+}
+
 /** The subset of the board config sent to the browser. */
 export function publicConfig(board: BoardConfig): PublicConfig {
   const {
@@ -165,6 +226,7 @@ export function publicConfig(board: BoardConfig): PublicConfig {
     customCss: _customCss,
     mcp: _mcp,
     ignored: _ignored,
+    webhooks: _webhooks,
     ...rest
   } = board;
   return rest;

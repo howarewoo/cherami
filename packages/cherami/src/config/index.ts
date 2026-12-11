@@ -13,4 +13,5 @@ export type {
   PublicConfig,
   Sort,
   Status,
+  WebhookConfig,
 } from "./types.ts";

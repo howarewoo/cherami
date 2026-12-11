@@ -1,0 +1,216 @@
+---
+title: Send webhooks
+description: Have the board tell your own server the moment a post is created, edited, moved to a new status or hidden, with signed requests you can verify.
+---
+
+A webhook lets your server hear about changes on the board as they happen, without polling. When someone posts, or an admin changes a status, edits, hides or unhides a post or removes an image, the board sends a signed `POST` to the URLs you list. Your server can then triage a new request, notify your team, open an issue when a post is marked Planned, or hand the event to your agent or workflow.
+
+Requests are signed as [Standard Webhooks](https://www.standardwebhooks.com/) define, so `verifyWebhook` from `cherami/host`, or a Standard Webhooks library in any language, checks that each one came from your board.
+
+## Add a webhook
+
+1. Make a secret. It's `whsec_` and 32 random bytes in base64:
+
+   ```sh
+   node -e "console.log('whsec_' + crypto.randomBytes(32).toString('base64'))"
+   ```
+
+2. Set it on the board as an environment variable, under a name of your choice, such as `CHERAMI_WEBHOOK_SECRET`. Keep a copy for your receiver, which needs the same value.
+
+   | Where the board runs | How to set it                                                                                                                |
+   | -------------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+   | Cloudflare Workers   | `pnpm exec wrangler secret put CHERAMI_WEBHOOK_SECRET`. For `wrangler dev`, a `CHERAMI_WEBHOOK_SECRET=` line in `.dev.vars`. |
+   | A Node server        | The `CHERAMI_WEBHOOK_SECRET` environment variable, which `serve` reads.                                                      |
+   | Vercel               | `vercel env add CHERAMI_WEBHOOK_SECRET production`. `createFunction` reads it.                                               |
+
+3. List the webhook in `cherami.config.ts`. `secret` is the variable's name, never the secret itself:
+
+   ```ts title="cherami.config.ts"
+   webhooks: [
+     { url: "https://hooks.lantern.example/cherami", secret: "CHERAMI_WEBHOOK_SECRET" },
+   ],
+   ```
+
+4. Deploy the board.
+
+**Check:** post something on the board. Your receiver gets a `post.created` event within a second or two.
+
+Each webhook gets every event unless you list the ones it wants in `events`:
+
+```ts
+webhooks: [
+  { url: "https://hooks.lantern.example/triage", events: ["post.created"], secret: "TRIAGE_WEBHOOK_SECRET" },
+  { url: "https://hooks.lantern.example/roadmap", events: ["post.status_changed"], secret: "ROADMAP_WEBHOOK_SECRET" },
+],
+```
+
+A webhook without `events` also gets events added in later releases. Each webhook can have its own secret, or share one.
+
+The URL must be `https`. While you develop, a board on `localhost` can send to a receiver on `localhost` or `127.0.0.1` over `http`, such as `http://localhost:8787/cherami`; a board anywhere else can't. The board never follows a redirect, so use the receiver's final address.
+
+Without `webhooks`, the board sends nothing and works exactly as before.
+
+## Events
+
+| Event                 | When                                                                                         |
+| --------------------- | -------------------------------------------------------------------------------------------- |
+| `post.created`        | Someone posts.                                                                               |
+| `post.edited`         | An admin changes a post's title or details.                                                  |
+| `post.status_changed` | An admin changes a post's status. The event has `previousStatus`.                            |
+| `post.hidden`         | An admin hides a post.                                                                       |
+| `post.unhidden`       | An admin unhides a post.                                                                     |
+| `image.removed`       | An admin removes an image from a post. The event has `image`, with the removed image's `id`. |
+| `comment.created`     | Coming with comments.                                                                        |
+| `comment.deleted`     | Coming with comments.                                                                        |
+| `comment.hidden`      | Coming with comments.                                                                        |
+| `comment.unhidden`    | Coming with comments.                                                                        |
+
+An admin change that touches two things, such as a new status and new details saved together, sends one event for each. A change that changes nothing sends nothing. Undoing an image's removal sends nothing, and the `image.removed` event has already gone out by then. Votes send no events; the post's `voteCount` is in every event.
+
+## What an event holds
+
+The body is one event as JSON:
+
+```json
+{
+  "id": "msg_4c1f0a9e6b2d4f8a9c3e7b5d1a2f6c8e",
+  "type": "post.status_changed",
+  "timestamp": "2026-12-11T09:30:00.000Z",
+  "board": { "name": "Lantern", "url": "https://feedback.lantern.example" },
+  "post": {
+    "id": 42,
+    "title": "Export history as CSV",
+    "details": "So we can share it with finance.",
+    "status": "planned",
+    "voteCount": 17,
+    "author": { "displayName": "Maya R." },
+    "createdAt": "2026-12-01T14:02:11.000Z",
+    "updatedAt": "2026-12-11T09:30:00.000Z",
+    "hidden": false,
+    "url": "https://feedback.lantern.example/posts/42"
+  },
+  "previousStatus": "open",
+  "actor": { "displayName": "Rae T.", "hostUserId": "user_123", "admin": true }
+}
+```
+
+| Field            | What it is                                                                                                                                                              |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`             | The event's ID, the same as its `webhook-id` header. A retried event keeps its ID, so use it to skip an event you've already handled.                                   |
+| `type`           | One of the events above.                                                                                                                                                |
+| `timestamp`      | When the change was saved.                                                                                                                                              |
+| `board`          | The board's `name` and its address, `url` from its config.                                                                                                              |
+| `post`           | The post after the change: as the board's API gives it, with `hidden` and `url`, its page on the board. With images, `imageCount` and `images`, each with a full `url`. |
+| `previousStatus` | On `post.status_changed` only: the status before.                                                                                                                       |
+| `image`          | On `image.removed` only: `{ id }` of the removed image.                                                                                                                 |
+| `comment`        | On comment events, once the board has comments.                                                                                                                         |
+| `actor`          | Who made the change: their `displayName`, `hostUserId` (their user ID in your app, the sign-in token's `sub`) and whether they're an `admin`.                           |
+
+Statuses are the five IDs, `open`, `planned`, `in_progress`, `done` and `declined`, whatever your `labels.statuses` call them. In TypeScript, `WebhookPayload` from `cherami/host` is the event's type.
+
+Events go to your own server, so they include what only admins see: events for hidden posts, and each actor's user ID in your app. Keep the receiver's responses and logs as private as your app's own data.
+
+## Verify each request
+
+Every request carries three headers: `webhook-id`, `webhook-timestamp` (seconds since 1970) and `webhook-signature` (`v1,` and an HMAC-SHA256 signature of `<id>.<timestamp>.<body>`). `verifyWebhook(request, secret)` from `cherami/host` checks them and returns the event. It throws `WebhookVerificationError` with one of these messages when the request isn't from your board; answer 401 and ignore it:
+
+- "Missing webhook headers": a header is missing.
+- "Webhook timestamp is too old or too new": the timestamp is more than 5 minutes from your server's clock, so an old request can't be replayed.
+- "No matching webhook signature": the body was changed, or it was signed with another secret.
+
+Pass the request as it arrived: the signature covers the exact body, so don't parse and re-serialize it first. A secret that isn't `whsec_` and base64 with at least 24 bytes throws a `TypeError`, "cherami/host: the webhook secret must be `whsec_` and base64, with at least 24 bytes".
+
+`verifyWebhook` runs anywhere with Web Crypto: Workers, Node 22, Vercel, Deno and Bun. In another language, use a [Standard Webhooks library](https://github.com/standard-webhooks/standard-webhooks/tree/main/libraries) with the same secret.
+
+### A receiver on a Worker
+
+Answer quickly, then do the work after the response with `ctx.waitUntil`:
+
+```ts title="src/index.ts"
+import { verifyWebhook, WebhookVerificationError, type WebhookPayload } from "cherami/host";
+
+interface Env {
+  CHERAMI_WEBHOOK_SECRET: string;
+}
+
+export default {
+  async fetch(request: Request, env: Env, ctx: ExecutionContext) {
+    if (request.method !== "POST") return new Response(null, { status: 405 });
+    let event: WebhookPayload;
+    try {
+      event = await verifyWebhook(request, env.CHERAMI_WEBHOOK_SECRET);
+    } catch (error) {
+      if (error instanceof WebhookVerificationError) return new Response(null, { status: 401 });
+      throw error;
+    }
+    ctx.waitUntil(handle(event));
+    return new Response(null, { status: 204 });
+  },
+};
+
+async function handle(event: WebhookPayload) {
+  if (event.type === "post.status_changed" && event.post.status === "planned") {
+    // Hand it to your agent or workflow, open an issue, post in your team's chat…
+  }
+}
+```
+
+### A receiver on Node
+
+```ts title="receiver.ts"
+import { createServer } from "node:http";
+import { verifyWebhook, WebhookVerificationError, type WebhookPayload } from "cherami/host";
+
+const secret = process.env.CHERAMI_WEBHOOK_SECRET!;
+
+createServer(async (req, res) => {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk);
+  const request = new Request(`http://localhost${req.url}`, {
+    method: "POST",
+    headers: req.headers as Record<string, string>,
+    body: Buffer.concat(chunks),
+  });
+  let event: WebhookPayload;
+  try {
+    event = await verifyWebhook(request, secret);
+  } catch (error) {
+    res.writeHead(error instanceof WebhookVerificationError ? 401 : 500).end();
+    return;
+  }
+  res.writeHead(204).end();
+  if (event.type === "post.created") {
+    // Hand it to your agent or workflow: triage it, label it, reply to it…
+  }
+}).listen(8787);
+```
+
+## Delivery
+
+The board sends an event after the change is saved, in the background: on a Worker through `ctx.waitUntil`, on Vercel through its `waitUntil`, and on a Node server in the same process. The person who made the change never waits for a webhook, and a slow or broken receiver can't fail their request.
+
+Each event gets up to 3 attempts, half a second and then a second and a half apart. An attempt counts as delivered when your receiver answers with a 2xx status within 10 seconds. Anything else, including a redirect, a timeout or a network error, is retried with the same `webhook-id`. After the third failed attempt the board logs the event, with its ID and the receiver's host (never its path), and drops it:
+
+```text
+cherami: webhook post.created msg_4c1f0a9e6b2d4f8a9c3e7b5d1a2f6c8e to hooks.lantern.example failed after 3 attempts: status 500
+```
+
+Delivery is best effort: there's no queue, so an event is lost if your receiver is down for all 3 attempts. Catch up from the board's API (`GET /api/posts`) or [its MCP server](/docs/guides/mcp/). On Cloudflare, a Worker's background work ends 30 seconds after the response, so a third attempt that also waits the full 10 seconds may be cut short. The same event can arrive twice, for example when your 2xx answer is lost on the way back, so use `id` to skip repeats.
+
+## Errors
+
+These stop `cherami build`, or the board when it starts, and name the webhook by its place in the list and its URL's host, such as `` `webhooks[1]` (hooks.lantern.example) ``:
+
+| Message                                                                                                                                                 | Fix                                                                                                     |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| cherami: \{webhook\} must use https. Only a board on localhost can send to a localhost URL over http, for development.                                  | Use the receiver's `https://` address.                                                                  |
+| cherami: \{webhook\} needs a `url`, a full https address such as https://hooks.example.com/cherami                                                      | Set `url` to the receiver's full address.                                                               |
+| cherami: \{webhook\} can't have a user name or password in its `url`                                                                                    | Take them out of the URL. The receiver checks the signature instead.                                    |
+| cherami: \{webhook\} needs `secret`, the name of the environment variable holding its secret, such as "CHERAMI_WEBHOOK_SECRET", never the secret itself | Set `secret` to the variable's name, and the secret itself in that variable.                            |
+| cherami: \{webhook\} has unknown `events` (\{events\}). List some of \{every event\}, or leave `events` out for all of them.                            | Fix the event's name, or leave `events` out. The same message says "has no `events`" for an empty list. |
+| cherami: `webhooks` must be a list, such as [\{ url, secret \}]                                                                                         | Make `webhooks` a list of webhooks.                                                                     |
+
+Two more stop a Node server or Vercel Function when it starts; on a Worker, which gets its secrets with each request, every request fails (500) with them in its log:
+
+- "cherami: \{webhook\} needs its secret in the \{variable\} environment variable, which isn't set. Set it as a secret, never in the config." Set the variable that `secret` names, as in [Add a webhook](#add-a-webhook).
+- "cherami: \{webhook\} has a secret in \{variable\} that isn't a webhook secret. Use `whsec_` and at least 24 random bytes in base64, as the Send webhooks guide shows." Make a new secret with the command above and set it on the board and in your receiver.

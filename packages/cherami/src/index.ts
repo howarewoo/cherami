@@ -37,4 +37,4 @@ export type {
   PostPage,
   PostSummary,
 } from "./worker/posts";
-export type { BoardConfig, CheramiConfig, HostConfig, Labels, Sort, Status } from "./config/types";
+export type { BoardConfig, CheramiConfig, HostConfig, Labels, Sort, Status, WebhookConfig } from "./config/types";

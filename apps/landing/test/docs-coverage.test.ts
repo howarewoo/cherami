@@ -63,9 +63,12 @@ describe("docs coverage", () => {
       ...fields(types, "NewPostNote").map((f) => `newPostNote.${f}`),
       "newPostNote.link.label",
       "newPostNote.link.href",
+      ...fields(types, "WebhookConfig").map((f) => `webhooks[].${f}`),
     ];
     assert.ok(names.length > 20);
-    const missing = names.filter((name) => !new RegExp(`\\| ${name.replace(".", "\\.")}\\s+\\|`).test(reference));
+    const missing = names.filter(
+      (name) => !new RegExp(`\\| ${name.replace(/[.[\]]/g, "\\$&")}\\s+\\|`).test(reference),
+    );
     assert.deepEqual(missing, [], "config fields without a row in reference/configuration.mdx");
   });
 
@@ -108,6 +111,8 @@ describe("docs coverage", () => {
       ...thrown(pkg("cli/migrate.ts")),
       ...thrown(pkg("cli/brand-assets.ts")),
       ...thrown(pkg("host/index.ts")),
+      ...thrown(pkg("host/webhook.ts")),
+      ...thrown(pkg("worker/webhooks.ts")),
     ];
     assert.ok(messages.length >= 15);
     assert.deepEqual(

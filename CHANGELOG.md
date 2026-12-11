@@ -2,6 +2,18 @@
 
 All notable changes to Cher Ami. Versions follow [Semantic Versioning](https://semver.org/); each release is a `vX.Y.Z` tag that hosts install with `pnpm add github:woostack-labs/cherami#vX.Y.Z`. To release, rename `Unreleased` to the version and date (`## [0.1.0] - 2027-01-15`), merge that to main, and run `pnpm release` (see the README).
 
+## [Unreleased]
+
+### Added
+
+- Webhooks. List your own endpoints in the new `webhooks` config field, `[{ url, events?, secret }]`, and the board sends each one a signed `POST` when a post is created (`post.created`), edited (`post.edited`), moved to a new status (`post.status_changed`, with `previousStatus`), hidden (`post.hidden`) or unhidden (`post.unhidden`), or an image is removed from it (`image.removed`). Each event holds the post, the board's name and address, and who made the change (`actor`: `displayName`, `hostUserId` and `admin`). `events` picks which ones a webhook gets; left out, it gets all of them. `secret` names the environment variable (a Worker secret on Cloudflare) that holds the signing secret, never the secret itself. URLs must be `https`, except a `localhost` receiver for a board on `localhost`. See [Send webhooks](https://landing.cher-ami.workers.dev/docs/guides/webhooks/).
+- Requests are signed as [Standard Webhooks](https://www.standardwebhooks.com/) define (`webhook-id`, `webhook-timestamp` and `webhook-signature`, HMAC-SHA256), so any Standard Webhooks library verifies them. `cherami/host` exports `verifyWebhook(request, secret)`, which checks a request and returns its event, `WebhookVerificationError`, `WEBHOOK_EVENTS` and the `WebhookPayload`, `WebhookPost`, `WebhookActor` and `WebhookEventType` types.
+- Delivery runs after the change is saved, in the platform's `waitUntil` on Cloudflare and Vercel and in the same process on Node, so a request never waits on or fails because of a webhook. Each event gets up to 3 attempts with the same `webhook-id`, each with a 10-second timeout; a 2xx answer counts as delivered, and a failed event is logged with its ID.
+- A missing webhook secret, or one that isn't `whsec_` and at least 24 bytes in base64, stops a Node server or Vercel Function when it starts, and fails a Worker's requests (500) with the message in its log, naming the webhook. A webhook with a non-`https` URL, unknown `events` or a secret value in place of a variable name stops `cherami build`.
+- `BoardInputs` (for `createHandler`) takes an optional `env`, the environment variables the board reads webhook secrets from; `serve` and `createFunction` pass `process.env`. The `WebhookConfig` type is exported from `cherami` and `cherami/config`.
+
+Boards without `webhooks` work exactly as before: nothing is sent and nothing else changes. Comment events (`comment.created`, `comment.deleted`, `comment.hidden` and `comment.unhidden`) come with comments.
+
 ## [0.7.0] - 2026-12-10
 
 Boards on a Node server or on Vercel can take image uploads now, as Worker boards on R2 already could. Turn on `images` and pass `storage`: `s3Storage` from the new `cherami/s3` entry keeps the images in any S3-compatible bucket, such as AWS S3, R2, Backblaze B2, Tigris or MinIO, and `vercelBlobStorage` from the new `cherami/vercel-blob` entry keeps them in a private Vercel Blob store. A new guide, [Write a storage adapter](https://landing.cher-ami.workers.dev/docs/guides/storage-adapter/), covers keeping them anywhere else. Install it with `pnpm add github:woostack-labs/cherami#v0.7.0`.

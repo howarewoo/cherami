@@ -7,6 +7,7 @@ import { d1Database } from "./d1";
 import type { Database } from "./database";
 import { jwtAuth } from "./handoff";
 import { r2Storage, type FileStorage } from "./storage";
+import { loadWebhooks, type WebhookTarget } from "./webhooks";
 
 /** Bindings the Worker runtime provides. Only the Cloudflare entry (`createWorker`) reads them. */
 export interface Env {
@@ -43,6 +44,11 @@ export interface BoardInputs {
    * board accepts HS256 tokens signed with it. Unused when `auth` is given.
    */
   secret?: string | undefined;
+  /**
+   * Environment variables, for the secrets the config names by variable (`webhooks[].secret`).
+   * A Worker passes its bindings; `serve` and `createFunction` pass `process.env`.
+   */
+  env?: Record<string, unknown> | undefined;
 }
 
 /** A board's inputs, made for its config. */
@@ -56,6 +62,8 @@ export interface Board {
   assets: Assets;
   /** Null when the board has no file storage; then `db` lists and serves no images. */
   storage: FileStorage | null;
+  /** Where events go, with their secrets. Empty when the config has no `webhooks`. */
+  webhooks: WebhookTarget[];
 }
 
 /** A Workers host's own adapters, in place of the built-in D1 database, JWT handoff and R2 storage. */
@@ -79,6 +87,7 @@ export function workerInputs(env: Env, adapters: Adapters): InputsFor {
     storage: adapters.storage ? adapters.storage(env, config) : env.IMAGES ? r2Storage(env.IMAGES) : null,
     // An empty value counts as unset, so a stray `CHERAMI_SECRET=` never stops a key-pair board.
     secret: env.CHERAMI_SECRET || undefined,
+    env: env as unknown as Record<string, unknown>,
   });
 }
 
@@ -91,28 +100,28 @@ export const STORAGE_FIX = {
 };
 
 /**
- * Makes the board's sign-in and refuses a board that can't run as configured, so it fails when it
- * starts (a Node server) or on its first request (a Worker, whose bindings come with requests),
- * not on someone's first sign-in or upload: built-in sign-in with nothing to verify tokens with or
- * a short secret, or `images` on without the means to keep them. Returns the sign-in.
+ * Makes the board's sign-in and webhooks, and refuses a board that can't run as configured, so it
+ * fails when it starts (a Node server) or on its first request (a Worker, whose bindings come with
+ * requests), not on someone's first sign-in, upload or event: built-in sign-in with nothing to
+ * verify tokens with or a short secret, `images` on without the means to keep them, or a webhook
+ * without its secret. Returns the sign-in and the webhooks.
  */
 export function checkInputs(
   config: BoardConfig,
   inputs: BoardInputs,
   storageFix: string = STORAGE_FIX.handler,
-): AuthAdapter | null {
+): { auth: AuthAdapter | null; webhooks: WebhookTarget[] } {
   // Sign-in is checked first, so a board missing both its keys and its storage names the keys.
   const auth = inputs.auth === undefined ? defaultAuth(config, inputs.secret) : inputs.auth;
-  if (!config.images) return auth;
-  if (!inputs.storage) {
+  if (config.images && !inputs.storage) {
     throw new Error(
       `cherami: \`images\` is on, but the board has no file storage. ${storageFix}, or turn \`images\` off.`,
     );
   }
-  if (!inputs.database.images) {
+  if (config.images && !inputs.database.images) {
     throw new Error("cherami: `images` is on, but the database adapter doesn't store images (it has no `images`).");
   }
-  return auth;
+  return { auth, webhooks: loadWebhooks(config, inputs.env) };
 }
 
 /**
@@ -162,6 +171,6 @@ export function loadBoard(inputs: InputsFor, _request: Request, hostConfig?: Boa
   warnIgnored(config);
   const board = inputs(config);
   const { database, assets, storage = null } = board;
-  const signIn = checkInputs(config, board, storageFix);
-  return { config, db: storage ? database : withoutImages(database), auth: signIn, assets, storage };
+  const { auth, webhooks } = checkInputs(config, board, storageFix);
+  return { config, db: storage ? database : withoutImages(database), auth, assets, storage, webhooks };
 }
