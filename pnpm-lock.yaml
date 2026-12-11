@@ -58,8 +58,8 @@ importers:
   apps/feedback:
     dependencies:
       cherami:
-        specifier: github:woostack-labs/cherami#v0.6.0
-        version: https://codeload.github.com/woostack-labs/cherami/tar.gz/865528a5ef721a661172b73b4e2364ce76fac98c(@libsql/client@0.18.0)(@vercel/functions@3.12.2(ws@8.23.1))(pg@8.23.1)(vitest@4.1.12(@edge-runtime/vm@3.2.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.9.1)))
+        specifier: github:woostack-labs/cherami#v0.7.0
+        version: https://codeload.github.com/woostack-labs/cherami/tar.gz/d1adac7af58ec7703625dc9f714b5335b5976693(@libsql/client@0.18.0)(@vercel/blob@2.9.0)(@vercel/functions@3.12.2(ws@8.23.1))(aws4fetch@1.0.20)(pg@8.23.1)(vitest@4.1.12(@edge-runtime/vm@3.2.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.9.1)))
     devDependencies:
       '@cloudflare/workers-types':
         specifier: ^5.20261203.1
@@ -3182,20 +3182,26 @@ packages:
   character-reference-invalid@2.0.1:
     resolution: {integrity: sha512-iBZ4F4wRbyORVsu0jPV7gXkOsGYjGHPmAyv+HiHG8gi5PtC9KI2j1+v8/tlibRvjoWX027ypmG/n0HtO5t7unw==}
 
-  cherami@https://codeload.github.com/woostack-labs/cherami/tar.gz/865528a5ef721a661172b73b4e2364ce76fac98c:
-    resolution: {tarball: https://codeload.github.com/woostack-labs/cherami/tar.gz/865528a5ef721a661172b73b4e2364ce76fac98c}
-    version: 0.6.0
+  cherami@https://codeload.github.com/woostack-labs/cherami/tar.gz/d1adac7af58ec7703625dc9f714b5335b5976693:
+    resolution: {tarball: https://codeload.github.com/woostack-labs/cherami/tar.gz/d1adac7af58ec7703625dc9f714b5335b5976693}
+    version: 0.7.0
     engines: {node: '>=22.18'}
     hasBin: true
     peerDependencies:
       '@libsql/client': '>=0.15'
+      '@vercel/blob': '>=2.4'
       '@vercel/functions': '>=3'
+      aws4fetch: '>=1.0.20'
       pg: '>=8.11'
       vitest: '>=3'
     peerDependenciesMeta:
       '@libsql/client':
         optional: true
+      '@vercel/blob':
+        optional: true
       '@vercel/functions':
+        optional: true
+      aws4fetch:
         optional: true
       pg:
         optional: true
@@ -8552,10 +8558,12 @@ snapshots:
 
   character-reference-invalid@2.0.1: {}
 
-  cherami@https://codeload.github.com/woostack-labs/cherami/tar.gz/865528a5ef721a661172b73b4e2364ce76fac98c(@libsql/client@0.18.0)(@vercel/functions@3.12.2(ws@8.23.1))(pg@8.23.1)(vitest@4.1.12(@edge-runtime/vm@3.2.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.9.1))):
+  cherami@https://codeload.github.com/woostack-labs/cherami/tar.gz/d1adac7af58ec7703625dc9f714b5335b5976693(@libsql/client@0.18.0)(@vercel/blob@2.9.0)(@vercel/functions@3.12.2(ws@8.23.1))(aws4fetch@1.0.20)(pg@8.23.1)(vitest@4.1.12(@edge-runtime/vm@3.2.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.9.1))):
     optionalDependencies:
       '@libsql/client': 0.18.0
+      '@vercel/blob': 2.9.0
       '@vercel/functions': 3.12.2(ws@8.23.1)
+      aws4fetch: 1.0.20
       pg: 8.23.1
       vitest: 4.1.12(@edge-runtime/vm@3.2.0)(@types/node@26.6.11)(happy-dom@21.0.4)(vite@8.4.1(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.9.1))
 
