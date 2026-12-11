@@ -19,9 +19,17 @@ export interface FileStorage {
 
 export interface StoredFile {
   body: ReadableStream<Uint8Array>;
-  /** Bytes. */
-  size: number;
+  /**
+   * Bytes, or null when the storage can't tell (a download sent without a length, say). The board
+   * then sends the image without a Content-Length, never a wrong one.
+   */
+  size: number | null;
   contentType: string | null;
+}
+
+/** A Content-Length header's byte count, or null when it's missing or not a byte count. */
+export function knownLength(header: string | null): number | null {
+  return header !== null && /^\d+$/.test(header.trim()) ? Number(header) : null;
 }
 
 /** The built-in file storage: a Cloudflare R2 bucket binding. */

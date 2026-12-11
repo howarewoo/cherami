@@ -91,7 +91,7 @@ export function releaseManifest(version: string, description: string) {
       pg: ">=8.11",
       "@vercel/functions": ">=3",
       aws4fetch: ">=1.0.20",
-      "@vercel/blob": ">=2.3",
+      "@vercel/blob": ">=2.4",
     },
     peerDependenciesMeta: {
       vitest: { optional: true },

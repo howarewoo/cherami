@@ -86,7 +86,7 @@ The adapter addresses the bucket by path (`<endpoint>/<bucket>/<key>`), which al
 ### On Vercel: a private Vercel Blob store
 
 1. In the project's **Storage** tab, create a Blob store and set its access to **Private**, or run `vercel blob create-store my-board-images --access private --yes` from the linked project. Connecting it to the project adds `BLOB_STORE_ID`, and on Vercel the store is reached with the project's own short-lived OIDC token, so there's no key to keep.
-2. Install the Blob SDK, version 2.3 or later, beside Cher Ami:
+2. Install the Blob SDK, version 2.4 or later, beside Cher Ami:
 
    ```sh
    pnpm add @vercel/blob

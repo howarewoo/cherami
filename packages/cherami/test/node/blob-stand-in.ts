@@ -8,6 +8,11 @@ import type * as Blob from "@vercel/blob";
 
 export const files = new Map<string, { bytes: Uint8Array; contentType: string }>();
 export const calls: { name: "put" | "get" | "del"; target: string | string[]; options: unknown }[] = [];
+/**
+ * Off: downloads come without a Content-Length, as a chunked or compressed response would. The real
+ * SDK then reports the blob's size as 0, and so does this stand-in.
+ */
+export const standIn = { sendLength: true };
 
 const refuse = (message: string) => Promise.reject(new Error(`Vercel Blob: ${message}`));
 
@@ -26,11 +31,12 @@ export const get = (async (pathname: string, options: Blob.GetCommandOptions) =>
   if (options.access !== "private") return refuse("this store is private");
   const file = files.get(pathname);
   if (!file) return null;
+  const length = standIn.sendLength ? String(file.bytes.length) : null;
   return {
     statusCode: 200,
     stream: new Response(file.bytes as Uint8Array<ArrayBuffer>).body!,
-    headers: new Headers(),
-    blob: { pathname, contentType: file.contentType, size: file.bytes.length },
+    headers: new Headers(length ? { "content-length": length } : {}),
+    blob: { pathname, contentType: file.contentType, size: Number(length ?? 0) },
   };
 }) as unknown as typeof Blob.get;
 

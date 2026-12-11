@@ -34,7 +34,7 @@ Keep these rules in mind:
 - **Keys are the board's random IDs, never file names.** Store each file under exactly the key the board gives it. Don't add the uploader's file name, a folder named after them, or a random suffix of your own: the board finds the file again by its key alone.
 - **Keep the files private.** Don't give them public URLs, and don't set a public ACL. The board serves every image from its own address, `/api/images/<id>`, and answers 404 for a hidden post's images, removed images and uploads that were never posted. A public URL would get around all of that.
 - **`put` replaces** a file already under the key.
-- **`get` answers null** for a key with no file, and reports anything else, such as a refused key or a missing bucket, by throwing. Return the stored content type and the size in bytes.
+- **`get` answers null** for a key with no file, and reports anything else, such as a refused key or a missing bucket, by throwing. Return the stored content type and the size in bytes. If the service doesn't say how big the file is, return null for `size`, never 0: the board then sends the image without a `Content-Length` rather than a wrong one.
 - **`delete` ignores keys with no file**, takes an empty list, and deletes every key it's given: split the list into the service's batch size (S3 and Vercel Blob take 1,000 keys a request). Throw when a file couldn't be deleted, so the board tries again later.
 
 ## 2. Run the contract suite

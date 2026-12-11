@@ -139,11 +139,11 @@ The records of a board's uploaded images; the files themselves are in its [file 
 
 Where uploaded images are kept, under the board's own random IDs. The board checks every file before it stores it and decides who may read it; the adapter only keeps bytes.
 
-| Method                            | Returns                       | Does                                                                        |
-| --------------------------------- | ----------------------------- | --------------------------------------------------------------------------- |
-| `put(key, body, { contentType })` | `Promise<void>`               | Stores a file (`Uint8Array`) under a key, replacing any file already there. |
-| `get(key)`                        | `Promise<StoredFile \| null>` | `{ body, size, contentType }`, with `body` a `ReadableStream`, or null.     |
-| `delete(keys)`                    | `Promise<void>`               | Deletes the files under these keys. Keys with no file are ignored.          |
+| Method                            | Returns                       | Does                                                                                                                           |
+| --------------------------------- | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `put(key, body, { contentType })` | `Promise<void>`               | Stores a file (`Uint8Array`) under a key, replacing any file already there.                                                    |
+| `get(key)`                        | `Promise<StoredFile \| null>` | `{ body, size, contentType }`, with `body` a `ReadableStream` and `size` in bytes (null when the storage can't tell), or null. |
+| `delete(keys)`                    | `Promise<void>`               | Deletes the files under these keys. Keys with no file are ignored.                                                             |
 
 ## AuthAdapter
 
@@ -182,7 +182,7 @@ Turns your app's sign-in handoff into a verified user, and says who's an admin. 
 | `postgresDatabase(pool)`                 | `Database`    | Takes a `pg` `Pool`, for Neon, Supabase or any Postgres. Its own migrations, the same schema, ship in `dist/migrations-postgres`, applied with [`cherami migrate`](/docs/reference/cli/#cherami-migrate). See below.                                                      |
 | `r2Storage(bucket)`                      | `FileStorage` | Takes an `R2Bucket` binding. `createWorker` uses it for the `IMAGES` binding.                                                                                                                                                                                             |
 | `s3Storage(options)`                     | `FileStorage` | From `cherami/s3`, with `aws4fetch` installed. Any S3-compatible bucket: AWS S3, R2 through its S3 API, Backblaze B2, Tigris, MinIO. See below.                                                                                                                           |
-| `vercelBlobStorage(options?)`            | `FileStorage` | From `cherami/vercel-blob`, with `@vercel/blob` 2.3 or later installed. A private Vercel Blob store. See below.                                                                                                                                                           |
+| `vercelBlobStorage(options?)`            | `FileStorage` | From `cherami/vercel-blob`, with `@vercel/blob` 2.4 or later installed. A private Vercel Blob store. See below.                                                                                                                                                           |
 | `jwtAuth({ url, host, keys?, secret? })` | `AuthAdapter` | Takes the board's address and resolved `host` settings. Verifies a signed JWT with the shared secret or against `host.jwksUrl`, as described in [How sign-in works](/docs/explanation/sign-in/). `isAdmin` checks `host.adminUserIds`. See below for `keys` and `secret`. |
 
 ### jwtAuth
@@ -207,11 +207,11 @@ The keys it returns are treated like fetched ones. They're cached for 10 minutes
 | `accessKeyId`     | An access key that can read, write and delete in the bucket.                                                                                       |
 | `secretAccessKey` | Its secret. Keep it in your platform's secret settings.                                                                                            |
 
-It addresses the bucket by path (`<endpoint>/<bucket>/<key>`) and writes files without an ACL, so they stay as private as the bucket. `delete` sends DeleteObjects 1,000 keys at a time, with the `Content-MD5` header every S3-compatible service accepts, and throws when the bucket reports a file it couldn't delete; a key with no file isn't one. `get` answers null when the bucket has no file under the key, and throws for other errors, such as a missing bucket or a refused key. A request the service answers with a 5xx or 429 is tried twice more.
+It addresses the bucket by path (`<endpoint>/<bucket>/<key>`) and writes files without an ACL, so they stay as private as the bucket. `delete` sends DeleteObjects 1,000 keys at a time, with the `Content-MD5` header every S3-compatible service accepts, and throws when the bucket reports a file it couldn't delete; a key with no file isn't one. `get` answers null when the bucket has no file under the key, and throws for other errors, such as a missing bucket or a refused key. A download without a `Content-Length` gets the size null, and the board serves it without one. A request the service answers with a 5xx or 429 is tried twice more.
 
 ### vercelBlobStorage
 
-`vercelBlobStorage({ token? })` keeps files in a private Vercel Blob store, through `@vercel/blob` 2.3 or later, which you install beside Cher Ami (`pnpm add @vercel/blob`). It stores and reads every file as private, under exactly the board's key (no random suffix), so no file has a public URL. On Vercel it authenticates with the project's OIDC token and `BLOB_STORE_ID`, which connecting the store to the project sets; elsewhere it uses `BLOB_READ_WRITE_TOKEN`, or `token` when you pass one. `delete` deletes 1,000 files a request, and a key with no file is no error.
+`vercelBlobStorage({ token? })` keeps files in a private Vercel Blob store, through `@vercel/blob` 2.4 or later, which you install beside Cher Ami (`pnpm add @vercel/blob`). It stores and reads every file as private, under exactly the board's key (no random suffix), so no file has a public URL. On Vercel it authenticates with the project's OIDC token and `BLOB_STORE_ID`, which connecting the store to the project sets; elsewhere it uses `BLOB_READ_WRITE_TOKEN`, or `token` when you pass one. `delete` deletes 1,000 files a request, and a key with no file is no error.
 
 ### postgresDatabase
 

@@ -383,7 +383,8 @@ export function boardRoutes(boardConfig?: BoardConfig) {
     return new Response(c.req.method === "HEAD" ? null : file.body, {
       headers: {
         "content-type": record.type,
-        "content-length": String(file.size),
+        // Left off when the storage can't tell the size, so a download is never cut short.
+        ...(file.size === null ? {} : { "content-length": String(file.size) }),
         "x-content-type-options": "nosniff",
         "content-security-policy": "default-src 'none'; sandbox",
         // The file under an ID never changes. Private, so no shared cache keeps serving it after

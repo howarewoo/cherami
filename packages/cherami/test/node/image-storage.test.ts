@@ -19,7 +19,7 @@ import type { PostDetail } from "../../src/worker/posts";
 import { s3Storage } from "../../src/worker/s3";
 import { vercelBlobStorage } from "../../src/worker/vercel-blob";
 import { contains, JPEG, jpegWithGps, PNG } from "../fixtures/images";
-import { files } from "./blob-stand-in";
+import { files, standIn } from "./blob-stand-in";
 import { S3_BUCKET, S3_KEYS, S3_REGION, startS3StandIn } from "./s3-stand-in";
 
 vi.mock("@vercel/blob", () => import("./blob-stand-in"));
@@ -51,6 +51,8 @@ afterEach(async () => {
   close = async () => {};
   libsql?.close();
   vi.restoreAllMocks();
+  standIn.sendLength = true;
+  s3.options.sendLength = true;
 });
 afterAll(async () => {
   await s3.close();
@@ -67,6 +69,8 @@ async function migrated() {
 interface Platform {
   send(path: string, init?: RequestInit): Promise<Response>;
   stored(key: string): Uint8Array | undefined;
+  /** Makes the storage's downloads come without a Content-Length. */
+  dropLength(): void;
 }
 
 const platforms: { name: string; start: () => Promise<Platform> }[] = [
@@ -82,6 +86,9 @@ const platforms: { name: string; start: () => Promise<Platform> }[] = [
           const object = s3.objects.get(key);
           return object && new Uint8Array(object.bytes);
         },
+        dropLength: () => {
+          s3.options.sendLength = false;
+        },
       };
     },
   },
@@ -92,6 +99,9 @@ const platforms: { name: string; start: () => Promise<Platform> }[] = [
       return {
         send: (path, init) => board.fetch(new Request(`https://cherami-abc123.vercel.app${path}`, init)),
         stored: (key) => files.get(key)?.bytes,
+        dropLength: () => {
+          standIn.sendLength = false;
+        },
       };
     },
   },
@@ -143,10 +153,24 @@ describe.each(platforms)("images on $name", ({ start }) => {
     expect(served.headers.get("x-content-type-options")).toBe("nosniff");
     expect(served.headers.get("content-security-policy")).toBe("default-src 'none'; sandbox");
     expect(served.headers.get("cache-control")).toBe("private, max-age=31536000, immutable");
+    expect(served.headers.get("content-length")).toBe(String(JPEG.length));
     const bytes = await read(served);
     for (const marker of ["Exif", "GPS", "ns.adobe.com/xap"]) expect(contains(bytes, marker)).toBe(false);
     expect(bytes).toEqual(JPEG);
     expect((await call("HEAD", `/api/images/${id}`)).status).toBe(200);
+  });
+
+  it("serves a file whole, without a Content-Length, when the storage can't tell its size", async () => {
+    board = await start();
+    const member = await signIn("member");
+    const id = await upload(member, PNG);
+    await postWith(member, [id]);
+    board.dropLength();
+    const served = await call("GET", `/api/images/${id}`);
+    expect(served.status).toBe(200);
+    expect(served.headers.get("content-length")).not.toBe("0");
+    expect(await read(served)).toEqual(PNG);
+    expect((await call("HEAD", `/api/images/${id}`)).headers.get("content-length")).toBeNull();
   });
 
   it("checks each file's type from its bytes and stores nothing it refuses", async () => {

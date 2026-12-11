@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
-// `cherami/vercel-blob`: file storage in a private Vercel Blob store, through @vercel/blob (2.3 or
-// later), which the host installs; a board that doesn't import this entry never needs it.
+// `cherami/vercel-blob`: file storage in a private Vercel Blob store, through @vercel/blob (2.4 or
+// later, the first with OIDC sign-in), which the host installs; a board that doesn't import this entry never needs it.
 import { del, get, put } from "@vercel/blob";
-import type { FileStorage } from "./storage";
+import { knownLength, type FileStorage } from "./storage";
 
 export interface VercelBlobStorageOptions {
   /**
@@ -36,7 +36,9 @@ export function vercelBlobStorage(options: VercelBlobStorageOptions = {}): FileS
     async get(key) {
       const result = await get(key, { access: "private", ...auth });
       if (result?.statusCode !== 200) return null;
-      return { body: result.stream, size: result.blob.size, contentType: result.blob.contentType };
+      // The SDK reports a size of 0 for a download without a Content-Length: read the header itself.
+      const size = knownLength(result.headers.get("content-length"));
+      return { body: result.stream, size, contentType: result.blob.contentType };
     },
     async delete(keys) {
       // A key with no file is no error.

@@ -25,6 +25,8 @@ export async function startS3StandIn() {
   const requests: S3Request[] = [];
   /** Keys whose deletion fails, reported in DeleteObjects' result as S3 does. */
   const undeletable = new Set<string>();
+  /** Off: downloads are sent in chunks, without a Content-Length, as a proxy in front might. */
+  const options = { sendLength: true };
 
   const server = createServer(async (incoming, outgoing) => {
     const chunks: Buffer[] = [];
@@ -55,6 +57,11 @@ export async function startS3StandIn() {
     if (incoming.method === "GET" && key) {
       const object = objects.get(key);
       if (!object) return error(404, "NoSuchKey");
+      if (!options.sendLength) {
+        outgoing.writeHead(200, { "content-type": object.contentType });
+        outgoing.write(object.bytes);
+        return outgoing.end();
+      }
       outgoing.writeHead(200, {
         "content-type": object.contentType,
         "content-length": String(object.bytes.length),
@@ -83,6 +90,7 @@ export async function startS3StandIn() {
     objects,
     requests,
     undeletable,
+    options,
     close: () =>
       new Promise<void>((done) => {
         server.close(() => done());

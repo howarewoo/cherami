@@ -3,13 +3,14 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { vercelBlobStorage } from "../../src/worker/vercel-blob";
 import { storageContract } from "../worker/storage-contract";
-import { calls, files } from "./blob-stand-in";
+import { calls, files, standIn } from "./blob-stand-in";
 
 // No Vercel account: @vercel/blob's calls go to an in-memory private store.
 vi.mock("@vercel/blob", () => import("./blob-stand-in"));
 
 beforeEach(() => {
   calls.length = 0;
+  standIn.sendLength = true;
 });
 
 storageContract("Vercel Blob", async () => ({ storage: vercelBlobStorage() }));
@@ -26,6 +27,14 @@ describe("vercelBlobStorage", () => {
       },
       { name: "get", target: "private-a", options: { access: "private" } },
     ]);
+  });
+
+  it("reports a download without a Content-Length as an unknown size, never 0", async () => {
+    await vercelBlobStorage().put("unsized", new Uint8Array([1, 2, 3]), { contentType: "image/png" });
+    standIn.sendLength = false;
+    const file = await vercelBlobStorage().get("unsized");
+    expect(file?.size).toBeNull();
+    expect(new Uint8Array(await new Response(file!.body).arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
   });
 
   it("passes a token when given one, and deletes 1,000 files a request", async () => {

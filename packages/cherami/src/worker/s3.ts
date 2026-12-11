@@ -4,7 +4,7 @@
 // B2, Tigris, MinIO and the like), for a board on Node, Vercel or Workers. Requests are signed
 // with aws4fetch, which the host installs; a board that doesn't import this entry never needs it.
 import { AwsClient } from "aws4fetch";
-import type { FileStorage } from "./storage";
+import { knownLength, type FileStorage } from "./storage";
 
 export interface S3StorageOptions {
   /**
@@ -58,7 +58,7 @@ export function s3Storage(options: S3StorageOptions): FileStorage {
       }
       return {
         body: response.body!,
-        size: Number(response.headers.get("content-length")),
+        size: knownLength(response.headers.get("content-length")),
         contentType: response.headers.get("content-type"),
       };
     },
