@@ -83,8 +83,8 @@ export function webhookKey(secret: string): Uint8Array | null {
   return key.length >= MIN_WEBHOOK_KEY_BYTES ? key : null;
 }
 
-const hmacKey = (key: Uint8Array, usage: "sign" | "verify") =>
-  crypto.subtle.importKey("raw", key as BufferSource, { name: "HMAC", hash: "SHA-256" }, false, [usage]);
+const hmacKey = (key: Uint8Array) =>
+  crypto.subtle.importKey("raw", key as BufferSource, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
 const signedContent = (id: string, timestamp: number, body: string) =>
   new TextEncoder().encode(`${id}.${timestamp}.${body}`);
 
@@ -93,7 +93,7 @@ const signedContent = (id: string, timestamp: number, body: string) =>
  * seconds, as sent in `webhook-timestamp`.
  */
 export async function signWebhook(key: Uint8Array, id: string, timestamp: number, body: string): Promise<string> {
-  const signature = await crypto.subtle.sign("HMAC", await hmacKey(key, "sign"), signedContent(id, timestamp, body));
+  const signature = await crypto.subtle.sign("HMAC", await hmacKey(key), signedContent(id, timestamp, body));
   return `v1,${btoa(String.fromCharCode(...new Uint8Array(signature)))}`;
 }
 
@@ -102,12 +102,28 @@ export class WebhookVerificationError extends Error {
   override name = "WebhookVerificationError";
 }
 
+/** The most `webhook-signature` entries checked (more are ignored), and the longest headers accepted. */
+const MAX_SIGNATURES = 10;
+const MAX_ID_LENGTH = 256;
+const MAX_SIGNATURE_HEADER = 1024;
+
+/** Whether two strings are equal, taking the same time wherever they differ. */
+function sameText(a: string, b: string): boolean {
+  if (a.length !== b.length) return false;
+  let difference = 0;
+  for (let i = 0; i < a.length; i++) difference |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return difference === 0;
+}
+
 /**
  * Checks that a webhook request came from your board, and returns its event. `secret` is the
  * webhook's secret (the value of the environment variable its `secret` names). It reads the
  * request's body, so pass the request as received. Throws `WebhookVerificationError` when a
- * header is missing, the timestamp is more than 5 minutes from now, or no signature matches: then
- * answer 401 and ignore the request. Any Standard Webhooks library checks the same signatures.
+ * header is missing or too long, the timestamp is more than 5 minutes from now, or no signature
+ * matches: then answer 401 and ignore the request. Any Standard Webhooks library checks the same
+ * signatures. The headers are checked before the body is read, the body is signed once, and at
+ * most the first 10 signatures in `webhook-signature` are compared, so a forged request costs
+ * no more than a real one.
  */
 export async function verifyWebhook(request: Request, secret: string): Promise<WebhookPayload> {
   const key = webhookKey(secret);
@@ -120,19 +136,19 @@ export async function verifyWebhook(request: Request, secret: string): Promise<W
   const timestamp = request.headers.get("webhook-timestamp");
   const signatures = request.headers.get("webhook-signature");
   if (!id || !timestamp || !signatures) throw new WebhookVerificationError("Missing webhook headers");
+  if (id.length > MAX_ID_LENGTH || signatures.length > MAX_SIGNATURE_HEADER) {
+    throw new WebhookVerificationError("Webhook headers are too long");
+  }
   const seconds = Number(timestamp);
-  if (!/^\d+$/.test(timestamp) || Math.abs(Date.now() / 1000 - seconds) > TOLERANCE) {
+  if (!/^\d{1,12}$/.test(timestamp) || Math.abs(Date.now() / 1000 - seconds) > TOLERANCE) {
     throw new WebhookVerificationError("Webhook timestamp is too old or too new");
   }
   const body = await request.text();
-  const hmac = await hmacKey(key, "verify");
-  const content = signedContent(id, seconds, body);
-  for (const signature of signatures.split(" ")) {
-    const [version, value] = signature.split(",", 2);
-    if (version !== "v1" || !value || value.length % 4 !== 0 || !/^[A-Za-z0-9+/]+={0,2}$/.test(value)) continue;
-    const bytes = Uint8Array.from(atob(value), (char) => char.charCodeAt(0));
-    // Web Crypto's verify compares in constant time.
-    if (await crypto.subtle.verify("HMAC", hmac, bytes, content)) return JSON.parse(body) as WebhookPayload;
-  }
-  throw new WebhookVerificationError("No matching webhook signature");
+  const expected = await signWebhook(key, id, seconds, body);
+  const matched = signatures
+    .split(" ")
+    .slice(0, MAX_SIGNATURES)
+    .some((signature) => sameText(signature, expected));
+  if (!matched) throw new WebhookVerificationError("No matching webhook signature");
+  return JSON.parse(body) as WebhookPayload;
 }

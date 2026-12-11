@@ -95,21 +95,23 @@ function webhookPayload(
 
 /**
  * Sends an event to every webhook subscribed to it, after the response: through `waitUntil`
- * where the platform has it, unawaited otherwise. Does nothing when no webhook wants it.
+ * where the platform has it, unawaited otherwise. Does nothing when no webhook wants it. Returns
+ * the delivery, which never rejects, for work already running after the response to wait for.
  */
 export function emit(
   targets: readonly WebhookTarget[],
   event: WebhookEvent,
   board: { name: string; url: string },
   waitUntil?: (promise: Promise<unknown>) => void,
-): void {
+): Promise<unknown> {
   const subscribed = targets.filter((target) => target.events === null || target.events.includes(event.type));
-  if (!subscribed.length) return;
+  if (!subscribed.length) return Promise.resolve();
   const id = `msg_${crypto.randomUUID().replaceAll("-", "")}`;
   const body = JSON.stringify(webhookPayload(event, board, id, Date.now()));
   // Started here, so it runs with or without `waitUntil`. Each delivery logs its own failure and never rejects.
   const sending = Promise.all(subscribed.map((target) => deliver(target, id, event.type, body)));
   waitUntil?.(sending);
+  return sending;
 }
 
 /** Attempts per delivery, the wait before each retry, and each attempt's timeout, in milliseconds. */

@@ -285,8 +285,10 @@ export function sqlDatabase(db: SqlDatabase): Database {
       async find(id) {
         const row = await db
           .prepare(
-            `SELECT i.id, i.type, i.size, i.post_id, p.hidden, (i.removed_at IS NOT NULL OR i.deleted_at IS NOT NULL) AS removed
-             FROM post_images i LEFT JOIN posts p ON p.id = i.post_id WHERE i.id = ?`,
+            `SELECT i.id, i.type, i.size, i.post_id, p.hidden, (i.removed_at IS NOT NULL OR i.deleted_at IS NOT NULL) AS removed,
+               u.host_user_id AS removed_by_host_id, u.display_name AS removed_by_name
+             FROM post_images i LEFT JOIN posts p ON p.id = i.post_id LEFT JOIN users u ON u.id = i.removed_by
+             WHERE i.id = ?`,
           )
           .bind(id)
           .first<ImageRow>();
@@ -368,6 +370,8 @@ export interface ImageRow {
   post_id: number | null;
   hidden: number | null;
   removed: number;
+  removed_by_host_id: string | null;
+  removed_by_name: string | null;
 }
 
 export const imageRecord = (row: ImageRow): ImageRecord => ({
@@ -377,6 +381,10 @@ export const imageRecord = (row: ImageRow): ImageRecord => ({
   postId: row.post_id,
   hidden: row.hidden === 1,
   removed: row.removed === 1,
+  removedBy:
+    row.removed_by_host_id === null
+      ? null
+      : { hostUserId: row.removed_by_host_id, displayName: row.removed_by_name ?? "" },
 });
 
 /** A post row, as both SQL dialects return it (booleans as 0 or 1). Shared with ../postgres. */

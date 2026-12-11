@@ -132,6 +132,11 @@ export interface ImageRecord {
   hidden: boolean;
   /** Whether an admin removed it (its file may already be gone). */
   removed: boolean;
+  /**
+   * Who removed it: their host user ID and display name, or null when it isn't removed. Optional:
+   * without it, the board sends no `image.removed` webhook events.
+   */
+  removedBy?: { hostUserId: string; displayName: string } | null;
 }
 
 /** An unattached upload is deleted after an hour. */

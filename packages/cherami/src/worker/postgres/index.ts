@@ -271,8 +271,10 @@ export function postgresDatabase(pool: PostgresPool): Database {
 
       async find(id) {
         const row = await first<ImageRow>(
-          `SELECT i.id, i.type, i.size, i.post_id, p.hidden, (i.removed_at IS NOT NULL OR i.deleted_at IS NOT NULL) AS removed
-           FROM post_images i LEFT JOIN posts p ON p.id = i.post_id WHERE i.id = ?`,
+          `SELECT i.id, i.type, i.size, i.post_id, p.hidden, (i.removed_at IS NOT NULL OR i.deleted_at IS NOT NULL) AS removed,
+             u.host_user_id AS removed_by_host_id, u.display_name AS removed_by_name
+           FROM post_images i LEFT JOIN posts p ON p.id = i.post_id LEFT JOIN users u ON u.id = i.removed_by
+           WHERE i.id = ?`,
           [id],
         );
         return row ? imageRecord(row) : null;

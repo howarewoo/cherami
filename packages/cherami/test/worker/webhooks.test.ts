@@ -8,6 +8,7 @@ import type { CheramiConfig, WebhookConfig } from "../../src/config/types";
 import { verifyWebhook, type WebhookPayload } from "../../src/host";
 import { createApp } from "../../src/worker/app";
 import type { AuthAdapter } from "../../src/worker/auth";
+import { IMAGE_DELETE_AFTER } from "../../src/worker/database";
 import type { PostDetail } from "../../src/worker/posts";
 import { PNG } from "../fixtures/images";
 
@@ -194,7 +195,7 @@ describe("each event", () => {
     expect(await patch({ status: "done", hidden: false })).toEqual([]);
   });
 
-  it("sends image.removed with the image's ID, and nothing for its Undo", async () => {
+  it("sends image.removed once, when the removal is final, and nothing for a removal that's undone", async () => {
     const member = await signIn("member");
     const admin = await signIn("admin");
     const uploaded = await call(withHooks, "POST", "/api/images", { raw: PNG, cookie: member });
@@ -205,16 +206,48 @@ describe("each event", () => {
       { id: image.id, url: `${ORIGIN}/api/images/${image.id}`, width: 3, height: 2 },
     ]);
     deliveries = [];
-
+    const sent = async () => {
+      const payloads = await events();
+      deliveries = [];
+      return payloads;
+    };
     const path = `/api/posts/${post.id}/images/${image.id}`;
+    // Any write prunes, and the prune is where a removal becomes final. Votes send no event.
+    const write = async () => {
+      expect((await call(withHooks, "PUT", `/api/posts/${post.id}/vote`, { cookie: member })).status).toBe(200);
+      return sent();
+    };
+    // The removal's Undo window and file deletion, passed.
+    const age = () =>
+      env.DB.prepare("UPDATE post_images SET removed_at = removed_at - ? WHERE removed_at IS NOT NULL")
+        .bind(IMAGE_DELETE_AFTER + 1)
+        .run();
+
+    // Removed, then undone within the window: nothing, then or later.
     expect((await call(withHooks, "DELETE", path, { cookie: admin })).status).toBe(200);
-    const [removed, ...noMore] = await events();
-    expect(noMore).toEqual([]);
-    expect(removed).toMatchObject({ type: "image.removed", image: { id: image.id }, actor: { admin: true } });
-    expect(removed!.post).not.toHaveProperty("images");
-    deliveries = [];
+    expect(await sent()).toEqual([]);
     expect((await call(withHooks, "PUT", path, { cookie: admin })).status).toBe(200);
-    expect(await events()).toEqual([]);
+    expect(await sent()).toEqual([]);
+    await age();
+    expect(await write()).toEqual([]);
+
+    // Removed for good: nothing until its file is deleted after the window, then one event.
+    expect((await call(withHooks, "DELETE", path, { cookie: admin })).status).toBe(200);
+    expect(await sent()).toEqual([]);
+    expect(await write()).toEqual([]);
+    await age();
+    const [removed, ...noMore] = await write();
+    expect(noMore).toEqual([]);
+    expect(await env.IMAGES.get(image.id)).toBeNull();
+    // The admin who removed it, not the member whose vote ran the prune.
+    expect(removed).toMatchObject({
+      type: "image.removed",
+      image: { id: image.id },
+      actor: { displayName: "Rae T.", hostUserId: "admin", admin: true },
+      post: { id: post.id, title: "Look" },
+    });
+    expect(removed!.post).not.toHaveProperty("images");
+    expect(await write()).toEqual([]);
   });
 
   it("sends each event only to the webhooks subscribed to it", async () => {

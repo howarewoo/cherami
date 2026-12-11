@@ -169,6 +169,53 @@ describe("signatures", () => {
     await expect(verifyWebhook(request(signed()), "whsec_c2hvcnQ=")).rejects.toThrow(TypeError);
   });
 
+  it("verifyWebhook signs the body once, compares at most 10 signatures, and refuses bad headers before reading it", async () => {
+    const sign = vi.spyOn(crypto.subtle, "sign");
+    const verify = vi.spyOn(crypto.subtle, "verify");
+    const date = new Date();
+    const valid = new Webhook(HOOK_SECRET).sign("msg_1", date, body);
+    const forged = `v1,${btoa("x".repeat(32))}`;
+    const request = (signatures: string, headers: Record<string, string> = {}) =>
+      new Request("https://app.example.com/hooks", {
+        method: "POST",
+        headers: {
+          "webhook-id": "msg_1",
+          "webhook-timestamp": String(Math.floor(date.getTime() / 1000)),
+          "webhook-signature": signatures,
+          ...headers,
+        },
+        body,
+      });
+
+    // Nine forged entries and the real one: one HMAC of the body, whatever the count.
+    sign.mockClear();
+    expect(await verifyWebhook(request([...Array(9).fill(forged), valid].join(" ")), HOOK_SECRET)).toEqual(
+      JSON.parse(body),
+    );
+    expect(sign).toHaveBeenCalledTimes(1);
+    expect(verify).not.toHaveBeenCalled();
+    // Only the first 10 count.
+    sign.mockClear();
+    await expect(verifyWebhook(request([...Array(10).fill(forged), valid].join(" ")), HOOK_SECRET)).rejects.toThrow(
+      "No matching webhook signature",
+    );
+    expect(sign).toHaveBeenCalledTimes(1);
+
+    // Oversized or malformed headers are refused before the body is read or signed.
+    sign.mockClear();
+    const refusedEarly = async (bad: Request, message: string) => {
+      await expect(verifyWebhook(bad, HOOK_SECRET)).rejects.toThrow(WebhookVerificationError);
+      await expect(verifyWebhook(bad, HOOK_SECRET)).rejects.toThrow(message);
+      expect(bad.bodyUsed).toBe(false);
+    };
+    await refusedEarly(request(Array(30).fill(forged).join(" ")), "Webhook headers are too long");
+    await refusedEarly(request(valid, { "webhook-id": "m".repeat(257) }), "Webhook headers are too long");
+    for (const timestamp of ["1e9", "-1", "12345678901234", " 1"]) {
+      await refusedEarly(request(valid, { "webhook-timestamp": timestamp }), "too old or too new");
+    }
+    expect(sign).not.toHaveBeenCalled();
+  });
+
   it("reads a secret with or without whsec_, and refuses one that isn't base64 or is under 24 bytes", () => {
     expect(webhookKey(HOOK_SECRET)).toHaveLength(32);
     expect(webhookKey(HOOK_SECRET.slice("whsec_".length))).toEqual(webhookKey(HOOK_SECRET));
