@@ -249,7 +249,7 @@ It behaves as the D1 and libSQL adapters do, down to the details: search ignores
 
 ## Contract suite
 
-`databaseContract(name, setup)` from `cherami/testing` defines a Vitest suite that every database adapter must pass, including moderation and, for an adapter with `images`, image records. `setup` returns a `ContractSubject`, `{ db }`, with the adapter under test on a fresh, empty database, for each test.
+`databaseContract(name, setup)` from `cherami/testing` defines a Vitest suite that every database adapter must pass, including moderation and, for an adapter with `images`, image records. `setup` returns a `ContractSubject`, `{ db, deletePost }`, for each test: `db` is the adapter under test on a fresh, empty database, and `deletePost(id)` deletes a post straight in that database, the way a host would (the board itself never deletes posts), so the suite can check that the post's comments go with it.
 
 `storageContract(name, setup)` does the same for a file storage adapter. `setup` returns `{ storage }`; the suite uses keys starting with `contract-` and deletes them before each test. The R2 adapter passes it in the Workers runtime, the S3 adapter against a local stand-in for an S3 bucket, and the Vercel Blob adapter against an in-memory stand-in for the Blob SDK. See [Write a storage adapter](/docs/guides/storage-adapter/).
 

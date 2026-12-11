@@ -163,8 +163,18 @@ function withoutComments(db: Database): Database {
     return rest as T;
   };
   const { comments: _comments, ...rest } = db;
+  const images = db.images;
   return {
     ...rest,
+    ...(images
+      ? {
+          images: {
+            ...images,
+            remove: async (...args) => strip(await images.remove(...args)),
+            restore: async (...args) => strip(await images.restore(...args)),
+          },
+        }
+      : {}),
     listPosts: async (query) => {
       const page = await db.listPosts(query);
       return { ...page, posts: page.posts.map(strip) };

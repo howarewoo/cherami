@@ -267,7 +267,8 @@ export function boardRoutes(boardConfig?: BoardConfig) {
    * Sends a comment event to the webhooks that want it, after the response: it reads the post
    * (hidden or not) there, so the request never waits on it. Nothing is read when no webhook wants it.
    */
-  function sendCommentEvent(c: Context<AppEnv>, type: WebhookEventType, record: CommentRecord) {
+  /** With `hidden`, the comment is sent as this request left it, whatever a later read says. */
+  function sendCommentEvent(c: Context<AppEnv>, type: WebhookEventType, record: CommentRecord, hidden?: boolean) {
     const { db, webhooks } = c.get("board");
     if (!webhooks.some((target) => target.events === null || target.events.includes(type))) return;
     const comment: WebhookComment = {
@@ -279,7 +280,7 @@ export function boardRoutes(boardConfig?: BoardConfig) {
         admin: authorIsAdmin(c, record),
       },
       createdAt: record.createdAt,
-      hidden: record.hidden !== null,
+      hidden: hidden ?? record.hidden !== null,
     };
     const sending = db
       .getPost(record.postId, null, { includeHidden: true })
@@ -763,8 +764,10 @@ export function boardRoutes(boardConfig?: BoardConfig) {
     }
     const result = await comments.setHidden(id, body.hidden, viewer.userId, Date.now());
     if (!result) return c.json({ error: "not found" }, 404, noStore);
+    // The event is the change this request made, not the comment as read back after it: another
+    // admin's hide or unhide landing in between must not turn this one into theirs.
     if (result.changed) {
-      sendCommentEvent(c, result.comment.hidden ? "comment.hidden" : "comment.unhidden", result.comment);
+      sendCommentEvent(c, body.hidden ? "comment.hidden" : "comment.unhidden", result.comment, body.hidden);
     }
     const post = await c.get("board").db.getPost(result.comment.postId, viewer.userId, { includeHidden: true });
     return c.json({ comment: publicComment(c, result.comment), post: await withCanComment(c, post) }, 200, noStore);

@@ -77,9 +77,17 @@ let admin: string;
 beforeEach(async () => {
   await settled();
   await env.DB.batch(
-    ["post_images", "moderation_events", "votes", "posts", "sessions", "handoff_tokens", "rate_limits", "users"].map(
-      (table) => env.DB.prepare(`DELETE FROM ${table}`),
-    ),
+    [
+      "comments",
+      "post_images",
+      "moderation_events",
+      "votes",
+      "posts",
+      "sessions",
+      "handoff_tokens",
+      "rate_limits",
+      "users",
+    ].map((table) => env.DB.prepare(`DELETE FROM ${table}`)),
   );
   member = await signIn("member");
   admin = await signIn("admin");
@@ -313,6 +321,29 @@ describe("moderation", () => {
     expect(shown.images?.map((i) => i.id)).toEqual([id]);
     expect((await call("GET", `/api/images/${id}`, {}, off)).status).toBe(200);
     expect((await call("DELETE", `/api/posts/${post.id}/images/${id}`, { cookie: admin }, off)).status).toBe(200);
+  });
+
+  it("says nothing of comments when removing or restoring an image on a board with them off", async () => {
+    const id = await upload(member);
+    const post = await postWith(member, [id]);
+    // Left from when comments were on: a comment, and the post's comments locked.
+    const commenting = createApp({ auth: () => auth }, withImages);
+    const body = { body: "Me too." };
+    expect((await call("POST", `/api/posts/${post.id}/comments`, { body, cookie: member }, commenting)).status).toBe(
+      201,
+    );
+    const lock = { body: { commentsLocked: true }, cookie: admin };
+    expect((await call("PATCH", `/api/posts/${post.id}`, lock, commenting)).status).toBe(200);
+    const off = createApp({ auth: () => auth }, resolveConfig({ ...example, images: true, comments: false }, brandUrl));
+    const path = `/api/posts/${post.id}/images/${id}`;
+    for (const method of ["DELETE", "PUT"]) {
+      const response = await call(method, path, { cookie: admin }, off);
+      expect(response.status).toBe(200);
+      const answered = ((await response.json()) as { post: PostDetail }).post;
+      expect(answered).not.toHaveProperty("commentCount");
+      expect(answered).not.toHaveProperty("commentsLocked");
+      expect(answered).not.toHaveProperty("canComment");
+    }
   });
 });
 

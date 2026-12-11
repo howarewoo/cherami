@@ -40,7 +40,7 @@ Keep these rules from the interface in mind:
 
 ## 2. Run the contract suite
 
-`cherami/testing` exports `databaseContract`, the same suite the D1, libSQL and Postgres adapters pass. Install Vitest, then call it with a setup function that returns a fresh, empty database for each test:
+`cherami/testing` exports `databaseContract`, the same suite the D1, libSQL and Postgres adapters pass. Install Vitest, then call it with a setup function that returns, for each test, your adapter on a fresh, empty database as `db`, and `deletePost`, which deletes a post straight in that database the way your host would. The board never deletes posts; the suite uses it to check that a post's comments go with it:
 
 ```sh
 pnpm add -D vitest
@@ -52,7 +52,12 @@ import { myDatabase } from "../src/my-database";
 
 databaseContract("my database", async () => {
   const client = await freshEmptyDatabase(); // your own helper
-  return { db: myDatabase(client) };
+  return {
+    db: myDatabase(client),
+    deletePost: async (id: number) => {
+      await client.query("DELETE FROM posts WHERE id = $1", [id]);
+    },
+  };
 });
 ```
 
