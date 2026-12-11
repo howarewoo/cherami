@@ -75,6 +75,73 @@ export interface Database {
    * images count nowhere.
    */
   images?: ImageRecords;
+
+  /**
+   * Comments, for boards with comments on. Optional: an adapter without it works on every board
+   * that leaves `comments` off. The built-in adapters have it. With it, `listPosts` and `getPost`
+   * give each post with visible comments its `commentCount`, `getPost` gives a locked post
+   * `commentsLocked`, and `moderatePost` takes `commentsLocked`.
+   */
+  comments?: CommentRecords;
+}
+
+/**
+ * A board's comments: flat, oldest first, under one post. Whether a viewer may add, delete or
+ * hide one is decided by the routes (`can`), never here; these methods only keep the rules that
+ * must hold at the moment of writing, such as a locked post taking no new comments.
+ */
+export interface CommentRecords {
+  /**
+   * One page of a post's comments, oldest first (by time, then id). Hidden comments only with
+   * `includeHidden`. `count` is the post's visible comments. Throws `InvalidCursor` for a cursor
+   * this adapter didn't issue.
+   */
+  list(
+    postId: number,
+    options: { cursor: string | null; limit: number; includeHidden: boolean },
+  ): Promise<{ comments: CommentRecord[]; nextCursor: string | null; count: number }>;
+  /** What the comment rules need to know about a post, or null when it doesn't exist. */
+  postState(postId: number): Promise<CommentPostState | null>;
+  /** A comment, hidden or not, or null when there's none. */
+  find(id: number): Promise<CommentRecord | null>;
+  /**
+   * Adds a comment, unless its post is missing, hidden or has its comments locked at that moment
+   * (then null and nothing is written).
+   */
+  add(postId: number, authorId: number, body: string, now: number): Promise<CommentRecord | null>;
+  /** Deletes a comment if `authorId` wrote it. False when there's no such comment of theirs. */
+  delete(id: number, authorId: number): Promise<boolean>;
+  /**
+   * An admin hides or unhides a comment. When that changes it, the post's history gets a
+   * `comment_hidden` or `comment_unhidden` event with the actor and time, written together.
+   * Returns the comment and whether it changed, or null when there's no such comment.
+   */
+  setHidden(
+    id: number,
+    hidden: boolean,
+    actorId: number,
+    now: number,
+  ): Promise<{ comment: CommentRecord; changed: boolean } | null>;
+}
+
+export interface CommentPostState {
+  /** The board's user ID of the post's author. */
+  authorId: number;
+  hidden: boolean;
+  /** Whether an admin locked its comments. */
+  locked: boolean;
+}
+
+/** A comment as the adapter stores it. The routes decide what each viewer sees of it. */
+export interface CommentRecord {
+  id: number;
+  postId: number;
+  body: string;
+  /** Its author: the board's user ID, their ID in the host app, and their display name. */
+  author: { userId: number; hostUserId: string; displayName: string };
+  createdAt: string;
+  /** Who hid it and when, or null when it's visible. */
+  hidden: { by: { displayName: string }; at: string } | null;
 }
 
 /**

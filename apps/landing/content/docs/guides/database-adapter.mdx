@@ -94,6 +94,17 @@ On a Node server, pass your adapter to `serve` from `cherami/node` instead: `ser
 
 The contract suite runs its image cases only for an adapter with `images`. The image files themselves go to the board's file storage, not the database; see [Write a storage adapter](/docs/guides/storage-adapter/).
 
+## Comments
+
+`comments` on `Database` is optional too. Leave it out and your adapter works on every board that leaves [comments](/docs/guides/comments/) off; a board that turns them on refuses to start with it. To support comments, give your adapter a `comments` object with the [`CommentRecords`](/docs/reference/adapters/#commentrecords) methods, and:
+
+- Give each post with visible comments a `commentCount` in `listPosts` and `getPost`, and `commentsLocked: true` in `getPost` for a post whose comments an admin locked.
+- Apply `commentsLocked` in `moderatePost`, recording `comments_locked` or `comments_unlocked` when it changes.
+- Check that the post is visible and not locked in the same statement or transaction that adds a comment, so a comment never lands on a post that was just locked or hidden.
+- Delete a post's comments with the post.
+
+The contract suite runs its comment cases only for an adapter with `comments`.
+
 ## Ship its migrations
 
 Your adapter owns its schema. The board's migrations are for its own adapters only: `node_modules/cherami/dist/migrations` for `d1Database` and `libsqlDatabase`, and `node_modules/cherami/dist/migrations-postgres` for `postgresDatabase`. Each folder has the same numbered migrations, so a schema change reaches every adapter in the same release. For your own adapter:

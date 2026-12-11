@@ -32,6 +32,8 @@ export default defineConfig({
   },
   // Image uploads, kept in the R2 bucket bound as IMAGES (apps/app's wrangler.jsonc; a local bucket in dev).
   images: true,
+  // Comments under each post, from anyone signed in.
+  comments: "signed-in",
   labels: {
     boardIntro: "Ideas and requests from people who use Lantern, and where each one stands.",
     emptyBody: "Ideas from people who use Lantern will show up here.",

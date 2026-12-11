@@ -13,6 +13,10 @@ export const WEBHOOK_EVENTS = [
   "post.hidden",
   "post.unhidden",
   "image.removed",
+  "comment.created",
+  "comment.deleted",
+  "comment.hidden",
+  "comment.unhidden",
 ] as const;
 export type WebhookEventType = (typeof WEBHOOK_EVENTS)[number];
 
@@ -32,10 +36,26 @@ export interface WebhookPost {
   hidden: boolean;
   /** How many images it has, not counting removed ones. Absent when it has none. */
   imageCount?: number;
+  /** How many visible comments it has, on a board with comments. Absent when it has none. */
+  commentCount?: number;
+  /** There, as true, when an admin locked its comments. */
+  commentsLocked?: true;
   /** Its images, with full URLs. A hidden post's images are served to admins only. Absent when it has none. */
   images?: Array<{ id: string; url: string; width: number; height: number }>;
   /** The post's page on the board. */
   url: string;
+}
+
+/** The comment a comment event is about. */
+export interface WebhookComment {
+  id: number;
+  /** Plain text, up to 2,000 characters. */
+  body: string;
+  /** Who wrote it, with your app's ID for them and whether they're one of the board's admins. */
+  author: { displayName: string; hostUserId: string; admin: boolean };
+  createdAt: string;
+  /** Whether an admin hid it. Events for hidden comments are sent too. */
+  hidden: boolean;
 }
 
 /** Who made the change: the signed-in person, with your app's ID for them. */
@@ -61,8 +81,11 @@ export interface WebhookPayload {
   previousStatus?: Status;
   /** On `image.removed`: the image an admin removed. */
   image?: { id: string };
-  /** On comment events, once the board has comments: the comment. */
-  comment?: Record<string, unknown>;
+  /**
+   * On comment events: the comment. On `comment.deleted`, as it was before it was deleted; on
+   * `comment.hidden` and `comment.unhidden`, as it is after.
+   */
+  comment?: WebhookComment;
   actor: WebhookActor;
 }
 

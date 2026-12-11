@@ -123,3 +123,9 @@ export const Pigeon = () => (
     <circle cx="15.2" cy="9.6" r=".9" fill="currentColor" stroke="none" />
   </svg>
 );
+
+export const CommentIcon = () => (
+  <svg {...common}>
+    <path d="M2.5 4.5a1.5 1.5 0 0 1 1.5-1.5h8a1.5 1.5 0 0 1 1.5 1.5v5.5a1.5 1.5 0 0 1-1.5 1.5H7l-3 2.5v-2.5A1.5 1.5 0 0 1 2.5 10Z" />
+  </svg>
+);

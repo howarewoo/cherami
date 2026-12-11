@@ -18,7 +18,13 @@ let n = 0;
 async function fresh(url: string) {
   client = createClient({ url });
   await migrate(libsqlTarget(client), MIGRATIONS);
-  return { db: libsqlDatabase(client) };
+  const opened = client;
+  return {
+    db: libsqlDatabase(opened),
+    deletePost: async (id: number) => {
+      await opened.execute({ sql: "DELETE FROM posts WHERE id = ?", args: [id] });
+    },
+  };
 }
 
 afterEach(() => client?.close());

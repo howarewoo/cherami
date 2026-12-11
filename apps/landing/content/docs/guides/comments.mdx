@@ -1,0 +1,82 @@
+---
+title: Turn on comments
+description: Let people discuss a post under it, choose who can comment, lock a post's comments and hide the ones that don't belong.
+---
+
+Comments are off unless you turn them on. With them on, each post's page lists its comments, oldest first, and people who may comment get a box below them. Boards that leave them off work exactly as before.
+
+## 1. Apply the migration
+
+Comments need the migration `0006_comments.sql`, which adds the `comments` table and the record of locked comments and hidden comments. Apply the board's migrations as you do for every upgrade: on a Worker,
+
+```sh
+pnpm exec wrangler d1 migrations apply DB --remote
+```
+
+and on a Node server or Vercel, [`cherami migrate`](/docs/reference/cli/#cherami-migrate), which your deploy already runs.
+
+## 2. Choose who can comment
+
+Set `comments` in the board's config to one of three modes:
+
+```ts title="cherami.config.ts"
+export default defineConfig({
+  // …
+  comments: "signed-in",
+});
+```
+
+| `comments`    | Who can comment                                       |
+| ------------- | ----------------------------------------------------- |
+| `false`       | Nobody. Comments are off, the default.                |
+| `"signed-in"` | Anyone signed in.                                     |
+| `"authors"`   | The post's author and the admins, to follow up on it. |
+| `"admins"`    | The admins only, to answer from the team.             |
+
+Whatever the mode, everyone who can see a post can read its comments, signed in or not. In `"authors"` and `"admins"` mode, people who can't comment see the comments with a line saying who can reply. A signed-out visitor gets **Sign in** too, so they can come back and comment if the mode lets them.
+
+Deploy the board.
+
+**Check:** open a post. Its page shows "No comments yet." and, once you're signed in as someone who may comment, a comment box below it.
+
+To turn comments off again, set `comments: false` or remove the field and deploy. The comments stay in the database, and nothing shows them: the board looks and works as before. Turn them back on and they're there again.
+
+## Writing a comment
+
+A comment is plain text, 1 to 2,000 characters, with its line breaks kept. A counter appears near the limit. Each comment shows its author's name and when it was posted. A comment by an admin has an **Admin** badge.
+
+Each person can post 10 comments in 10 minutes and 100 a day. Over the limit, the board says how long to wait.
+
+To delete their own comment, its author selects **More** (⋯) on it, then **Delete…**, and confirms. A deleted comment is gone for good. Comments aren't edited: delete one and post it again.
+
+Lists show each post's number of comments beside its votes, once it has any.
+
+## Lock a post's comments
+
+Locking stops new comments on one post. Its comments stay where they are, and the post shows "Comments are closed."
+
+1. Open the post's page and select **More** (⋯).
+2. Select **Lock comments**.
+
+To open them again, select **Unlock comments** in the same menu. Locking and unlocking are in the post's record, with who did it and when.
+
+## Hide a comment
+
+Admins can hide a comment that doesn't belong, such as spam. A hidden comment disappears for everyone else, its author included, and doesn't count. Admins still see it, marked **Hidden**, so they can bring it back.
+
+1. Select **More** (⋯) on the comment.
+2. Select **Hide comment**. A message confirms it, with **Undo**.
+
+To bring a hidden comment back, select **Unhide** in its menu. Every hide and unhide is in the post's record, with whose comment it was, who hid it and when.
+
+Hiding a post hides its comments with it, and unhiding the post brings them back. Deleting a post from the database deletes its comments too.
+
+## Comments elsewhere
+
+- [Webhooks](/docs/guides/webhooks/) can tell your server about each comment: `comment.created`, `comment.deleted`, `comment.hidden` and `comment.unhidden`.
+- [The MCP server](/docs/guides/mcp/)'s `get_post` returns a post's visible comments, and `list_posts` gives each post's `commentCount`.
+- With your own [database adapter](/docs/guides/database-adapter/), give it `comments`. A board with comments on refuses to start with an adapter that has none.
+
+## Change the wording
+
+Every string comments show is a label you can change in `labels`, such as `commentsEmpty` ("No comments yet.") and `commentsClosed` ("Comments are closed."). See [Labels](/docs/reference/configuration/#labels).

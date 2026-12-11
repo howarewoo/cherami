@@ -26,10 +26,16 @@ describe.skipIf(!POSTGRES_URL)("Postgres", () => {
       pool = new Pool({ connectionString: database.url, max: 10 });
     } else {
       await pool.query(
-        "TRUNCATE post_images, users, posts, votes, handoff_tokens, sessions, rate_limits, moderation_events RESTART IDENTITY CASCADE",
+        "TRUNCATE comments, post_images, users, posts, votes, handoff_tokens, sessions, rate_limits, moderation_events RESTART IDENTITY CASCADE",
       );
     }
-    return { db: postgresDatabase(pool) };
+    const opened = pool;
+    return {
+      db: postgresDatabase(opened),
+      deletePost: async (id: number) => {
+        await opened.query("DELETE FROM posts WHERE id = $1", [id]);
+      },
+    };
   }
 
   afterAll(async () => {

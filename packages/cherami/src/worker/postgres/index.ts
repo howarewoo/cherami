@@ -11,19 +11,30 @@ import {
 } from "../database";
 import {
   claimable,
+  COMMENT_COUNT_SQL,
+  COMMENT_SQL,
+  commentColumns,
+  commentListSql,
+  commentPage,
+  commentRecord,
+  decodeCommentCursor,
   decodeCursor,
   detail,
+  EVENTS_SQL,
   history,
   IMAGE_EVENTS_SQL,
   imageCountColumn,
+  postState,
   imageRecord,
   IMAGES_SQL,
   postPage,
+  type CommentRow,
   type CountRow,
   type EventRow,
   type ImageListRow,
   type ImageRow,
   type PostRow,
+  type PostStateRow,
 } from "../d1";
 import { IMAGES_PER_POST } from "../images";
 import { queryWords, type ModerationEvent, type PostDetail, type PostPage } from "../posts";
@@ -62,6 +73,10 @@ export function postgresDatabase(pool: PostgresPool): Database {
     rows(await db.query(numbered(sql), values)) as T[];
   const first = async <T = Row>(sql: string, values: unknown[] = []) =>
     ((await query<T>(pool, sql, values))[0] as T | undefined) ?? null;
+  const findComment = async (id: number) => {
+    const row = await first<CommentRow>(COMMENT_SQL, [id]);
+    return row ? commentRecord(row) : null;
+  };
 
   async function transaction<T>(work: (db: PostgresQueryable) => Promise<T>): Promise<T> {
     const client = await pool.connect();
@@ -108,7 +123,11 @@ export function postgresDatabase(pool: PostgresPool): Database {
         events.push(["edited", null, edits.map((key) => `${key} <> ?`).join(" OR "), edits.map((key) => change[key])]);
         for (const key of edits) field(key, change[key]);
       }
-      if (!sets.length) return getPost(pool, id, actorId, true);
+      const locked = change.commentsLocked;
+      if (locked !== undefined) {
+        events.push([locked ? "comments_locked" : "comments_unlocked", null, "comments_locked <> ?", [locked]]);
+      }
+      if (!events.length) return getPost(pool, id, actorId, true);
       const found = await transaction(async (db) => {
         // The row lock makes concurrent changes to one post take turns, as D1's batches do.
         if (!(await query(db, "SELECT 1 FROM posts WHERE id = ? FOR UPDATE", [id])).length) return false;
@@ -123,12 +142,16 @@ export function postgresDatabase(pool: PostgresPool): Database {
           );
         }
         // SET expressions read the row as it was, so updated_at moves only when something changed.
-        await query(
-          db,
-          `UPDATE posts SET ${sets.join(", ")}, updated_at = CASE WHEN ${differs.join(" OR ")} THEN ?::bigint ELSE updated_at END
-           WHERE id = ?`,
-          [...setValues, ...differValues, now, id],
-        );
+        if (sets.length) {
+          await query(
+            db,
+            `UPDATE posts SET ${sets.join(", ")}, updated_at = CASE WHEN ${differs.join(" OR ")} THEN ?::bigint ELSE updated_at END
+             WHERE id = ?`,
+            [...setValues, ...differValues, now, id],
+          );
+        }
+        // Locking comments is recorded, but it isn't a change to the post itself: updated_at stays.
+        if (locked !== undefined) await query(db, "UPDATE posts SET comments_locked = ? WHERE id = ?", [locked, id]);
         return true;
       });
       return found ? getPost(pool, id, actorId, true) : null;
@@ -258,6 +281,74 @@ export function postgresDatabase(pool: PostgresPool): Database {
            (SELECT key, window_start FROM rate_limits WHERE expires_at < ? LIMIT 100)`,
         ].map((sql) => query(pool, sql, [now])),
       );
+    },
+
+    comments: {
+      async list(postId, { cursor, limit, includeHidden }) {
+        const after = cursor === null ? null : decodeCommentCursor(cursor);
+        const [listed, counted] = await Promise.all([
+          pool.query(numbered(commentListSql(includeHidden, after !== null)), [postId, ...(after ?? []), limit + 1]),
+          pool.query(numbered(COMMENT_COUNT_SQL), [postId]),
+        ]);
+        const [count] = rows(counted) as { n: number }[];
+        return commentPage(rows(listed) as unknown as CommentRow[], limit, count?.n ?? 0);
+      },
+
+      async postState(postId) {
+        const row = await first<PostStateRow>("SELECT author_id, hidden, comments_locked FROM posts WHERE id = ?", [
+          postId,
+        ]);
+        return row ? postState(row) : null;
+      },
+
+      find: (id) => findComment(id),
+
+      async add(postId, authorId, body, now) {
+        // The post's state is checked in the same statement, so a lock or a hide that lands first wins.
+        const row = await first<{ id: number }>(
+          `INSERT INTO comments (post_id, author_id, body, created_at)
+           SELECT id, ?::bigint, ?::text, ?::bigint FROM posts WHERE id = ? AND NOT hidden AND NOT comments_locked
+           RETURNING id`,
+          [authorId, body, now, postId],
+        );
+        return row ? findComment(row.id) : null;
+      },
+
+      async delete(id, authorId) {
+        const deleted = await query(pool, "DELETE FROM comments WHERE id = ? AND author_id = ? RETURNING id", [
+          id,
+          authorId,
+        ]);
+        return deleted.length === 1;
+      },
+
+      async setHidden(id, hidden, actorId, now) {
+        const changed = await transaction(async (db) => {
+          // The row lock makes concurrent changes to one comment take turns, as D1's batches do.
+          const [row] = await query<{ hidden: number }>(
+            db,
+            "SELECT hidden_at IS NOT NULL AS hidden FROM comments WHERE id = ? FOR UPDATE",
+            [id],
+          );
+          if (!row || (row.hidden === 1) === hidden) return false;
+          await query(
+            db,
+            `INSERT INTO moderation_events (post_id, actor_id, kind, status, comment_id, created_at)
+             SELECT post_id, ?::bigint, ?::text, NULL, id, ?::bigint FROM comments WHERE id = ?`,
+            [actorId, hidden ? "comment_hidden" : "comment_unhidden", now, id],
+          );
+          await query(
+            db,
+            hidden
+              ? "UPDATE comments SET hidden_at = ?, hidden_by = ? WHERE id = ?"
+              : "UPDATE comments SET hidden_at = NULL, hidden_by = NULL WHERE id = ?",
+            hidden ? [now, actorId, id] : [id],
+          );
+          return true;
+        });
+        const comment = await findComment(id);
+        return comment ? { comment, changed } : null;
+      },
     },
 
     images: {
@@ -400,7 +491,7 @@ async function listPosts(pool: PostgresPool, query: PostQuery): Promise<PostPage
   const sourceParams = trending ? [windowEnd - TRENDING_WINDOW, windowEnd] : [];
   const list = pool.query(
     numbered(
-      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${trending ? ", p.recent" : ""}${imageCountColumn}${votedColumn(viewerId)}${moderationColumns(query.moderation ?? false)}
+      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${trending ? ", p.recent" : ""}${imageCountColumn}${commentColumns}${votedColumn(viewerId)}${moderationColumns(query.moderation ?? false)}
        FROM ${source} p JOIN users u ON u.id = p.author_id
        WHERE ${where.join(" AND ")}
        ORDER BY ${keys.map((key) => `${key} DESC`).join(", ")}
@@ -422,7 +513,7 @@ async function getPost(
 ): Promise<PostDetail | null> {
   const select = pool.query(
     numbered(
-      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${imageCountColumn}${votedColumn(viewerId)}${moderationColumns(includeHidden)}
+      `SELECT p.id, p.title, p.details, p.status, p.vote_count, u.display_name, p.created_at, p.updated_at${imageCountColumn}${commentColumns}${votedColumn(viewerId)}${moderationColumns(includeHidden)}
        FROM posts p JOIN users u ON u.id = p.author_id
        WHERE p.id = ?${includeHidden ? "" : " AND NOT p.hidden"}`,
     ),
@@ -434,12 +525,7 @@ async function getPost(
     const [row] = rows(selected) as unknown as PostRow[];
     return row ? detail(row, imageRows.rows as ImageListRow[]) : null;
   }
-  const events = pool.query(
-    `SELECT e.kind, e.status, a.display_name, e.created_at
-     FROM moderation_events e JOIN users a ON a.id = e.actor_id
-     WHERE e.post_id = $1 ORDER BY e.id DESC LIMIT 50`,
-    [id],
-  );
+  const events = pool.query(numbered(EVENTS_SQL), [id]);
   const imageEvents = pool.query(numbered(IMAGE_EVENTS_SQL), [id]);
   const [selected, imageRows, eventRows, imageEventRows] = await Promise.all([select, images, events, imageEvents]);
   const [row] = rows(selected) as unknown as PostRow[];

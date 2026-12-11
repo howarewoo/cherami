@@ -6,6 +6,7 @@ import { parseLocation, type BoardLocation } from "./location.ts";
 import type {
   BoardConfig,
   CheramiConfig,
+  CommentsSetting,
   HostConfig,
   NewPostNote,
   PublicConfig,
@@ -13,6 +14,7 @@ import type {
   ResolvedWebhook,
   WebhookConfig,
 } from "./types.ts";
+import { COMMENT_MODES } from "./types.ts";
 
 const DEFAULT_ALGORITHMS = ["RS256", "ES256"];
 const ASYMMETRIC = /^(RS|PS|ES)(256|384|512)$|^EdDSA$|^Ed25519$/;
@@ -104,6 +106,8 @@ export function resolveConfig(config: CheramiConfig, assetUrl: (path: string) =>
     // Only when set, so a board without webhooks has the same config as before.
     ...(config.webhooks !== undefined ? { webhooks: resolveWebhooks(config.webhooks, location) } : {}),
     images: config.images ?? false,
+    // Only when on, so a board without comments has the same config as before.
+    ...(config.comments !== undefined && config.comments !== false ? { comments: checkComments(config.comments) } : {}),
     name: config.name,
     label: config.label ?? null,
     logo: config.logo
@@ -124,6 +128,7 @@ export function resolveConfig(config: CheramiConfig, assetUrl: (path: string) =>
       votes: { ...DEFAULT_LABELS.votes, ...labels.votes },
       imagesAdded: { ...DEFAULT_LABELS.imagesAdded, ...labels.imagesAdded },
       imagesCount: { ...DEFAULT_LABELS.imagesCount, ...labels.imagesCount },
+      commentsCount: { ...DEFAULT_LABELS.commentsCount, ...labels.commentsCount },
       searchCount: { ...DEFAULT_LABELS.searchCount, ...labels.searchCount },
       hiddenNoticeBody:
         typeof labels.hiddenNoticeBody === "string"
@@ -154,6 +159,16 @@ function resolveHost(host: HostConfig, origin: string | null): ResolvedHost {
     algorithms,
     adminUserIds: host.adminUserIds ?? [],
   };
+}
+
+/** The `comments` setting, when it's one of the modes. */
+function checkComments(comments: unknown): Exclude<CommentsSetting, false> {
+  if (!(COMMENT_MODES as readonly unknown[]).includes(comments)) {
+    throw new Error(
+      `cherami: \`comments\` must be false, "signed-in", "authors" or "admins" (got ${JSON.stringify(comments)})`,
+    );
+  }
+  return comments as Exclude<CommentsSetting, false>;
 }
 
 /** The New post note, as written, once its link is a full http(s) address. */

@@ -7,7 +7,7 @@ import { env } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import example from "../../../../examples/demo-host/cherami.config";
 import { SORTS, STATUSES } from "../../src/config/types";
-import { resolveConfig } from "../../src/config/resolve";
+import { brandUrl, resolveConfig } from "../../src/config/resolve";
 import { createApp } from "../../src/worker/app";
 import type { AuthAdapter } from "../../src/worker/auth";
 import type { PostPage } from "../../src/worker/posts";
@@ -25,20 +25,20 @@ const auth: AuthAdapter = {
   }),
   isAdmin: (user) => user.hostUserId === "admin",
 };
-const app = createApp({ auth: () => auth });
+const app = createApp({ auth: () => auth }, resolveConfig({ ...example, comments: "signed-in" }, brandUrl));
 const T0 = Date.UTC(2026, 10, 1);
 
 const fetchApp = (input: string | URL | Request, init?: RequestInit) => app.fetch(new Request(input, init), env);
 
 const clients: Client[] = [];
-async function connect(headers: Record<string, string> = {}, ip = "203.0.113.1") {
+async function connect(headers: Record<string, string> = {}, ip = "203.0.113.1", board = app) {
   const client = new Client({ name: "test-agent", version: "1.0.0" });
   const transport = new StreamableHTTPClientTransport(new URL(`${ORIGIN}/mcp`), {
     fetch: async (input, init) => {
       const request = new Request(input, init);
       request.headers.set("cf-connecting-ip", ip);
       for (const [name, value] of Object.entries(headers)) request.headers.set(name, value);
-      return app.fetch(request, env);
+      return board.fetch(request, env);
     },
   });
   await client.connect(transport);
@@ -86,7 +86,7 @@ let adminCookie: string;
 
 beforeEach(async () => {
   await env.DB.batch(
-    ["moderation_events", "votes", "posts", "sessions", "handoff_tokens", "rate_limits", "users"].map((t) =>
+    ["comments", "moderation_events", "votes", "posts", "sessions", "handoff_tokens", "rate_limits", "users"].map((t) =>
       env.DB.prepare(`DELETE FROM ${t}`),
     ),
   );
@@ -211,6 +211,38 @@ describe("/mcp", () => {
       expect(result.isError).toBe(true);
       expect(result.content).toEqual([{ type: "text", text: `Post ${id} not found.` }]);
     }
+  });
+
+  it("returns a post's visible comments, oldest first, and counts them in list_posts", async () => {
+    await env.DB.prepare(
+      `INSERT INTO comments (post_id, author_id, body, created_at, hidden_at, hidden_by) VALUES
+        (2, (SELECT id FROM users WHERE host_user_id = 'admin'), 'Second', ?, NULL, NULL),
+        (2, 1, 'First', ?, NULL, NULL), (2, 2, 'Spam', ?, ?, 1),
+        (1, 2, 'On a hidden post', ?, NULL, NULL)`,
+    )
+      .bind(T0 + 2000, T0 + 1000, T0 + 3000, T0 + 4000, T0 + 1000)
+      .run();
+    const client = await connect();
+    const { value } = await call<{ post: { commentCount: number; comments: unknown[] } }>(client, "get_post", {
+      id: 2,
+    });
+    expect(value.post.commentCount).toBe(2);
+    expect(value.post.comments).toEqual([
+      { author: "Maya R.", body: "First", createdAt: new Date(T0 + 1000).toISOString() },
+      { author: "Rae T.", admin: true, body: "Second", createdAt: new Date(T0 + 2000).toISOString() },
+    ]);
+    const { posts } = await listAll(client, { sort: "new" });
+    const counted = posts.filter((p) => "commentCount" in p);
+    expect(counted).toEqual([expect.objectContaining({ id: 2, commentCount: 2 })]);
+    // A post without comments has an empty list; with comments off, there's no list and no count.
+    expect((await call<{ post: { comments: unknown[] } }>(client, "get_post", { id: 3 })).value.post.comments).toEqual(
+      [],
+    );
+    const off = createApp({ auth: () => auth }, resolveConfig({ ...example, comments: false }, brandUrl));
+    const plain = await connect({}, "203.0.113.2", off);
+    const offPost = (await call<{ post: object }>(plain, "get_post", { id: 2 })).value.post;
+    expect(offPost).not.toHaveProperty("comments");
+    expect(offPost).not.toHaveProperty("commentCount");
   });
 
   it("answers as the anonymous visitor even with an admin's session or a bearer token", async () => {

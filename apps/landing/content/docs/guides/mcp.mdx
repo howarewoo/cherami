@@ -40,7 +40,7 @@ The server has three tools, all read-only.
 | `get_post`   | `id`                                                                                                                        | One post with its full details, or the error "Post \{id\} not found." for a post that doesn't exist or is hidden.                                                 |
 | `board_info` | nothing                                                                                                                     | The board's `name`, `origin` and `url` (its address), each status with its `id`, its name on this board (`label`) and its `postCount`, and the total `postCount`. |
 
-Each post has its `id`, `title`, `status`, `statusLabel` (the status's name on this board, such as "Shipped" for `done`), `voteCount`, `createdAt` and `url`, the post's page on the board. `list_posts` gives an `excerpt` of the details, their first paragraph; `get_post` gives the full `details`.
+Each post has its `id`, `title`, `status`, `statusLabel` (the status's name on this board, such as "Shipped" for `done`), `voteCount`, `createdAt` and `url`, the post's page on the board. `list_posts` gives an `excerpt` of the details, their first paragraph; `get_post` gives the full `details`. On a board with [comments](/docs/guides/comments/) on, each post with comments has its `commentCount`, and `get_post` gives the post's first 100 `comments`, oldest first, each with its `author`, `body`, `createdAt` and `admin: true` for an admin's, and `moreComments: true` when there are more.
 
 `query` finds posts that have every word of it in their title or details, ignoring case, such as `dark mode`. It's at most 200 characters; leave it out or empty to list everything.
 
@@ -48,11 +48,11 @@ Each post has its `id`, `title`, `status`, `statusLabel` (the status's name on t
 
 The server answers every request as a signed-out visitor, even when the request carries someone's session cookie or a token. So agents never see:
 
-- hidden posts, in lists, counts or `get_post`;
+- hidden posts, in lists, counts or `get_post`, and hidden comments;
 - who voted for what, or who changed a post and when;
 - anything else only admins see.
 
-Agents can't post, vote, change a status or hide a post.
+Agents can't post, comment, vote, change a status or hide a post.
 
 ## Limits
 

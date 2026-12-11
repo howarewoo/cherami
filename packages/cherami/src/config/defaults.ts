@@ -152,4 +152,5 @@ export const DEFAULT_LABELS: Labels = {
   imageRestoredToast: "Image restored.",
   recordImageRemoved: "Image removed by {name} on {date}.",
   imagesCount: { one: "{n} image", other: "{n} images" },
+  commentsCount: { one: "{n} comment", other: "{n} comments" },
 };

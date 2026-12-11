@@ -217,10 +217,20 @@ export interface Labels {
   recordImageRemoved: string;
   /** A list row's image count; {n} is how many. */
   imagesCount: { one: string; other: string };
+  /** A list row's comment count; {n} is how many visible comments. */
+  commentsCount: { one: string; other: string };
 }
 
+/**
+ * Who may comment on posts: nobody (`false`, the default), anyone signed in, the post's author and
+ * the admins, or the admins only.
+ */
+export type CommentsSetting = false | "signed-in" | "authors" | "admins";
+/** The modes that turn comments on. */
+export const COMMENT_MODES = ["signed-in", "authors", "admins"] as const;
+
 /** Labels with a form for one and a form for more, such as `votes`. */
-type PluralLabel = "votes" | "imagesAdded" | "imagesCount" | "searchCount" | "hiddenNoticeBody";
+type PluralLabel = "votes" | "imagesAdded" | "imagesCount" | "commentsCount" | "searchCount" | "hiddenNoticeBody";
 
 /** The note on the New post sheet: its text, then an optional link. */
 export interface NewPostNote {
@@ -348,6 +358,11 @@ export interface CheramiConfig {
    * storage (an R2 bucket bound as IMAGES on Cloudflare); the board refuses to start without it.
    */
   images?: boolean;
+  /**
+   * Who can comment on posts: `"signed-in"` (anyone signed in), `"authors"` (the post's author and
+   * the admins) or `"admins"` (official replies). Defaults to false: no comments anywhere.
+   */
+  comments?: CommentsSetting;
   /** Send signed events to your own endpoints when posts change. Default: none. See the Send webhooks guide. */
   webhooks?: WebhookConfig[];
   labels?: Partial<Omit<Labels, "statuses" | PluralLabel>> & {
@@ -376,6 +391,8 @@ export interface PublicConfig {
   signIn: { appName: string; url: string; origin: string; auto?: true } | null;
   /** Whether the new-post sheet offers image uploads. */
   images: boolean;
+  /** Who can comment. There only when comments are on, so a board without them gets the same page as before. */
+  comments?: Exclude<CommentsSetting, false>;
   labels: Labels;
 }
 

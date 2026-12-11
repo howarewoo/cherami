@@ -20,7 +20,17 @@ export {
   InvalidImages,
   TRENDING_WINDOW,
 } from "./worker/database";
-export type { Database, ImageRecord, ImageRecords, NewImage, PostQuery, SessionRecord } from "./worker/database";
+export type {
+  CommentPostState,
+  CommentRecord,
+  CommentRecords,
+  Database,
+  ImageRecord,
+  ImageRecords,
+  NewImage,
+  PostQuery,
+  SessionRecord,
+} from "./worker/database";
 export { r2Storage } from "./worker/storage";
 export type { FileStorage, StoredFile } from "./worker/storage";
 export { d1Database } from "./worker/d1";
@@ -29,12 +39,23 @@ export type { LibsqlClient } from "./worker/libsql";
 export { postgresDatabase } from "./worker/postgres";
 export type { PostgresPool, PostgresQueryable } from "./worker/postgres";
 export type {
+  CommentPage,
   ModerationChange,
   ModerationEvent,
   PostDetail,
   PostImage,
   PostInput,
+  PostComment,
   PostPage,
   PostSummary,
 } from "./worker/posts";
-export type { BoardConfig, CheramiConfig, HostConfig, Labels, Sort, Status, WebhookConfig } from "./config/types";
+export type {
+  BoardConfig,
+  CheramiConfig,
+  CommentsSetting,
+  HostConfig,
+  Labels,
+  Sort,
+  Status,
+  WebhookConfig,
+} from "./config/types";

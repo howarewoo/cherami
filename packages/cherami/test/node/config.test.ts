@@ -2,7 +2,7 @@
 // See LICENSE for the additional term under section 7(b).
 import { describe, expect, it, vi } from "vitest";
 import { publicConfig, resolveConfig } from "../../src/config/resolve";
-import type { CheramiConfig } from "../../src/config/types";
+import type { CheramiConfig, CommentsSetting } from "../../src/config/types";
 import type { Database } from "../../src/worker/database";
 import { renderShell } from "../../src/worker/html";
 
@@ -136,5 +136,43 @@ describe("the New post note", () => {
     expect(
       resolveConfig({ ...base, newPostNote: { ...note, link: { ...note.link, href: "http://localhost:5174/" } } }),
     ).toBeTruthy();
+  });
+});
+
+describe("comments", () => {
+  it("are off unless set, and then the board's config and page are the same as before", async () => {
+    expect(resolveConfig(base)).not.toHaveProperty("comments");
+    expect(publicConfig(resolveConfig({ ...base, comments: false }))).toEqual(publicConfig(resolveConfig(base)));
+    const shell =
+      '<!doctype html><html lang="en"><head><title>x</title></head><body><div id="root"></div></body></html>';
+    const page = async (config: CheramiConfig) =>
+      renderShell(new Response(shell, { headers: { "content-type": "text/html" } }), resolveConfig(config)).text();
+    expect(await page({ ...base, comments: false })).toBe(await page(base));
+  });
+
+  it("send who can comment to the browser, with the count label's two forms merged", () => {
+    for (const mode of ["signed-in", "authors", "admins"] as const) {
+      expect(publicConfig(resolveConfig({ ...base, comments: mode })).comments).toBe(mode);
+    }
+    const labels = resolveConfig({ ...base, labels: { commentsCount: { one: "{n} reply" } } }).labels;
+    expect(labels.commentsCount).toEqual({ one: "{n} reply", other: "{n} comments" });
+  });
+
+  it("refuse any other value, naming the modes", () => {
+    for (const value of [true, "everyone", "Signed-in", null]) {
+      expect(() => resolveConfig({ ...base, comments: value as CommentsSetting })).toThrow(
+        /^cherami: `comments` must be false, "signed-in", "authors" or "admins"/,
+      );
+    }
+  });
+
+  it("need a database adapter that stores them", async () => {
+    const { checkInputs } = await import("../../src/worker/board");
+    const database = { listPosts: vi.fn<Database["listPosts"]>() } as unknown as Database;
+    const assets = { fetch: async () => new Response() };
+    expect(() =>
+      checkInputs(resolveConfig({ ...base, comments: "signed-in" }), { database, assets, auth: null }),
+    ).toThrow("cherami: `comments` is on, but the database adapter doesn't store comments (it has no `comments`).");
+    expect(() => checkInputs(resolveConfig(base), { database, assets, auth: null })).not.toThrow();
   });
 });

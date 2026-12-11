@@ -53,6 +53,38 @@ describe("cherami migrate on libSQL", () => {
     expect((await client.execute("SELECT display_name FROM users")).rows[0]?.display_name).toBe("Maya");
   });
 
+  it("keeps a board's record and ids through 0006, which rebuilds moderation_events for comment events", async () => {
+    const before = join(tmp, "before-0006");
+    cpSync(MIGRATIONS, before, { recursive: true, filter: (path) => !path.endsWith("0006_comments.sql") });
+    client = createClient({ url: `file:${join(tmp, "upgrade-0006.db")}` });
+    await migrate(libsqlTarget(client), before);
+    await client.executeMultiple(`
+      INSERT INTO users (id, host_user_id, display_name) VALUES (1, 'h1', 'Maya'), (2, 'admin', 'Rae');
+      INSERT INTO posts (id, title, author_id) VALUES (7, 'Idea', 1);
+      INSERT INTO moderation_events (id, post_id, actor_id, kind, status, created_at)
+        VALUES (3, 7, 2, 'status', 'planned', 10), (4, 7, 2, 'hidden', NULL, 20);
+    `);
+    expect(await migrate(libsqlTarget(client), MIGRATIONS)).toEqual(["0006_comments.sql"]);
+    const events = await client.execute("SELECT id, kind, status, comment_id FROM moderation_events ORDER BY id");
+    expect(events.rows.map((row) => [row.id, row.kind, row.status, row.comment_id])).toEqual([
+      [3, "status", "planned", null],
+      [4, "hidden", null, null],
+    ]);
+    expect((await client.execute("SELECT comments_locked FROM posts")).rows[0]?.comments_locked).toBe(0);
+    await client.executeMultiple(`
+      INSERT INTO comments (id, post_id, author_id, body, created_at) VALUES (1, 7, 1, 'Hello', 30);
+      INSERT INTO moderation_events (post_id, actor_id, kind, comment_id, created_at) VALUES (7, 2, 'comment_hidden', 1, 40);
+      INSERT INTO moderation_events (post_id, actor_id, kind, created_at) VALUES (7, 2, 'comments_locked', 50);
+    `);
+    // A comment event must name its comment, and nothing else may.
+    await expect(
+      client.execute(
+        "INSERT INTO moderation_events (post_id, actor_id, kind, created_at) VALUES (7, 2, 'comment_hidden', 60)",
+      ),
+    ).rejects.toThrow(/CHECK/);
+    expect(await tables(client)).not.toContain("moderation_events_new");
+  });
+
   it("rolls a failing migration back whole and records nothing for it", async () => {
     const broken = join(tmp, "broken");
     cpSync(MIGRATIONS, broken, { recursive: true });
@@ -109,6 +141,7 @@ describe.skipIf(!POSTGRES_URL)("cherami migrate on Postgres", () => {
     expect(await pgRecorded(db)).toEqual(PG_ALL);
     expect(await pgTables(db)).toEqual([
       "cherami_migrations",
+      "comments",
       "handoff_tokens",
       "moderation_events",
       "post_images",
@@ -131,6 +164,36 @@ describe.skipIf(!POSTGRES_URL)("cherami migrate on Postgres", () => {
     await db.query("INSERT INTO users (host_user_id, display_name) VALUES ('h1', 'Maya')");
     expect(await migrate(postgresTarget(db), POSTGRES_MIGRATIONS)).toEqual([PG_ALL.at(-1)]);
     expect((await db.query("SELECT display_name FROM users")).rows[0]?.display_name).toBe("Maya");
+  });
+
+  it("keeps a board's record through 0006 and accepts comment events", async () => {
+    const before = join(tmp, "pg-before-0006");
+    cpSync(POSTGRES_MIGRATIONS, before, { recursive: true, filter: (path) => !path.endsWith("0006_comments.sql") });
+    const { client: db } = await connect();
+    await migrate(postgresTarget(db), before);
+    await db.query(`
+      INSERT INTO users (id, host_user_id, display_name) VALUES (1, 'h1', 'Maya'), (2, 'admin', 'Rae');
+      INSERT INTO posts (id, title, author_id) VALUES (7, 'Idea', 1);
+      INSERT INTO moderation_events (id, post_id, actor_id, kind, status, created_at)
+        VALUES (3, 7, 2, 'status', 'planned', 10), (4, 7, 2, 'hidden', NULL, 20);
+    `);
+    expect(await migrate(postgresTarget(db), POSTGRES_MIGRATIONS)).toEqual(["0006_comments.sql"]);
+    const events = await db.query("SELECT id::int, kind, status, comment_id FROM moderation_events ORDER BY id");
+    expect(events.rows.map((row: Record<string, unknown>) => [row.id, row.kind, row.status, row.comment_id])).toEqual([
+      [3, "status", "planned", null],
+      [4, "hidden", null, null],
+    ]);
+    expect((await db.query("SELECT comments_locked FROM posts")).rows[0]?.comments_locked).toBe(false);
+    await db.query(`
+      INSERT INTO comments (id, post_id, author_id, body, created_at) VALUES (1, 7, 1, 'Hello', 30);
+      INSERT INTO moderation_events (post_id, actor_id, kind, comment_id, created_at) VALUES (7, 2, 'comment_hidden', 1, 40);
+      INSERT INTO moderation_events (post_id, actor_id, kind, created_at) VALUES (7, 2, 'comments_locked', 50);
+    `);
+    await expect(
+      db.query(
+        "INSERT INTO moderation_events (post_id, actor_id, kind, created_at) VALUES (7, 2, 'comment_hidden', 60)",
+      ),
+    ).rejects.toThrow(/moderation_events_comment_check/);
   });
 
   it("rolls a failing migration back whole and records nothing for it", async () => {

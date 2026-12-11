@@ -10,6 +10,9 @@ import { InvalidCursor } from "./database";
 import { can, type Viewer } from "./identity";
 import { PAGE_SIZE, QUERY_MAX, type PostDetail, type PostSummary } from "./posts";
 
+/** The most comments `get_post` returns, oldest first. */
+const MCP_COMMENTS = 100;
+
 /** The largest request body /mcp reads. A tool call is a few hundred bytes. */
 const MAX_BODY = 64 * 1024;
 
@@ -45,6 +48,8 @@ export function boardMcpServer(board: Board, boardUrl: string): McpServer {
     createdAt: post.createdAt,
     url: url(post.id),
     ...(post.imageCount ? { imageCount: post.imageCount } : {}),
+    ...(post.commentCount ? { commentCount: post.commentCount } : {}),
+    ...("details" in post && post.commentsLocked ? { commentsLocked: true } : {}),
     ...("images" in post && post.images
       ? {
           images: post.images.map((image) => ({
@@ -114,13 +119,24 @@ export function boardMcpServer(board: Board, boardUrl: string): McpServer {
     "get_post",
     {
       title: "Get a post",
-      description: "One post by its id, with its full details and the addresses of its images, if it has any.",
+      description:
+        "One post by its id, with its full details, the addresses of its images, and its comments, oldest first, if the board has comments on.",
       inputSchema: { id: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).describe("The post's id.") },
       annotations,
     },
     async ({ id }) => {
       const post = await db.getPost(id, read.viewerId, { includeHidden: read.moderation });
-      return post ? result({ post: shape(post) }) : failure(`Post ${id} not found.`);
+      if (!post) return failure(`Post ${id} not found.`);
+      if (!db.comments) return result({ post: shape(post) });
+      // Its visible comments, oldest first: never hidden ones, whatever the viewer.
+      const page = await db.comments.list(id, { cursor: null, limit: MCP_COMMENTS, includeHidden: false });
+      const comments = page.comments.map((comment) => ({
+        author: comment.author.displayName,
+        ...(board.auth?.isAdmin(comment.author) ? { admin: true } : {}),
+        body: comment.body,
+        createdAt: comment.createdAt,
+      }));
+      return result({ post: { ...shape(post), comments, ...(page.nextCursor ? { moreComments: true } : {}) } });
     },
   );
 

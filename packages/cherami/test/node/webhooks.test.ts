@@ -319,6 +319,31 @@ describe("cherami/node", () => {
     expect(error).not.toHaveBeenCalled();
   });
 
+  it("delivers comment.created with the comment, verified by the Standard Webhooks library", async () => {
+    const { url: hook, received } = await listen((_, response) => response.writeHead(200).end());
+    const url = await startBoard({ ...hooked(hook, { events: ["comment.created"] }), comments: "signed-in" });
+    const cookie = await signIn(url);
+    const { post } = (await (await newPost(url, cookie)).json()) as { post: { id: number } };
+    const response = await fetch(`${url}/api/posts/${post.id}/comments`, {
+      method: "POST",
+      headers: { origin: ORIGIN, "content-type": "application/json", cookie },
+      body: JSON.stringify({ body: "Me too." }),
+    });
+    expect(response.status).toBe(201);
+    await vi.waitFor(() => expect(received).toHaveLength(1), { timeout: 5000 });
+    const event = new Webhook(HOOK_SECRET).verify(received[0]!.body, headersOf(received[0]!));
+    expect(event).toMatchObject({
+      type: "comment.created",
+      post: { id: post.id, commentCount: 1 },
+      comment: {
+        body: "Me too.",
+        author: { displayName: "Maya R.", hostUserId: "lantern-maya", admin: false },
+        hidden: false,
+      },
+      actor: { displayName: "Maya R.", hostUserId: "lantern-maya", admin: false },
+    });
+  });
+
   it("answers the board's request the same while a receiver never answers", async () => {
     const plainUrl = await startBoard(example);
     const plainCookie = await signIn(plainUrl);

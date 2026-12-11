@@ -1,0 +1,17 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* See LICENSE for the additional term under section 7(b). */
+/* Comments: the comment count in list rows. Token-only. */
+@layer cherami.components {
+  /* ── List rows: a comment icon with the count, like the image count ─────────────────────── */
+  [data-ca="comment-count"] {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--ca-space-1);
+    font-family: var(--ca-font-numeric);
+    font-variant-numeric: tabular-nums;
+  }
+  [data-ca="comment-count"] .ca-icon {
+    width: var(--ca-font-size-sm);
+    height: var(--ca-font-size-sm);
+  }
+}
