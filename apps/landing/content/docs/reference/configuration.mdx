@@ -76,6 +76,7 @@ The address decides three things for sign-in:
 | `labels`      | object                            | `{}`       | Changes any text on the board. See [Labels](#labels).                                                                                                                                                                                                                                                                                                 |
 | `mcp`         | `boolean`                         | `true`     | Serves the read-only MCP server at `/mcp` under the board's address, so agents can read the board. `false` answers 404 there. See [Connect an agent](/docs/guides/mcp/).                                                                                                                                                                              |
 | `images`      | `boolean`                         | `false`    | Lets signed-in people attach up to 4 images to a new post. Needs file storage: an R2 bucket bound as `IMAGES` on a Worker, or `storage` on a Node server or Vercel. Turning it off later stops new uploads only. See [Turn on image uploads](/docs/guides/images/).                                                                                   |
+| `webhooks`    | `{ url, events?, secret }[]`      | none       | Sends a signed `POST` to each URL when posts change: created, edited, a new status, hidden or unhidden, or an image's removal made final. See [Webhooks](#webhooks) and [Send webhooks](/docs/guides/webhooks/).                                                                                                                                      |
 
 Every page shows a "Powered by Cher Ami" link in its footer, which the [license](/docs/reference/license/) requires. No setting hides it. `poweredBy`, which used to turn the footer credit off, is deprecated and ignored: the board logs a warning when a config sets it, and you can remove it.
 
@@ -123,6 +124,25 @@ The sheet shows "Found a bug? Tell Lantern support", in the same muted small tex
 | `logo.src`     | `string` | required | The logo image.                                                                                                |
 | `logo.srcDark` | `string` | none     | A version for dark mode. With `colorScheme: "system"`, the browser picks it when the visitor's system is dark. |
 | `logo.alt`     | `string` | `""`     | The image's alternative text. Leave it empty when the name beside it says the same thing.                      |
+
+## Webhooks
+
+`webhooks` lists your own endpoints for the board to tell when posts change. Without it, the board sends nothing. [Send webhooks](/docs/guides/webhooks/) covers the events, what each one holds and how to verify them.
+
+```ts
+webhooks: [
+  { url: "https://hooks.lantern.example/cherami", secret: "CHERAMI_WEBHOOK_SECRET" },
+  { url: "https://hooks.lantern.example/roadmap", events: ["post.status_changed"], secret: "ROADMAP_WEBHOOK_SECRET" },
+],
+```
+
+| Field               | Type       | Default  | Effect                                                                                                                                                                                                                       |
+| ------------------- | ---------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `webhooks[].url`    | `string`   | required | Where to send events. Must be `https`; only a board on `localhost` can send to a `localhost` or `127.0.0.1` URL over `http`, for development. No user name or password in it. Redirects aren't followed.                     |
+| `webhooks[].events` | `string[]` | all      | Which events to send: any of `post.created`, `post.edited`, `post.status_changed`, `post.hidden`, `post.unhidden` and `image.removed`. Left out, every event, including ones added later.                                    |
+| `webhooks[].secret` | `string`   | required | The name of the environment variable (a Worker secret on Cloudflare) holding the signing secret, such as `"CHERAMI_WEBHOOK_SECRET"`. Never the secret itself. The secret is `whsec_` and at least 24 random bytes in base64. |
+
+The secret lives where `CHERAMI_SECRET` does: `wrangler secret put` on Cloudflare, `.dev.vars` for `wrangler dev`, and an environment variable on a Node server or Vercel, which `serve` and `createFunction` read. A board you serve with `createHandler` gets it from the `env` you pass with its inputs, such as `env: process.env`. A missing or unusable secret stops the board when it starts, naming the webhook; see [Errors](/docs/guides/webhooks/#errors) in the guide.
 
 ## Sign-in
 
@@ -187,7 +207,7 @@ The "Powered by Cher Ami" notice has fixed text, so it has no label. `labels.pow
 
 ## Errors
 
-These messages stop `cherami build` or the Worker's start. A Worker gets its bindings with each request, so the last two fail every request (500) and appear in its log:
+These messages stop `cherami build` or the Worker's start. A Worker gets its bindings with each request, so the last two fail every request (500) and appear in its log. The `webhooks` messages are in [Send webhooks](/docs/guides/webhooks/#errors):
 
 | Message                                                                                                                                                                            | Fix                                                                                                                                                                                      |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

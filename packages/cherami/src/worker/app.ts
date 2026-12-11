@@ -12,6 +12,7 @@ import { can, getViewer, publicViewer, type Action, type Viewer } from "./identi
 import { PAGE_SIZE, QUERY_MAX, parseModerationInput, parsePostInput, withoutNul } from "./posts";
 import { consume, type LimitName } from "./rate-limit";
 import { clearedSessionCookie, readSessionToken, sessionCookie, sha256, startSession } from "./session";
+import { emit, type WebhookEvent } from "./webhooks";
 
 const isSort = (value: string): value is Sort => (SORTS as readonly string[]).includes(value);
 const isStatus = (value: string): value is Status => (STATUSES as readonly string[]).includes(value);
@@ -20,7 +21,7 @@ const isStatus = (value: string): value is Status => (STATUSES as readonly strin
 export interface Platform {
   /** The board's database, sign-in and static files, for its config (see `loadBoard`). */
   inputs: InputsFor;
-  /** Keeps background work (pruning) going after the response, where the platform has it. */
+  /** Keeps background work (pruning, webhooks) going after the response, where the platform has it. */
   waitUntil?: ((promise: Promise<unknown>) => void) | undefined;
   /** The client's IP address, for the per-address rate limits. */
   clientIp?: string | null | undefined;
@@ -118,9 +119,9 @@ export function boardRoutes(boardConfig?: BoardConfig) {
    * Deletes a bounded batch of expired rows after a write, without delaying the response. Every
    * write adds at most a couple of rows, so pruning on each one keeps the tables bounded. With
    * file storage it also deletes the files of expired unattached uploads and of images removed
-   * long enough ago that Undo can't bring them back. Without the platform's `waitUntil` (a Node
-   * server, say) it still runs, just unawaited; either way a failure is logged and never reaches
-   * the response.
+   * long enough ago that Undo can't bring them back: that's when an image's removal is final, so
+   * it sends `image.removed` then. Without the platform's `waitUntil` (a Node server, say) it
+   * still runs, just unawaited; either way a failure is logged and never reaches the response.
    */
   function pruneAfterWrite(c: Context<AppEnv>) {
     const { db, storage } = c.get("board");
@@ -133,11 +134,53 @@ export function boardRoutes(boardConfig?: BoardConfig) {
         if (!ids.length) return;
         await storage.delete(ids);
         await db.images.forgetFiles(ids, now);
+        await sendFinalRemovals(c, ids);
       })
       .catch((error: unknown) => {
         console.error("cherami: pruning expired rows failed", error);
       });
     c.env.waitUntil?.(pruning);
+  }
+
+  /**
+   * Sends a saved change to the board's webhooks after the response (see ./webhooks.ts). The actor
+   * is the signed-in viewer who made it, unless the event names its own. Nothing runs when no
+   * webhook wants the event.
+   */
+  function sendEvent(c: Context<AppEnv>, event: Omit<WebhookEvent, "actor"> & { actor?: WebhookEvent["actor"] }) {
+    const { config, webhooks } = c.get("board");
+    const viewer = c.get("viewer");
+    const actor =
+      event.actor ??
+      (viewer.kind === "user"
+        ? { displayName: viewer.displayName, hostUserId: viewer.hostUserId, admin: viewer.admin }
+        : null);
+    if (!webhooks.length || !actor) return Promise.resolve();
+    const url = config.url ?? `${new URL(c.req.url).origin}${config.basePath}`;
+    return emit(webhooks, { ...event, actor }, { name: config.name, url }, c.env.waitUntil);
+  }
+
+  /**
+   * `image.removed` for the removed images among files just deleted: their Undo window has
+   * passed, so the removal is final. The actor is the admin who removed each one. Uploads that
+   * expired unattached send nothing, and nothing is read without a webhook that wants the event.
+   * The prune running this is already after the response, so it waits for the deliveries.
+   */
+  async function sendFinalRemovals(c: Context<AppEnv>, ids: string[]) {
+    const { db, webhooks } = c.get("board");
+    const wanted = webhooks.some((target) => target.events === null || target.events.includes("image.removed"));
+    if (!wanted || !db.images) return;
+    const deliveries: Promise<unknown>[] = [];
+    for (const id of ids) {
+      const record = await db.images.find(id);
+      if (record?.postId == null || !record.removed || !record.removedBy) continue;
+      const post = await db.getPost(record.postId, null, { includeHidden: true });
+      if (!post) continue;
+      // Only admins remove images.
+      const actor = { ...record.removedBy, admin: true };
+      deliveries.push(sendEvent(c, { type: "image.removed", post, image: { id }, actor }));
+    }
+    await Promise.all(deliveries);
   }
 
   async function readJson(c: Context<AppEnv>): Promise<unknown> {
@@ -332,6 +375,7 @@ export function boardRoutes(boardConfig?: BoardConfig) {
       throw error;
     }
     pruneAfterWrite(c);
+    sendEvent(c, { type: "post.created", post });
     return c.json({ post }, 201, noStore);
   });
 
@@ -420,8 +464,20 @@ export function boardRoutes(boardConfig?: BoardConfig) {
     if (!id) return c.json({ error: "not found" }, 404, noStore);
     const input = parseModerationInput(await readJson(c));
     if (!input.ok) return c.json({ error: "invalid", fields: input.errors }, 400, noStore);
-    const post = await c.get("board").db.moderatePost(id, viewer.userId, input.value, Date.now());
+    const { db, webhooks } = c.get("board");
+    // With webhooks, the post as it was, to tell which events the change makes.
+    const before = webhooks.length ? await db.getPost(id, null, { includeHidden: true }) : null;
+    const post = await db.moderatePost(id, viewer.userId, input.value, Date.now());
     if (!post) return c.json({ error: "not found" }, 404, noStore);
+    if (before) {
+      if (post.status !== before.status) {
+        sendEvent(c, { type: "post.status_changed", post, previousStatus: before.status });
+      }
+      if (Boolean(post.hidden) !== Boolean(before.hidden)) {
+        sendEvent(c, { type: post.hidden ? "post.hidden" : "post.unhidden", post });
+      }
+      if (post.title !== before.title || post.details !== before.details) sendEvent(c, { type: "post.edited", post });
+    }
     return c.json({ post }, 200, noStore);
   });
 

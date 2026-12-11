@@ -3,9 +3,13 @@
 // `cherami/host`: what a host app's server needs to sign its users in to a board. `signInHandler`
 // is the whole sign-in route. Under it: checking the board's return URL, minting the handoff token
 // the board verifies (src/worker/handoff.ts) with the shared secret or a private key, and
-// publishing a key pair's public keys. Built on jose and Web APIs, so it runs in Workers and Node.
+// publishing a key pair's public keys. `verifyWebhook` checks the board's signed webhooks (./webhook.ts).
+// Built on jose and Web APIs, so it runs in Workers and Node.
 import { exportJWK, importJWK, SignJWT, type CryptoKey, type JSONWebKeySet, type JWK, type KeyObject } from "jose";
 import { isOnBoard, parseLocation, type BoardLocation } from "../config/location.ts";
+
+export { verifyWebhook, WEBHOOK_EVENTS, WebhookVerificationError } from "./webhook.ts";
+export type { WebhookActor, WebhookEventType, WebhookPayload, WebhookPost } from "./webhook.ts";
 
 /** Longest lifetime a handoff token may have, in seconds. The board rejects longer ones. */
 export const MAX_TOKEN_LIFETIME = 120;

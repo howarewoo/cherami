@@ -10,6 +10,7 @@
     "guides/moderation",
     "guides/images",
     "guides/mcp",
+    "guides/webhooks",
     "guides/upgrade",
     "guides/node",
     "guides/vercel",

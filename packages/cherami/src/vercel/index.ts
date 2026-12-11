@@ -57,6 +57,7 @@ export function createFunction(options: FunctionOptions): BoardFunction {
     ...(options.auth !== undefined ? { auth: options.auth } : {}),
     storage: options.storage ?? null,
     secret: options.secret ?? (process.env.CHERAMI_SECRET || undefined),
+    env: process.env,
     assets: nodeAssets(options.client ?? fileURLToPath(new URL("../client", import.meta.url))),
   });
   // Requests keep their path, the board's base path included: the board takes it off itself.

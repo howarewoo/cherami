@@ -69,6 +69,7 @@ export async function serve(options: ServeOptions): Promise<BoardServer> {
     ...(options.auth !== undefined ? { auth: options.auth } : {}),
     storage: options.storage ?? null,
     secret: options.secret ?? (process.env.CHERAMI_SECRET || undefined),
+    env: process.env,
     assets: nodeAssets(options.assets ?? "dist/client"),
   });
   // Requests keep their path, the board's base path included: the board takes it off itself.

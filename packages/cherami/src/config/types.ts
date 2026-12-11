@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // See LICENSE for the additional term under section 7(b).
+import type { WebhookEventType } from "../host/webhook.ts";
+
 /** The five fixed post statuses. Hosts rename them through `labels.statuses`. */
 export const STATUSES = ["open", "planned", "in_progress", "done", "declined"] as const;
 export type Status = (typeof STATUSES)[number];
@@ -268,6 +270,30 @@ export interface HostConfig {
   autoSignIn?: boolean;
 }
 
+/**
+ * A webhook: the board POSTs each event to `url`, signed as Standard Webhooks define, after the
+ * change is saved. See the Send webhooks guide.
+ */
+export interface WebhookConfig {
+  /** Where to send events. Must be https, except a localhost URL for a board on localhost (dev). */
+  url: string;
+  /** Which events to send. Default: all of them, including events added later. */
+  events?: WebhookEventType[];
+  /**
+   * The name of the environment variable (a Worker secret on Cloudflare) holding the signing
+   * secret, such as "CHERAMI_WEBHOOK_SECRET". Never the secret itself.
+   */
+  secret: string;
+}
+
+/** A webhook as the board keeps it. `events` is null for all of them. */
+export interface ResolvedWebhook {
+  url: string;
+  events: WebhookEventType[] | null;
+  /** The environment variable holding its secret. */
+  secret: string;
+}
+
 /** What a host writes in `cherami.config.ts`. */
 export interface CheramiConfig {
   /**
@@ -322,6 +348,8 @@ export interface CheramiConfig {
    * storage (an R2 bucket bound as IMAGES on Cloudflare); the board refuses to start without it.
    */
   images?: boolean;
+  /** Send signed events to your own endpoints when posts change. Default: none. See the Send webhooks guide. */
+  webhooks?: WebhookConfig[];
   labels?: Partial<Omit<Labels, "statuses" | PluralLabel>> & {
     statuses?: Partial<Record<Status, string>>;
     /** Before it had a form for one vote it was one string, which still works for every count. */
@@ -376,4 +404,6 @@ export interface BoardConfig extends PublicConfig {
   mcp: boolean;
   /** Options the config sets that no longer do anything, such as `poweredBy`; the board warns about them once. */
   ignored?: string[];
+  /** There only when the config sets `webhooks`. Never sent to the browser. */
+  webhooks?: ResolvedWebhook[];
 }

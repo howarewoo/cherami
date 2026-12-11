@@ -498,6 +498,7 @@ export function databaseContract(name: string, setup: () => Promise<ContractSubj
           postId: null,
           hidden: false,
           removed: false,
+          removedBy: null,
         });
         const created = await withImages(a, [second, first], T0 + MINUTE);
         expect(created.imageCount).toBe(2);
@@ -562,7 +563,12 @@ export function databaseContract(name: string, setup: () => Promise<ContractSubj
           { kind: "status", status: "planned", by: { displayName: "Rae T." }, at: new Date(T0 + 1).toISOString() },
         ]);
         expect((await list()).posts[0]?.imageCount).toBe(1);
-        expect(await images.find(one)).toMatchObject({ removed: true });
+        // Who removed it, for the image.removed webhook event once the removal is final.
+        expect(await images.find(one)).toMatchObject({
+          removed: true,
+          removedBy: { hostUserId: "admin", displayName: "Rae T." },
+        });
+        expect(await images.find(two)).toMatchObject({ removed: false, removedBy: null });
         // Again, or on another post: nothing to remove.
         expect(await images.remove(created.id, one, admin, at)).toBeNull();
         expect(await images.remove(created.id + 1, two, admin, at)).toBeNull();
@@ -587,7 +593,7 @@ export function databaseContract(name: string, setup: () => Promise<ContractSubj
             .filter((key) => key !== "images" && key !== "imageCount")
             .sort();
         expect(shape(back)).toEqual(shape(removed));
-        expect(await images.find(id)).toMatchObject({ removed: false });
+        expect(await images.find(id)).toMatchObject({ removed: false, removedBy: null });
         expect(await images.restore(created.id, id, admin, T0)).toBeNull();
         await images.remove(created.id, id, admin, T0);
         expect(await images.restore(created.id, id, admin, T0 + IMAGE_UNDO_WINDOW)).toBeNull();
@@ -613,7 +619,11 @@ export function databaseContract(name: string, setup: () => Promise<ContractSubj
         expect((await images.claimFiles(retry)).sort()).toEqual([gone, stale].sort());
         await images.forgetFiles([stale, gone], retry);
         expect(await images.find(stale)).toBeNull();
-        expect(await images.find(gone)).toMatchObject({ postId: created.id, removed: true });
+        expect(await images.find(gone)).toMatchObject({
+          postId: created.id,
+          removed: true,
+          removedBy: { hostUserId: "admin", displayName: "admin" },
+        });
         expect(await images.find(fresh)).toMatchObject({ postId: null, removed: false });
         expect(await images.find(kept)).toMatchObject({ postId: created.id, removed: false });
         expect(await images.claimFiles(T0 + 2 * IMAGE_UPLOAD_TTL)).toEqual([fresh]);
