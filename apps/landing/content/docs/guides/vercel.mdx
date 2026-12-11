@@ -21,7 +21,7 @@ You need:
 mkdir -p apps/feedback && cd apps/feedback
 pnpm init
 pnpm pkg set type=module
-pnpm add github:woostack-labs/cherami#v0.6.0 @vercel/functions @libsql/client
+pnpm add github:woostack-labs/cherami#v0.7.0 @vercel/functions @libsql/client
 ```
 
 `@vercel/functions` gives the board Vercel's `waitUntil` and the client's address, and `@libsql/client` is Turso's driver. For Postgres, add `pg` instead of `@libsql/client`. A Worker needs none of them, so the package leaves them to you.

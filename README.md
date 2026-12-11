@@ -15,7 +15,7 @@ The full walkthrough, with a check after each step, is the docs' [Quick start](a
    ```sh
    mkdir -p apps/feedback && cd apps/feedback
    pnpm init && pnpm pkg set type=module
-   pnpm add github:woostack-labs/cherami#v0.6.0
+   pnpm add github:woostack-labs/cherami#v0.7.0
    pnpm add -D wrangler
    ```
 
